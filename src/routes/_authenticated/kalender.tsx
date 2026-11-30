@@ -39,6 +39,8 @@ import { FirstCustomerLabel } from "@/components/FirstCustomerLabel";
 import { calendarWindow } from "@/lib/calendar-window";
 import { AppointmentProposal } from "@/components/AppointmentProposal";
 import { OnderwegSms } from "@/components/OnderwegSms";
+import { NotNeededDialog } from "@/components/NotNeededDialog";
+import { markNotNeededPatch, restoreNotNeededPatch } from "@/lib/not-needed";
 import { showOnderwegSms } from "@/lib/onderweg-sms";
 
 export const Route = createFileRoute("/_authenticated/kalender")({
@@ -60,6 +62,7 @@ function Kalender() {
   const { dag } = Route.useSearch();
   const [create, setCreate] = useState<{ day?: string; direct?: boolean } | null>(dag ? { day: dag } : null);
   const [quotingId, setQuotingId] = useState<string | null>(null);
+  const [notNeeded, setNotNeeded] = useState<{ id: string; label: string } | null>(null);
   const [crewView, setCrewView] = useState("");
   const [search, setSearch] = useState("");
   const [taskSort, setTaskSort] = useState("nieuwste");
@@ -237,11 +240,7 @@ function Kalender() {
           catch (e) { toast.error(e instanceof Error ? e.message : "Offerte maken mislukt"); } finally { setQuotingId(null); }
         }}><FilePenLine />{quotingId === w.id ? "Offerte maken…" : "Omzetten naar offerte"}</Button>
         <Button type="button" size="sm" variant={w.no_invoice ? "secondary" : "outline"} className="h-8 text-xs" onClick={() => set(w.id, { no_invoice: !w.no_invoice })}>{w.no_invoice ? "Niet factureren ✓" : "Niet factureren"}</Button>
-        {w.status !== "afgetekend" && <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={async () => {
-          if (!window.confirm("Deze taak markeren als niet meer nodig? De taak verdwijnt uit de kalender en de mail gaat naar Uitgevoerd.")) return;
-          await set(w.id, { not_needed: true });
-          toast.success("Taak gemarkeerd als niet meer nodig", { action: { label: "Ongedaan maken", onClick: () => set(w.id, { not_needed: false }) } });
-        }}>Niet meer nodig</Button>}
+        {w.status !== "afgetekend" && <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => setNotNeeded({ id: w.id, label: `Taak van ${w.customer_name || "onbekende klant"}` })}>Niet meer nodig</Button>}
       </div>
       <div className="col-span-full flex flex-wrap items-center gap-2"><Button type="button" size="sm" variant={w.urgent ? "destructive" : "outline"} aria-pressed={!!w.urgent} title="Markeer deze taak als dringend" className="h-7 shrink-0 text-xs" onClick={() => set(w.id, { urgent: !w.urgent })}>{w.urgent ? "Dringend ✓" : "Dringend"}</Button><label className="flex cursor-pointer items-center gap-1.5 text-xs font-bold"><input type="checkbox" className="accent-primary" checked={w.first_customer} onChange={(e) => set(w.id, { first_customer: e.target.checked })} />Eerste klant</label><CustomerInvite task={w} />{w.scheduled_date && <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => plan(w.id, null)}>Terug naar nog in te plannen</Button>}</div>
       <div className="col-span-full border-t pt-2 [&_button.absolute]:static"><TaskActions id={w.id} address={destinationAddress(w)} phone={w.phone} contactPhone={w.site_contact_phone} contactName={w.site_contact_name} runningEntryId={w.time_entries.find(t => !t.ended_at)?.id ?? null} manualTime={!!w.technicians?.manual_time_entry} noAnswerAt={w.no_answer_at} /></div>
@@ -276,6 +275,7 @@ function Kalender() {
             <Button size="sm" variant="outline" onClick={() => setCreate({ direct: true })}><Plus className="h-4 w-4" />Werkbon maken</Button>
             <Button size="sm" variant="outline" disabled={importing} onClick={() => fetchMail()}>{importing ? "Mails lezen…" : "Mails ophalen"}</Button>
             <Button size="sm" variant="ghost" asChild><Link to="/contracten">Contracten</Link></Button>
+            <Button size="sm" variant="ghost" asChild><Link to="/niet-meer-nodig">Niet meer nodig</Link></Button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {crewPicker}
@@ -291,6 +291,15 @@ function Kalender() {
       {importError && <p role="alert" className="text-sm text-destructive">{importError instanceof Error ? importError.message : "Afspraakmails ophalen mislukt"}</p>}
       {appointmentError && <p role="alert" className="text-sm text-destructive">Voorgestelde tijdsloten konden niet worden opgehaald.</p>}
       {create && <TaskCreateDialog key={`${create.day ?? "nieuw"}-${!!create.direct}`} open day={create.day} direct={create.direct} onClose={() => { setCreate(null); if (dag) navigate({ to: "/kalender", search: {}, replace: true }); }} />}
+      {notNeeded && <NotNeededDialog taskLabel={notNeeded.label} onCancel={() => setNotNeeded(null)} onConfirm={async (reason) => {
+        const id = notNeeded.id;
+        const { error } = await supabase.from("work_orders").update(markNotNeededPatch(reason)).eq("id", id);
+        if (error) return error.code === "23514" ? "Vul een reden in. Enkel spaties volstaat niet." : "Wegzetten is mislukt. Er is niets gewijzigd; probeer opnieuw.";
+        setNotNeeded(null);
+        qc.invalidateQueries({ queryKey: ["work_orders"] });
+        toast.success("Taak weggezet als niet meer nodig", { action: { label: "Ongedaan maken", onClick: () => set(id, restoreNotNeededPatch()) } });
+        return null;
+      }} />}
       <AppointmentMailSync />
       <section {...drop(null)} className="space-y-3 rounded-xl border border-border/90 bg-card p-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">

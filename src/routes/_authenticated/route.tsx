@@ -75,6 +75,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/dashboard", group: "Overzicht", label: "Dashboard" },
   { prefix: "/kalender", group: "Overzicht", label: "Kalender" },
   { prefix: "/afgewerkte-werkbonnen", group: "Overzicht", label: "Afgewerkte werkbonnen" },
+  { prefix: "/niet-meer-nodig", group: "Overzicht", label: "Niet meer nodig" },
   { prefix: "/werkbonnen", group: "Overzicht", label: "Werkbon" },
   { prefix: "/interventiekaart", group: "Overzicht", label: "Interventiekaart" },
   { prefix: "/offertes", group: "Verkoop & Klanten", label: "Offertes" },

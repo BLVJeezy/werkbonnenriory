@@ -5211,6 +5211,9 @@ export type Database = {
           no_intervention: boolean
           no_invoice: boolean
           not_needed: boolean
+          not_needed_at: string | null
+          not_needed_by: string | null
+          not_needed_reason: string | null
           number: number | null
           paid_amount: number | null
           paid_at: string | null
@@ -5274,6 +5277,9 @@ export type Database = {
           no_intervention?: boolean
           no_invoice?: boolean
           not_needed?: boolean
+          not_needed_at?: string | null
+          not_needed_by?: string | null
+          not_needed_reason?: string | null
           number?: number | null
           paid_amount?: number | null
           paid_at?: string | null
@@ -5337,6 +5343,9 @@ export type Database = {
           no_intervention?: boolean
           no_invoice?: boolean
           not_needed?: boolean
+          not_needed_at?: string | null
+          not_needed_by?: string | null
+          not_needed_reason?: string | null
           number?: number | null
           paid_amount?: number | null
           paid_at?: string | null
