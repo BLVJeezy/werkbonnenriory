@@ -1,0 +1,45 @@
+import type { ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { Button } from "@/components/ui/button";
+import { PORTAL_NOT_READY } from "@/lib/employee-portal";
+
+export const portalKeys = {
+  work: ["employee-portal", "work"] as const,
+  hours: (from: string, to: string) => ["employee-portal", "hours", from, to] as const,
+  files: ["employee-portal", "files"] as const,
+};
+
+export function PortalShell({ title, intro, back, children }: { title: string; intro?: string; back?: boolean; children: ReactNode }) {
+  return (
+    <div className="mx-auto w-full max-w-2xl space-y-4">
+      <header className="space-y-1">
+        {back && (
+          <Button asChild variant="ghost" size="sm" className="-ml-2 h-9 px-2 text-muted-foreground">
+            <Link to="/mijn-werk">← Mijn werk</Link>
+          </Button>
+        )}
+        <h1 className="text-2xl font-black uppercase tracking-tight">{title}</h1>
+        {intro && <p className="text-sm text-muted-foreground">{intro}</p>}
+      </header>
+      {children}
+    </div>
+  );
+}
+
+export function PortalNotice({ kind }: { kind: "none" | "unavailable" | "loading" | "error"; }) {
+  const text =
+    kind === "loading" ? "Laden…"
+    : kind === "unavailable" ? PORTAL_NOT_READY
+    : kind === "error" ? "Je gegevens konden niet geladen worden. Controleer je internetverbinding en probeer opnieuw."
+    : "Deze pagina is er voor medewerkers met een persoonlijke login. Aan deze login is geen actieve medewerker gekoppeld.";
+  return (
+    <p role={kind === "loading" ? "status" : "alert"} className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+      {text}
+    </p>
+  );
+}
+
+export const errorText = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
+
+export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("nl-BE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" });
+export const dateOf = (iso: string) => new Date(iso).toLocaleDateString("nl-BE", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Brussels" });

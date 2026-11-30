@@ -1,0 +1,110 @@
+import { z } from "zod";
+
+/** Private bucket of the personnel files; never public, downloads only through short signed links. */
+export const EMPLOYEE_DOCUMENT_BUCKET = "tikklok-documents";
+/** Lifetime of a download link for an employee, in seconds. */
+export const EMPLOYEE_DOWNLOAD_SECONDS = 60;
+
+export const clockActionSchema = z.object({ action: z.enum(["in", "out"]) });
+export const documentIdSchema = z.object({ documentId: z.string().uuid() });
+
+const MAX_WINDOW_MS = 400 * 24 * 60 * 60 * 1000;
+export const hoursWindowSchema = z
+  .object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) })
+  .refine((w) => new Date(w.to).getTime() > new Date(w.from).getTime(), "Einde moet na begin liggen")
+  .refine((w) => new Date(w.to).getTime() - new Date(w.from).getTime() <= MAX_WINDOW_MS, "Periode is te lang");
+
+export type PortalError = { message?: string | null; code?: string | null } | null | undefined;
+
+/** True while the portal's database part is not installed yet (code published before the release step). */
+export function isMissingPortalFunction(error: PortalError): boolean {
+  if (!error) return false;
+  if (error.code === "PGRST202" || error.code === "42883" || error.code === "PGRST205" || error.code === "42P01") return true;
+  return /could not find the (function|table)|function .* does not exist/i.test(error.message ?? "");
+}
+
+export const PORTAL_NOT_READY = "Het medewerkersportaal is nog niet geactiveerd. Vraag het aan de beheerder.";
+
+/** Dutch message for a clock refusal raised by the database. */
+export function clockErrorMessage(error: PortalError, name?: string): string {
+  const raw = error?.message ?? "";
+  const who = name?.trim() || "Je";
+  if (isMissingPortalFunction(error)) return PORTAL_NOT_READY;
+  if (raw.includes("TK_ALREADY_IN")) return name ? `${who} is al ingetikt` : "Je bent al ingetikt";
+  if (raw.includes("TK_NOT_IN")) return name ? `${who} is niet ingetikt` : "Je bent niet ingetikt";
+  if (raw.includes("TK_NO_EMPLOYEE") || raw.includes("TK_NOT_ACTIVE")) return "Geen actieve medewerker gevonden voor deze login";
+  if (raw.includes("TK_INVALID_ACTION")) return "Ongeldige actie";
+  return "Tikken mislukt. Probeer opnieuw.";
+}
+
+export type HoursEntry = { id: string; clock_in: string; clock_out: string | null };
+export type DayHours = { day: string; ms: number; entries: (HoursEntry & { ms: number; open: boolean })[] };
+
+const dayKey = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Brussels" });
+
+/** Groups clock entries per Brussels calendar day (by clock-in); an open entry counts up to now. */
+export function summarizeHours(entries: HoursEntry[], nowMs: number): { totalMs: number; days: DayHours[] } {
+  const days = new Map<string, DayHours>();
+  let totalMs = 0;
+  for (const entry of [...entries].sort((a, b) => b.clock_in.localeCompare(a.clock_in))) {
+    const start = new Date(entry.clock_in).getTime();
+    const end = entry.clock_out ? new Date(entry.clock_out).getTime() : nowMs;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    const ms = Math.max(0, end - start);
+    const key = dayKey(entry.clock_in);
+    const day = days.get(key) ?? { day: key, ms: 0, entries: [] };
+    day.ms += ms;
+    day.entries.push({ ...entry, ms, open: entry.clock_out === null });
+    days.set(key, day);
+    totalMs += ms;
+  }
+  return { totalMs, days: [...days.values()] };
+}
+
+export function formatWorked(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h === 0 ? `${m} min` : `${h} u ${String(m).padStart(2, "0")}`;
+}
+
+/** First instant of a month and of the next one, for a "YYYY-MM" key in local device time. */
+export function monthWindow(monthKey: string): { from: string; to: string } {
+  const [y, m] = monthKey.split("-").map(Number);
+  if (!y || !m || m < 1 || m > 12) throw new Error("Ongeldige maand");
+  return { from: new Date(y, m - 1, 1).toISOString(), to: new Date(y, m, 1).toISOString() };
+}
+
+export function shiftMonth(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  const d = new Date(y ?? 1970, (m ?? 1) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export type PortalIdentity = {
+  role: "admin" | "technician" | "marketing" | "customer" | null;
+  /** Signed in with a personal login that is linked to an active employee. */
+  isEmployee: boolean;
+  /** The admin switched marketing on for this employee. */
+  marketing: boolean;
+  /** Number of crews the admin approved for this employee. */
+  crewCount: number;
+};
+
+/** Which parts of the app a signed-in person gets to see in the menu. Deny by default. */
+export function portalSections(me: PortalIdentity) {
+  const employee = me.role === "technician" && me.isEmployee;
+  return {
+    /** Mijn werk, Mijn uren, Mijn documenten. */
+    personal: employee,
+    /** Tasks of the active crew: a crew login always, an employee only with an approved crew. */
+    tasks: me.role === "admin" || (me.role === "technician" && (!me.isEmployee || me.crewCount > 0)),
+    /** Marketing pages next to the personal ones. */
+    marketing: employee && me.marketing,
+  };
+}
+
+export const CONTRACT_STATUS_LABEL: Record<string, string> = {
+  awaiting_signature: "Wacht op ondertekening",
+  signed: "Ondertekend",
+};

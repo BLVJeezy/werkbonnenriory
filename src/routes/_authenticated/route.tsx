@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { useRole, useRoleError, useLargeText, usePerms, useEmployeeCrews } from "@/lib/use-role";
+import { useRole, useRoleError, useLargeText, usePerms, useEmployeeCrews, usePortalSections } from "@/lib/use-role";
 import { switchMyActiveCrew } from "@/lib/employee-crew.functions";
 import { largeTextOn, textSizeStatus, readDeviceChoice, writeDeviceChoice, type DeviceChoice } from "@/lib/text-size";
 import {
@@ -19,9 +19,11 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Clock,
   FileCheck2,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
   LogOut,
   Mail,
   MapPin,
@@ -30,6 +32,7 @@ import {
   PackageCheck,
   Receipt,
   Settings,
+  Timer,
   Truck,
   Users,
   Wallet,
@@ -72,6 +75,9 @@ const active = {
 };
 
 const PAGE_META: { prefix: string; group: string; label: string }[] = [
+  { prefix: "/mijn-werk", group: "Mijn werk", label: "Mijn werk" },
+  { prefix: "/mijn-uren", group: "Mijn werk", label: "Mijn uren" },
+  { prefix: "/mijn-documenten", group: "Mijn werk", label: "Mijn documenten" },
   { prefix: "/dashboard", group: "Overzicht", label: "Dashboard" },
   { prefix: "/kalender", group: "Overzicht", label: "Kalender" },
   { prefix: "/afgewerkte-werkbonnen", group: "Overzicht", label: "Afgewerkte werkbonnen" },
@@ -101,6 +107,8 @@ function Layout() {
   const qc = useQueryClient();
   const role = useRole();
   const perms = usePerms();
+  const sections = usePortalSections();
+  const home = role === "admin" ? "/dashboard" : role === "marketing" ? "/nieuwsbrieven" : sections.personal ? "/mijn-werk" : "/kalender";
   const adminSet = useLargeText();
   const { activeCrewId, allowedCrews } = useEmployeeCrews();
   const switchCrew = useServerFn(switchMyActiveCrew);
@@ -180,20 +188,37 @@ function Layout() {
         </div>
       ) : (
         <div className="space-y-0.5">
-          {groupTitle("Overzicht", isMobile)}
+          {sections.personal && (
+            <>
+              {groupTitle("Mijn werk", isMobile)}
+              <Link to="/mijn-werk" className={navCls} activeProps={active} title="Mijn werk">
+                <Clock className="h-4 w-4 shrink-0" />
+                {navLabel("Mijn werk", isMobile)}
+              </Link>
+              <Link to="/mijn-uren" className={navCls} activeProps={active} title="Mijn uren">
+                <Timer className="h-4 w-4 shrink-0" />
+                {navLabel("Mijn uren", isMobile)}
+              </Link>
+              <Link to="/mijn-documenten" className={navCls} activeProps={active} title="Mijn documenten">
+                <FolderOpen className="h-4 w-4 shrink-0" />
+                {navLabel("Mijn documenten", isMobile)}
+              </Link>
+            </>
+          )}
+          {(sections.tasks || !sections.personal) && groupTitle(sections.personal ? "Taken" : "Overzicht", isMobile)}
           {role === "admin" && (
             <Link to="/dashboard" className={navCls} activeProps={active} title="Dashboard">
               <BarChart3 className="h-4 w-4 shrink-0" />
               {navLabel("Dashboard", isMobile)}
             </Link>
           )}
-          {(role === "admin" || role === "technician") && (
-            <Link to="/kalender" className={navCls} activeProps={active} title="Kalender">
+          {(role === "admin" || (role === "technician" && sections.tasks)) && (
+            <Link to="/kalender" className={navCls} activeProps={active} title={sections.personal ? "Mijn taken" : "Kalender"}>
               <CalendarDays className="h-4 w-4 shrink-0" />
-              {navLabel("Kalender", isMobile)}
+              {navLabel(sections.personal ? "Mijn taken" : "Kalender", isMobile)}
             </Link>
           )}
-          {(role === "admin" || (role === "technician" && perms?.showSigned)) && (
+          {(role === "admin" || (role === "technician" && sections.tasks && perms?.showSigned)) && (
             <Link to="/afgewerkte-werkbonnen" className={navCls} activeProps={active} title="Afgewerkte werkbonnen">
               <ClipboardCheck className="h-4 w-4 shrink-0" />
               {navLabel("Afgewerkte werkbonnen", isMobile)}
@@ -276,6 +301,24 @@ function Layout() {
             </>
           )}
 
+          {sections.marketing && (
+            <>
+              {groupTitle("Marketing", isMobile)}
+              <Link to="/nieuwsbrieven" className={navCls} activeProps={active} title="Nieuwsbrieven">
+                <Mail className="h-4 w-4 shrink-0" />
+                {navLabel("Nieuwsbrieven", isMobile)}
+              </Link>
+              <Link to="/klanten" className={navCls} activeProps={active} title="Klanten">
+                <Users className="h-4 w-4 shrink-0" />
+                {navLabel("Klanten", isMobile)}
+              </Link>
+              <Link to="/fotos" className={navCls} activeProps={active} title="Foto's">
+                <Camera className="h-4 w-4 shrink-0" />
+                {navLabel("Foto's", isMobile)}
+              </Link>
+            </>
+          )}
+
           {role !== "admin" && groupTitle("Ondersteuning", isMobile)}
           <Link to="/handleiding" className={navCls} activeProps={active} title="Handleiding">
             <BookOpen className="h-4 w-4 shrink-0" />
@@ -298,7 +341,7 @@ function Layout() {
       >
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-secondary-foreground/12 px-3">
           <Link
-            to={role === "admin" ? "/dashboard" : role === "marketing" ? "/nieuwsbrieven" : "/kalender"}
+            to={home}
             className="flex min-w-0 items-center gap-2.5"
           >
             <img src="/favicon.png" alt="Riory" className="h-8 w-8 shrink-0 rounded-md bg-white/95 p-0.5" />
@@ -340,7 +383,7 @@ function Layout() {
           <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-secondary text-secondary-foreground shadow-xl">
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-secondary-foreground/12 px-4">
               <Link
-                to={role === "admin" ? "/dashboard" : role === "marketing" ? "/nieuwsbrieven" : "/kalender"}
+                to={home}
                 className="flex min-w-0 items-center gap-2.5"
                 onClick={() => setMenuOpen(false)}
               >

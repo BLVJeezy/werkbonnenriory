@@ -15,6 +15,7 @@ import {
   setEmployeeCrews,
 } from "@/lib/employee-crew.functions";
 import { formatWorkedDuration, intersectCrewAssignmentsWithClock } from "@/lib/crew-tracking";
+import { getMarketingEmployees, setEmployeeMarketingAccess } from "@/lib/employee-portal.functions";
 
 function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString("nl-BE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -26,6 +27,8 @@ export function EmployeeCrewManager() {
   const createAll = useServerFn(createAllEmployeeLogins);
   const inviteOne = useServerFn(inviteEmployeePassword);
   const saveCrews = useServerFn(setEmployeeCrews);
+  const loadMarketing = useServerFn(getMarketingEmployees);
+  const saveMarketing = useServerFn(setEmployeeMarketingAccess);
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -78,6 +81,22 @@ export function EmployeeCrewManager() {
           .limit(1000)
       ).data ?? [],
   });
+
+  const { data: marketingIds = [] } = useQuery({ queryKey: ["tk_employee_marketing"], queryFn: () => loadMarketing() });
+  const marketingSet = new Set(marketingIds);
+
+  async function handleToggleMarketing(employeeId: string, name: string, enabled: boolean) {
+    setBusyId(employeeId);
+    try {
+      await saveMarketing({ data: { employeeId, enabled } });
+      toast.success(enabled ? `${name} heeft nu toegang tot marketing` : `Marketingtoegang van ${name} ingetrokken`);
+      qc.invalidateQueries({ queryKey: ["tk_employee_marketing"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Marketingtoegang aanpassen mislukt");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   const internalCrews = crews.filter((c) => !c.external_planning);
   const phoneByEmp = new Map(profiles.map((p) => [p.employee_id, p.phone ?? ""]));
@@ -164,7 +183,7 @@ export function EmployeeCrewManager() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="flex items-center gap-2 text-base font-bold"><Users className="size-4" />Medewerkers uit tikklok</h3>
-          <p className="text-sm text-muted-foreground">Geef elke medewerker een eigen login en vink aan tot welke ploegen hij toegang krijgt. De medewerker kiest bovenaan zijn actieve ploeg; elke wissel wordt hieronder getraceerd.</p>
+          <p className="text-sm text-muted-foreground">Geef elke medewerker een eigen login en vink aan tot welke ploegen hij toegang krijgt en of hij ook marketing mag doen. Uren, contract en gedeelde documenten ziet elke medewerker met een login onder ‘Mijn werk’, ook zonder ploeg. De medewerker kiest bovenaan zijn actieve ploeg; elke wissel wordt hieronder getraceerd.</p>
         </div>
         {withoutLogin.length > 0 && (
           <Button type="button" size="sm" disabled={bulkBusy} onClick={handleBulkCreate}>
@@ -257,6 +276,16 @@ export function EmployeeCrewManager() {
                 );
               })}
             </div>
+            <label className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium ${emp.user_id ? "cursor-pointer" : "opacity-60"} ${marketingSet.has(emp.id) ? "border-primary bg-primary/10 text-foreground" : "border-border bg-background text-muted-foreground"}`}>
+              <input
+                type="checkbox"
+                className="accent-primary"
+                checked={marketingSet.has(emp.id)}
+                disabled={!emp.user_id || busyId === emp.id}
+                onChange={(e) => handleToggleMarketing(emp.id, emp.name, e.target.checked)}
+              />
+              <span>Marketing (nieuwsbrieven, klanten, foto's){!emp.user_id && " — maak eerst een login aan"}</span>
+            </label>
           </li>
           );
         })}

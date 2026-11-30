@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { compare } from "bcryptjs";
 import { requireApprovedDevice } from "@/lib/tikklok/device-access.server";
+import { clockEmployee } from "@/lib/tikklok/clock.server";
 
 // PIN-based public functions for the time clock terminal.
 // PIN verification happens server-side using the admin client (bypasses RLS).
@@ -37,24 +38,8 @@ export const clockIn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireApprovedDevice(data.deviceToken);
     const { employee, supabaseAdmin } = await findEmployeeByPin(data.pin);
-
-    const { data: openEntry } = await supabaseAdmin
-      .from("tk_time_entries")
-      .select("id")
-      .eq("employee_id", employee.id)
-      .is("clock_out", null)
-      .limit(1)
-      .maybeSingle();
-
-    if (openEntry) throw new Error(`${employee.name} is al ingetikt`);
-
-    const { data: inserted, error } = await supabaseAdmin
-      .from("tk_time_entries")
-      .insert({ employee_id: employee.id })
-      .select("clock_in")
-      .single();
-    if (error) throw new Error("Intikken mislukt");
-    return { action: "in" as const, name: employee.name, time: inserted.clock_in };
+    const result = await clockEmployee(supabaseAdmin, employee, "in");
+    return { action: "in" as const, name: employee.name, time: result.clockIn };
   });
 
 export const clockOut = createServerFn({ method: "POST" })
@@ -62,29 +47,12 @@ export const clockOut = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await requireApprovedDevice(data.deviceToken);
     const { employee, supabaseAdmin } = await findEmployeeByPin(data.pin);
-
-    const { data: openEntry } = await supabaseAdmin
-      .from("tk_time_entries")
-      .select("id, clock_in")
-      .eq("employee_id", employee.id)
-      .is("clock_out", null)
-      .order("clock_in", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (!openEntry) throw new Error(`${employee.name} is niet ingetikt`);
-
-    const clockOutAt = new Date().toISOString();
-    const { error } = await supabaseAdmin
-      .from("tk_time_entries")
-      .update({ clock_out: clockOutAt })
-      .eq("id", openEntry.id);
-    if (error) throw new Error("Uittikken mislukt");
+    const result = await clockEmployee(supabaseAdmin, employee, "out");
     return {
       action: "out" as const,
       name: employee.name,
-      time: clockOutAt,
-      clockIn: openEntry.clock_in,
+      time: result.action === "out" ? result.clockOut : new Date().toISOString(),
+      clockIn: result.clockIn,
     };
   });
 

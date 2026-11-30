@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { portalSections } from "@/lib/employee-portal";
 
 export type Perms = { showPrices: boolean; showContact: boolean; canPayment: boolean; showSigned: boolean };
 const ALL: Perms = { showPrices: true, showContact: true, canPayment: true, showSigned: true };
@@ -10,14 +11,22 @@ function useMe() {
     queryKey: ["my_role"],
     queryFn: async () => {
       const { data: u } = await supabase.auth.getUser();
-      const emptyCrews = { activeCrewId: null as string | null, allowedCrews: [] as AllowedCrew[] };
+      const emptyCrews = { activeCrewId: null as string | null, allowedCrews: [] as AllowedCrew[], isEmployee: false, marketing: false };
       if (!u.user) return { role: "technician" as const, perms: { ...ALL, showPrices: false, showContact: false, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
       const { data: roles, error } = await supabase.from("user_roles").select("role").eq("user_id", u.user.id);
       // A failed role read must not silently downgrade someone to crew.
       if (error) throw error;
       if (roles?.some((r) => r.role === "admin")) return { role: "admin" as const, perms: ALL, largeText: false, ...emptyCrews };
-      if (roles?.some((r) => r.role === "marketing")) return { role: "marketing" as const, perms: { showPrices: false, showContact: true, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
-      if (roles?.some((r) => r.role === "customer")) return { role: "customer" as const, perms: { showPrices: false, showContact: false, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
+      const hasMarketing = !!roles?.some((r) => r.role === "marketing");
+      // A personal employee login keeps its own pages; marketing is then an extra, not a separate account.
+      const { data: emp } = await supabase
+        .from("tk_employees")
+        .select("id, current_technician_id, active")
+        .eq("user_id", u.user.id)
+        .maybeSingle();
+      const employee = emp?.active ? emp : null;
+      if (hasMarketing && !employee) return { role: "marketing" as const, perms: { showPrices: false, showContact: true, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
+      if (!employee && roles?.some((r) => r.role === "customer")) return { role: "customer" as const, perms: { showPrices: false, showContact: false, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
       const { data: t } = await supabase
         .from("technicians")
         .select("show_prices, show_contact, can_payment, show_signed, large_text")
@@ -26,28 +35,21 @@ function useMe() {
       let crew = t;
       let activeCrewId: string | null = null;
       let allowedCrews: AllowedCrew[] = [];
-      if (!crew) {
-        const { data: emp } = await supabase
-          .from("tk_employees")
-          .select("id, current_technician_id")
-          .eq("user_id", u.user.id)
-          .maybeSingle();
-        if (emp) {
-          activeCrewId = emp.current_technician_id;
-          const { data: links } = await supabase
-            .from("tk_employee_crews")
-            .select("technician_id")
-            .eq("employee_id", emp.id);
-          const ids = [...new Set([...(links ?? []).map((l) => l.technician_id), ...(emp.current_technician_id ? [emp.current_technician_id] : [])])];
-          if (ids.length > 0) {
-            const { data: list } = await supabase
-              .from("technicians")
-              .select("id, name, color, show_prices, show_contact, can_payment, show_signed, large_text")
-              .in("id", ids)
-              .order("name");
-            allowedCrews = (list ?? []).map((c) => ({ id: c.id, name: c.name, color: c.color }));
-            crew = (list ?? []).find((c) => c.id === emp.current_technician_id) ?? null;
-          }
+      if (!crew && employee) {
+        activeCrewId = employee.current_technician_id;
+        const { data: links } = await supabase
+          .from("tk_employee_crews")
+          .select("technician_id")
+          .eq("employee_id", employee.id);
+        const ids = [...new Set([...(links ?? []).map((l) => l.technician_id), ...(employee.current_technician_id ? [employee.current_technician_id] : [])])];
+        if (ids.length > 0) {
+          const { data: list } = await supabase
+            .from("technicians")
+            .select("id, name, color, show_prices, show_contact, can_payment, show_signed, large_text")
+            .in("id", ids)
+            .order("name");
+          allowedCrews = (list ?? []).map((c) => ({ id: c.id, name: c.name, color: c.color }));
+          crew = (list ?? []).find((c) => c.id === employee.current_technician_id) ?? null;
         }
       }
       return {
@@ -61,6 +63,8 @@ function useMe() {
         largeText: !!crew?.large_text,
         activeCrewId,
         allowedCrews,
+        isEmployee: !!employee,
+        marketing: !!employee && hasMarketing,
       };
     },
   });
@@ -91,4 +95,26 @@ export function useLargeText(): boolean {
 export function useEmployeeCrews(): { activeCrewId: string | null; allowedCrews: AllowedCrew[] } {
   const data = useMe().data;
   return { activeCrewId: data?.activeCrewId ?? null, allowedCrews: data?.allowedCrews ?? [] };
+}
+
+/** Signed in with a personal login linked to an active employee (not a shared crew login). */
+export function useIsEmployee(): boolean {
+  return useMe().data?.isEmployee ?? false;
+}
+
+/** May use the marketing pages: the admin, a marketing login, or an employee the admin gave marketing. */
+export function useMarketingAccess(): boolean {
+  const data = useMe().data;
+  return data?.role === "admin" || data?.role === "marketing" || !!data?.marketing;
+}
+
+/** Menu sections for the signed-in person; everything is off while loading. */
+export function usePortalSections() {
+  const data = useMe().data;
+  return portalSections({
+    role: data?.role ?? null,
+    isEmployee: data?.isEmployee ?? false,
+    marketing: data?.marketing ?? false,
+    crewCount: data?.allowedCrews.length ?? 0,
+  });
 }

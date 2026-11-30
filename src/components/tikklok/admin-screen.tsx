@@ -80,6 +80,7 @@ import { OvertimeAdminPanel } from "@/components/tikklok/overtime-admin-panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { deleteDevice, listDevices, updateDeviceStatus } from "@/lib/tikklok/device-admin.functions";
 import { MigrationPanel } from '@/components/tikklok/migration-panel';
+import { DocumentShareList } from '@/components/tikklok/document-shares';
 
 export function TikklokAdmin() {
   const navigate = useNavigate();
@@ -653,7 +654,7 @@ function EmployeeDossierDialog({ employee }: { employee: Employee }) {
             <Textarea placeholder="Toelichting" value={absence.notes} onChange={(e) => setAbsence((a) => ({ ...a, notes: e.target.value }))} /><Button onClick={() => absenceM.mutate()}>Toevoegen</Button>
             {(dossierQ.data?.absences ?? []).map((a) => <div key={a.id} className="border-t pt-3 text-sm"><strong>{a.absence_type}</strong> · {a.starts_on} t/m {a.ends_on}{a.notes ? ` — ${a.notes}` : ""}</div>)}
           </TabsContent>
-          <TabsContent value="documents" className="space-y-4"><Label className="inline-flex items-center gap-2 cursor-pointer"><Button asChild variant="outline"><span><Upload /> Document uploaden</span></Button><Input className="hidden" type="file" onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadDocument(file); }} /></Label>{(dossierQ.data?.documents ?? []).map((d) => <div key={d.id} className="border-t pt-3 text-sm">{d.title} <span className="text-muted-foreground">({Math.round(d.file_size / 1024)} KB)</span></div>)}</TabsContent>
+          <TabsContent value="documents" className="space-y-4"><Label className="inline-flex items-center gap-2 cursor-pointer"><Button asChild variant="outline"><span><Upload /> Document uploaden</span></Button><Input className="hidden" type="file" onChange={(e) => { const file = e.target.files?.[0]; if (file) uploadDocument(file); }} /></Label><DocumentShareList employeeId={employee.id} employeeName={employee.name} documents={dossierQ.data?.documents ?? []} /></TabsContent>
           <TabsContent value="notes" className="space-y-3"><Input placeholder="Titel" value={note.title} onChange={(e) => setNote((n) => ({ ...n, title: e.target.value }))} /><Textarea placeholder="Vertrouwelijke notitie" value={note.content} onChange={(e) => setNote((n) => ({ ...n, content: e.target.value }))} /><Button onClick={() => noteM.mutate()}>Notitie toevoegen</Button>{(dossierQ.data?.notes ?? []).map((n) => <div key={n.id} className="border-t pt-3"><strong>{n.title}</strong><p className="text-sm whitespace-pre-wrap">{n.content}</p></div>)}</TabsContent>
         </Tabs>
       </DialogContent>

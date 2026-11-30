@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useRole } from "@/lib/use-role";
+import { useIsEmployee, useRole } from "@/lib/use-role";
 import { euro } from "@/lib/billing";
 import { FinanceYear } from "@/components/FinanceYear";
 import { FinanceWeek } from "@/components/FinanceWeek";
@@ -51,6 +51,7 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 
 function Dashboard() {
   const role = useRole();
+  const isEmployee = useIsEmployee();
   const navigate = useNavigate();
   const [currentDay, setCurrentDay] = useState(dashboardToday);
   const [mode, setMode] = useState<"month" | "week">("month");
@@ -74,8 +75,9 @@ function Dashboard() {
   useEffect(() => {
     // Marketing must never pass through the crew calendar: the layout would hide it.
     if (role === "marketing") navigate({ to: "/nieuwsbrieven", replace: true });
-    else if (role && role !== "admin") navigate({ to: "/kalender", replace: true });
-  }, [role, navigate]);
+    // A personal employee login lands on its own page; a shared crew login on its tasks.
+    else if (role && role !== "admin") navigate({ to: isEmployee ? "/mijn-werk" : "/kalender", replace: true });
+  }, [role, isEmployee, navigate]);
 
   const { data: rows = [] } = useQuery({
     queryKey: ["dashboard-omzet", omzetFrom, omzetTo],

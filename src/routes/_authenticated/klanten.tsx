@@ -48,7 +48,7 @@ import {
   type CustomerCategoryFilter,
   type CustomerSector,
 } from "@/lib/customer-categories";
-import { useRole } from "@/lib/use-role";
+import { useMarketingAccess, useRole } from "@/lib/use-role";
 
 export const Route = createFileRoute("/_authenticated/klanten")({
   validateSearch: (search: Record<string, unknown>): { q?: string } => (typeof search["q"] === "string" && search["q"] ? { q: search["q"] } : {}),
@@ -319,8 +319,10 @@ function Klanten() {
   const qc = useQueryClient();
   const role = useRole();
   const isAdmin = role === "admin";
-  const canEditCategory = role === "admin" || role === "marketing";
-  const canExportContact = role === "admin" || role === "marketing";
+  // Also an employee whose personal login got marketing from the admin.
+  const marketingAccess = useMarketingAccess();
+  const canEditCategory = marketingAccess;
+  const canExportContact = marketingAccess;
   const search = Route.useSearch();
   const [q, setQ] = useState(search.q ?? "");
   useEffect(() => setQ(search.q ?? ""), [search.q]);

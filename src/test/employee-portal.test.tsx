@@ -1,0 +1,127 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Verzonnen gegevens: de serverfuncties en de rol worden hier nagebootst, er is geen echte login of database.
+const api = vi.hoisted(() => ({
+  getMyWork: vi.fn(), clockMyself: vi.fn(), getMyHoursWindow: vi.fn(), getMyFiles: vi.fn(), getMyDocumentUrl: vi.fn(),
+  sections: { personal: true, tasks: true, marketing: false },
+  crews: { activeCrewId: "c1" as string | null, allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] },
+}));
+vi.mock("@/lib/employee-portal.functions", () => api);
+vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
+vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
+vi.mock("@/lib/use-role", () => ({ usePortalSections: () => api.sections, useEmployeeCrews: () => api.crews }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import { MyDocuments } from "@/components/employee-portal/MyDocuments";
+import { MyHours } from "@/components/employee-portal/MyHours";
+import { MyWork } from "@/components/employee-portal/MyWork";
+
+const wrap = (node: ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
+const DOC = "00000000-0000-4000-8000-0000000000d1";
+
+beforeEach(() => {
+  window.innerWidth = 390; // telefoonbreedte
+  api.sections = { personal: true, tasks: true, marketing: false };
+  api.crews = { activeCrewId: "c1", allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] };
+  api.getMyWork.mockReset().mockResolvedValue({ status: "ok", name: "Testpersoon A", openClockIn: null });
+  api.getMyHoursWindow.mockReset().mockResolvedValue([]);
+  api.clockMyself.mockReset().mockResolvedValue({ action: "in", clockIn: "2026-11-30T07:00:00Z", clockOut: null });
+  api.getMyFiles.mockReset().mockResolvedValue({ documents: [], contracts: [] });
+  api.getMyDocumentUrl.mockReset();
+});
+afterEach(cleanup);
+
+describe("Mijn werk (verzonnen medewerker)", () => {
+  it("tikt met één tik in en stuurt alleen de actie mee", async () => {
+    wrap(<MyWork />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tik in" }));
+    await waitFor(() => expect(api.clockMyself).toHaveBeenCalledWith({ data: { action: "in" } }));
+  });
+
+  it("toont Tik uit wanneer de medewerker ingetikt is", async () => {
+    api.getMyWork.mockResolvedValue({ status: "ok", name: "Testpersoon A", openClockIn: "2026-11-30T07:00:00Z" });
+    api.clockMyself.mockResolvedValue({ action: "out", clockIn: "2026-11-30T07:00:00Z", clockOut: "2026-11-30T15:00:00Z" });
+    wrap(<MyWork />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tik uit" }));
+    await waitFor(() => expect(api.clockMyself).toHaveBeenCalledWith({ data: { action: "out" } }));
+    expect(screen.getByRole("status")).toHaveTextContent(/ingetikt/);
+  });
+
+  it("biedt taken alleen aan om uit te voeren: geen knop om een taak aan te maken", async () => {
+    wrap(<MyWork />);
+    expect(await screen.findByRole("link", { name: /Mijn taken/ })).toHaveAttribute("href", "/kalender");
+    expect(screen.queryByRole("button", { name: /taak|aanmaken|nieuw/i })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Marketing" })).toBeNull();
+  });
+
+  it("werkt zonder ploeg en toont marketing alleen wanneer de beheerder dat toekende", async () => {
+    api.sections = { personal: true, tasks: false, marketing: true };
+    api.crews = { activeCrewId: null, allowedCrews: [] };
+    wrap(<MyWork />);
+    expect(await screen.findByRole("button", { name: "Tik in" })).toBeEnabled();
+    expect(screen.queryByRole("link", { name: /Mijn taken/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Mijn uren/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Mijn documenten/ })).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Marketing" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Nieuwsbrieven/ })).toHaveAttribute("href", "/nieuwsbrieven");
+  });
+
+  it("toont niets van de medewerker aan een login zonder actieve medewerker", async () => {
+    api.getMyWork.mockResolvedValue({ status: "none" });
+    wrap(<MyWork />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/geen actieve medewerker/);
+    expect(screen.queryByRole("button", { name: /Tik/ })).toBeNull();
+    expect(api.getMyHoursWindow).not.toHaveBeenCalled();
+  });
+
+  it("zegt eerlijk dat het portaal nog niet geactiveerd is", async () => {
+    api.getMyWork.mockResolvedValue({ status: "unavailable" });
+    wrap(<MyWork />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/nog niet geactiveerd/);
+  });
+
+  it("meldt een weigering en haalt de toestand opnieuw op", async () => {
+    api.clockMyself.mockRejectedValue(new Error("Je bent al ingetikt"));
+    wrap(<MyWork />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tik in" }));
+    await waitFor(() => expect(api.getMyWork.mock.calls.length).toBeGreaterThan(1));
+  });
+});
+
+describe("Mijn uren en Mijn documenten (verzonnen medewerker)", () => {
+  it("toont de uren per dag met het maandtotaal", async () => {
+    api.getMyHoursWindow.mockResolvedValue([{ id: "1", clock_in: "2026-11-27T07:00:00Z", clock_out: "2026-11-27T15:30:00Z" }]);
+    wrap(<MyHours />);
+    expect(await screen.findByText("Totaal 8 u 30")).toBeInTheDocument();
+    expect(api.getMyHoursWindow.mock.calls[0]?.[0]).toEqual({ data: { from: expect.any(String), to: expect.any(String) } });
+  });
+
+  it("vraagt een downloadlink pas bij de klik, met alleen het document-ID", async () => {
+    api.getMyFiles.mockResolvedValue({
+      documents: [{ id: DOC, title: "Gedeeld attest", document_type: "certificate", file_name: "attest.pdf", mime_type: "application/pdf", file_size: 20480, expires_on: null, created_at: "2026-11-01T10:00:00Z" }],
+      contracts: [{ id: "k1", contract_type: "indefinite", status: "signed", job_title: "Technieker", starts_on: "2026-01-01", ends_on: null, body: "Verzonnen contracttekst", employer_signed_name: "Werkgever", employer_signed_at: "2026-01-01T09:00:00Z", employee_signed_name: "Testpersoon A", employee_signed_at: "2026-01-01T09:05:00Z", created_at: "2025-12-20T09:00:00Z" }],
+    });
+    api.getMyDocumentUrl.mockRejectedValue(new Error("Document niet gevonden"));
+    wrap(<MyDocuments />);
+    const button = await screen.findByRole("button", { name: "Gedeeld attest downloaden" });
+    expect(api.getMyDocumentUrl).not.toHaveBeenCalled();
+    expect(document.querySelector("a[href*='tikklok-documents'], a[href*='sign']")).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(api.getMyDocumentUrl).toHaveBeenCalledWith({ data: { documentId: DOC } }));
+    expect(screen.getByText("Technieker")).toBeInTheDocument();
+    expect(screen.getByText("Ondertekend")).toBeInTheDocument();
+    // Alleen lezen: geen upload-, bewerk- of verwijderknoppen.
+    expect(screen.queryByRole("button", { name: /upload|verwijder|bewerk/i })).toBeNull();
+    expect(document.querySelector("input[type='file']")).toBeNull();
+  });
+
+  it("toont geen documenten aan een login zonder actieve medewerker", async () => {
+    api.getMyWork.mockResolvedValue({ status: "none" });
+    wrap(<MyDocuments />);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(api.getMyFiles).not.toHaveBeenCalled();
+  });
+});
