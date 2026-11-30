@@ -20,6 +20,8 @@ import { attachPurchasePdf, setPurchaseInvoiceStatus, updatePurchaseInvoice } fr
 import { PdfPreview } from "@/components/PdfPreview";
 import { readLoanSchedule, createLoanFromSchedule, type LoanDraft } from "@/lib/loans.functions";
 import { MarkPurchasePaid, UndoPurchasePaid } from '@/components/MarkPurchasePaid';
+import { PurchaseDepreciation, brusselsToday, depreciationStore, loadLinkedPlans } from "@/components/PurchaseDepreciation";
+import { arrangePurchaseDepreciation, depreciationDraftErrors, depreciationRuleFor, type DeprDraft } from "@/lib/purchase-depreciation";
 
 export const Route = createFileRoute("/_authenticated/aankoopfacturen_/$id")({
   head: () => ({ meta: [{ title: "Aankoopfactuur controleren — Riory Werkbonnen" }, { name: "description", content: "Aankoopfactuur naast het originele document controleren en boeken." }, { property: "og:title", content: "Aankoopfactuur controleren — Riory Werkbonnen" }, { property: "og:description", content: "Aankoopfactuur naast het originele document controleren en boeken." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -84,7 +86,8 @@ function Controle() {
   }
   const [assetLine, setAssetLine] = useState<number | null>(null);
   const [asset, setAsset] = useState({ name: "", account: "230000", start: "", life: "60", residual: "0" });
-  const { data: assets = [], refetch: refetchAssets } = useQuery({ queryKey: ["purchase-assets", id], queryFn: async () => ((await supabase.from("fin_investments").select("id,purchase_line_index").eq("purchase_invoice_id", id)).data ?? []) as { id: string; purchase_line_index: number | null }[] });
+  const { data: assets = [], refetch: refetchAssets } = useQuery({ queryKey: ["purchase-assets", id], queryFn: () => loadLinkedPlans(id) });
+  const [deprDrafts, setDeprDrafts] = useState<Record<number, DeprDraft>>({});
   const locked = edit?.status === "betaald" || edit?.status === "betaling_klaargezet";
   async function capitalize() {
     if (!edit || assetLine == null) return;
@@ -110,7 +113,7 @@ function Controle() {
       row.net = corrected.net; row.vat = corrected.vat; row.total = corrected.total;
     }
     row.supplier_bic = nextBic(row.supplier_iban, row.supplier_bic, row.supplier_iban);
-    setEdit(row); setSources({}); setDiscountModes({}); setAllDiscount(0);
+    setEdit(row); setSources({}); setDiscountModes({}); setAllDiscount(0); setDeprDrafts({});
     setPdfUrl((old) => { if (old) URL.revokeObjectURL(old); return null; });
     setPdfBase64(null);
     if (row.pdf_path) {
@@ -141,6 +144,9 @@ function Controle() {
 
   async function save(opts: { approve?: boolean; next?: boolean; bookLines?: boolean } = {}) {
     if (!edit) return;
+    const linked = assets.flatMap((a) => (a.purchase_line_index == null ? [] : [a.purchase_line_index]));
+    const deprErrors = edit.kind === "factuur" ? depreciationDraftErrors(edit.lines, deprDrafts, linked) : [];
+    if (deprErrors.length) return void toast.error(deprErrors.join(" · "));
     setBusy(true);
     try {
       const res = await update({ data: {
@@ -155,6 +161,15 @@ function Controle() {
       await qc.invalidateQueries({ queryKey: ["purchase_queue"] });
       if (res?.supplierSynced) await qc.invalidateQueries({ queryKey: ["suppliers"] });
       toast.success(opts.bookLines ? "Opgeslagen en geboekt" : "Opgeslagen");
+      if (edit.kind === "factuur" && Object.values(deprDrafts).some((d) => d.on)) {
+        // Same flow as the check itself: link the plan to the line through the existing route, then book only what may be booked.
+        try {
+          const r = await arrangePurchaseDepreciation(depreciationStore, { purchaseId: edit.id, lines: edit.lines, drafts: deprDrafts, linked, activeAccounts: new Set(accounts.map((a) => a.number)), today: brusselsToday() });
+          if (r.created) toast.success(`Afschrijvingsplan gekoppeld${r.posted ? `; ${r.posted} verstreken ${r.posted === 1 ? "maand" : "maanden"} geboekt` : "; nog niets in het dagboek geboekt"}`);
+          for (const n of r.notes) toast.warning(n, { duration: 12000 });
+        } catch (e) { toast.error(e instanceof Error ? e.message : "Afschrijving regelen mislukt", { duration: 12000 }); }
+        setDeprDrafts({}); await refetchAssets(); await qc.invalidateQueries({ queryKey: ["purchase-depr-ledger", edit.id] });
+      }
       if (opts.next) {
         if (nextId) nav({ to: "/aankoopfacturen/$id", params: { id: nextId } });
         else { toast.info("Alle facturen zijn gecontroleerd"); nav({ to: "/aankoopfacturen" }); }
@@ -349,8 +364,9 @@ function Controle() {
           {edit.kind === "factuur" && (
             <div className="mt-3 space-y-2 rounded-md border p-2">
               <p className="text-sm font-bold">Afschrijving</p>
-              {edit.lines.map((l, i) => assets.some((a) => a.purchase_line_index === i)
-                ? <p key={i} className="text-xs text-primary">{l.description || `Lijn ${i + 1}`}: als investering geboekt · schema onder Investeringen</p>
+              <PurchaseDepreciation purchaseId={edit.id} lines={edit.lines} fallbackName={`${edit.supplier_name} ${edit.invoice_number ?? ""}`.trim()} invoiceDate={edit.invoice_date} locked={!!locked} plans={assets} drafts={deprDrafts} onDrafts={setDeprDrafts} accounts={accounts} onChanged={() => { void refetchAssets(); }} />
+              {edit.lines.map((l, i) => assets.some((a) => a.purchase_line_index === i) || (!locked && depreciationRuleFor(l.account))
+                ? null
                 : assetLine === i
                   ? <div key={i} className="grid gap-2 rounded-md border bg-muted/50 p-2 sm:grid-cols-2">
                       <Field label="Naam investering"><Input className="h-8" value={asset.name} onChange={(e) => setAsset({ ...asset, name: e.target.value })} /></Field>
