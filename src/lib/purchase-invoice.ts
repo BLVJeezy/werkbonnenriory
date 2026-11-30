@@ -211,3 +211,67 @@ export function purchaseInvoiceWarnings(inv: ParsedPurchaseInvoice, method = 'ov
   if (!inv.invoiceNumber) w.push("Geen factuurnummer gevonden");
   return w;
 }
+
+const hasDiscount = (l: PurchaseLine) => l.discountPercent != null || l.discountAmount != null;
+const formulaParts = (l: PurchaseLine) => {
+  const base = r2(num(l.quantity) * num(l.unitPrice));
+  // A discount never applies to a negative (credit) line, and never exceeds the line itself.
+  const discount = base <= 0 ? 0 : l.discountPercent != null ? r2(base * l.discountPercent / 100) : Math.min(r2(l.discountAmount ?? 0), base);
+  return { base, discount, net: r2(base - discount) };
+};
+const withNet = (l: PurchaseLine, amount: number): PurchaseLine => {
+  const vat = l.vatRate != null ? r2(amount * l.vatRate / 100) : null;
+  return { ...l, amount, vat, total: vat === null ? null : r2(amount + vat) };
+};
+
+/** Pure: true when the line's net is not quantity × price − discount, so it was read or typed as its own figure. */
+export function purchaseLineNetIsManual(l: PurchaseLine): boolean {
+  return Math.abs(formulaParts(l).net - r2(num(l.amount))) > 0.005;
+}
+
+/** Pure: explicit reset of one line to quantity × price − discount (the discount is applied once, on the gross). */
+export function purchaseLineFromFormula(l: PurchaseLine): PurchaseLine {
+  const f = formulaParts(l);
+  return withNet(hasDiscount(l) ? { ...l, discountBase: f.base, discountAmount: f.discount } : l, f.net);
+}
+
+/**
+ * Pure: one edit of one line in the editor. Quantity and price move the net only while the net still
+ * follows the formula; a net that was read or typed by hand stays. Text and account never touch amounts.
+ */
+export function editPurchaseLine(line: PurchaseLine, patch: Partial<PurchaseLine>): PurchaseLine {
+  const next = { ...line, ...patch };
+  if ("amount" in patch) {
+    const amount = r2(num(patch.amount));
+    if (!hasDiscount(line)) return withNet(next, amount);
+    if (amount < 0) return withNet({ ...next, discountPercent: null, discountAmount: null, discountBase: null }, amount);
+    // Keep the discount as information about this net; never subtract it again.
+    const d = r2(line.discountAmount ?? 0), base = r2(amount + d);
+    const pct = line.discountPercent != null && r2(base * line.discountPercent / 100) === d ? line.discountPercent : null;
+    return withNet({ ...next, discountAmount: d, discountBase: base, discountPercent: pct }, amount);
+  }
+  if ("quantity" in patch || "unitPrice" in patch) return purchaseLineNetIsManual(line) ? next : purchaseLineFromFormula(next);
+  if ("vatRate" in patch) return withNet(next, r2(num(line.amount)));
+  return next;
+}
+
+/** Pure: what the lines add up to, each line rounded to the cent first. */
+export function purchaseLineSums(lines: PurchaseLine[]): { net: number; vat: number; total: number } {
+  const s = lines.reduce((a, l) => { const t = lineTotals(l); return { net: a.net + t.net, vat: a.vat + t.vat }; }, { net: 0, vat: 0 });
+  return { net: r2(s.net), vat: r2(s.vat), total: r2(s.net + s.vat) };
+}
+
+/**
+ * Pure: the editor's single path for every line change (add, remove, edit, discount). Document totals move by
+ * exactly what the lines changed, so a source rounding or a hand-typed total keeps its cent difference.
+ */
+export function applyPurchaseLines<T extends { lines: PurchaseLine[]; net: number; vat: number; total: number }>(doc: T, lines: PurchaseLine[]): T {
+  return { ...doc, lines, ...purchaseDiscountTotals(doc.lines, lines, { net: Number(doc.net), vat: Number(doc.vat), total: Number(doc.total) }) };
+}
+
+/** Pure: how far the document totals sit from the lines; null when they agree to the cent. */
+export function purchaseTotalsDeviation(doc: { lines: PurchaseLine[]; net: number; vat: number; total: number }): { net: number; vat: number; total: number } | null {
+  const s = purchaseLineSums(doc.lines);
+  const d = { net: r2(Number(doc.net) - s.net), vat: r2(Number(doc.vat) - s.vat), total: r2(Number(doc.total) - s.total) };
+  return d.net || d.vat || d.total ? d : null;
+}

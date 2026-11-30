@@ -12,7 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PAYMENT_METHODS, deductibleVat, supplierVatWarning } from "@/lib/supplier-rules";
 import { euro } from "@/lib/billing";
-import { normalizePurchaseInvoice, fillMissingVatRates, lineTotals, purchaseInvoiceWarnings, setPurchaseLineDiscount, setPurchaseDocumentDiscount, purchaseDiscountTotals, type PurchaseLine } from "@/lib/purchase-invoice";
+import { normalizePurchaseInvoice, fillMissingVatRates, lineTotals, purchaseInvoiceWarnings, setPurchaseLineDiscount, setPurchaseDocumentDiscount, applyPurchaseLines, editPurchaseLine, purchaseLineFromFormula, purchaseLineNetIsManual, purchaseLineSums, purchaseTotalsDeviation, type PurchaseLine } from "@/lib/purchase-invoice";
 import { bookPurchaseInvoice, listExpenseAccounts, suggestPurchaseAccounts } from "@/lib/purchase-booking.functions";
 import { paymentCommunication, paymentMethodLock, supplierBankWarnings, creditorBank } from "@/lib/purchase-booking";
 import { bankOfIban, nextBic } from "@/lib/iban-bic";
@@ -204,7 +204,11 @@ function Controle() {
   }, edit.payment_method, edit.status)])];
   const isPaid = edit.status === "betaald";
   const signedTotal = edit.kind === "creditnota" ? -Math.abs(Number(edit.total)) : Number(edit.total);
-  const upd = (i: number, patch: Partial<PurchaseLine>) => setEdit({ ...edit, lines: edit.lines.map((x, n) => (n === i ? { ...x, ...patch } : x)) });
+  // Every line change goes through one path, so netto, btw and totaal follow at once.
+  const setLines = (lines: PurchaseLine[]) => setEdit(applyPurchaseLines(edit, lines));
+  const upd = (i: number, patch: Partial<PurchaseLine>) => setLines(edit.lines.map((x, n) => (n === i ? editPurchaseLine(x, patch) : x)));
+  const lineSums = purchaseLineSums(edit.lines);
+  const deviation = purchaseTotalsDeviation(edit);
   const isImage = edit.pdf_path && !edit.pdf_path.toLowerCase().endsWith(".pdf");
   const canBook = !edit.lines.some((l) => !l.account);
   function discountLines(index: number | null, value: number, mode: "percent" | "amount") {
@@ -213,7 +217,7 @@ function Controle() {
     if (targets.some((l) => l.vatRate == null)) { toast.error("Vul eerst het btw-tarief in voor de lijnen met korting"); return; }
     try {
       const lines = index === null ? setPurchaseDocumentDiscount(edit.lines, value, mode) : edit.lines.map((l, i) => i === index ? setPurchaseLineDiscount(l, value, mode) : l);
-      setEdit({ ...edit, lines, ...purchaseDiscountTotals(edit.lines, lines, edit) });
+      setEdit(applyPurchaseLines(edit, lines));
     } catch (e) { toast.error(e instanceof Error ? e.message : "Korting niet toegepast"); }
   }
 
@@ -295,18 +299,25 @@ function Controle() {
                 <div key={i} className="space-y-1 rounded-md border p-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Input className="min-w-0 flex-1" placeholder="Omschrijving" value={l.description} onChange={(e) => upd(i, { description: e.target.value })} />
-                    <Button type="button" size="sm" variant="ghost" aria-label="Lijn verwijderen" onClick={() => setEdit({ ...edit, lines: edit.lines.filter((_, n) => n !== i) })}>✕</Button>
+                    <Button type="button" size="sm" variant="ghost" aria-label="Lijn verwijderen" onClick={() => setLines(edit.lines.filter((_, n) => n !== i))}>✕</Button>
                   </div>
                   <div className="flex flex-wrap items-end gap-x-2 gap-y-1">
                     <Field label="Aantal"><Input type="number" step="any" className="h-8 w-16" aria-label="Aantal" value={l.quantity} onChange={(e) => upd(i, { quantity: Number(e.target.value) })} /></Field>
                     <Field label="Prijs/st"><Input type="number" step="0.01" className="h-8 w-24" aria-label="Prijs per stuk" value={l.unitPrice} onChange={(e) => upd(i, { unitPrice: Number(e.target.value) })} /></Field>
                     <Field label={mode === "percent" ? "Korting %" : "Korting € ex btw"}><Input type="number" min="0" max={mode === "percent" ? 100 : undefined} step="0.01" className="h-8 w-24" aria-label={mode === "percent" ? "Korting procent" : "Korting bedrag"} value={mode === "percent" ? l.discountPercent ?? (l.discountAmount != null && (l.discountBase ?? 0) > 0 ? Math.round(l.discountAmount / Number(l.discountBase) * 10000) / 100 : "") : l.discountAmount ?? ""} onChange={(e) => discountLines(i, Number(e.target.value), mode)} /></Field>
                     <DiscountMode value={mode} onChange={(v) => setDiscountModes(s => ({ ...s, [i]: v }))} label={`Soort korting lijn ${i + 1}`} />
-                    <Field label="Btw %"><Input type="number" step="0.1" className="h-8 w-16" aria-label="Btw-tarief" placeholder="—" value={l.vatRate ?? ""} onChange={(e) => upd(i, { vatRate: e.target.value === "" ? null : Number(e.target.value), vat: null, total: null })} /></Field>
-                    <Field label="Ex btw"><Input type="number" step="0.01" className="h-8 w-24" aria-label="Bedrag exclusief btw" value={l.amount} onChange={(e) => upd(i, { amount: Number(e.target.value), vat: null, total: null })} /></Field>
+                    <Field label="Btw %"><Input type="number" step="0.1" className="h-8 w-16" aria-label="Btw-tarief" placeholder="—" value={l.vatRate ?? ""} onChange={(e) => upd(i, { vatRate: e.target.value === "" ? null : Number(e.target.value) })} /></Field>
+                    <Field label="Ex btw"><Input type="number" step="0.01" className="h-8 w-24" aria-label="Bedrag exclusief btw" value={l.amount} onChange={(e) => upd(i, { amount: Number(e.target.value) })} /></Field>
                     <Field label="Btw"><p className="h-8 px-1 font-mono text-sm leading-8">{euro(t.vat)}</p></Field>
                     <Field label="Incl btw"><p className="h-8 px-1 font-mono text-sm font-bold leading-8">{euro(t.total)}</p></Field>
                   </div>
+                  {purchaseLineNetIsManual(l) && (
+                    <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                      <span>Ex btw is hier een eigen bedrag en volgt aantal × prijs niet.</span>
+                      <button type="button" className="font-bold underline" onClick={() => setLines(edit.lines.map((x, n) => (n === i ? purchaseLineFromFormula(x) : x)))}>Herbereken uit aantal × prijs</button>
+                    </p>
+                  )}
+                  {l.vatRate == null && <p className="text-xs text-destructive">Geen btw-tarief ingevuld: voor deze lijn wordt geen btw geteld.</p>}
                   <div className="flex min-w-0 items-center gap-2">
                     <SearchableSelect aria-label="Grootboekrekening" className={`h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm ${!l.account ? "border-destructive" : ""}`} value={l.account ?? ""} onChange={(e) => upd(i, { account: e.target.value || null })}>
                       <option value="">— Kies rekening —</option>
@@ -321,13 +332,23 @@ function Controle() {
                 <span>Btw {euro(Number(edit.vat))} → <span className="font-mono">{VAT_ACCOUNT.number}</span> {VAT_ACCOUNT.name}</span>
                 <span className="text-xs text-muted-foreground">automatisch</span>
               </div>
-              <Button type="button" size="sm" variant="outline" onClick={() => setEdit({ ...edit, lines: [...edit.lines, { description: "", quantity: 1, unit: "st", unitPrice: 0, amount: 0 }] })}>+ Lijn toevoegen</Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setLines([...edit.lines, { description: "", quantity: 1, unit: "st", unitPrice: 0, amount: 0 }])}>+ Lijn toevoegen</Button>
+              <p className="text-xs text-muted-foreground">Ex btw = aantal × prijs − korting, btw per lijn op de cent afgerond. Netto, btw en totaal hieronder schuiven bij elke wijziging van een lijn meteen mee; omschrijving en rekening veranderen geen bedragen.</p>
             </div>
 
             <div className="grid grid-cols-1 gap-2 text-sm min-[380px]:grid-cols-3">
               <div><Label>Netto</Label><Input type="number" step="0.01" value={edit.net} onChange={(e) => setEdit({ ...edit, net: Number(e.target.value) })} /></div>
               <div><Label>Btw</Label><Input type="number" step="0.01" value={edit.vat} onChange={(e) => setEdit({ ...edit, vat: Number(e.target.value) })} /></div>
               <div><Label>Totaal</Label><Input type="number" step="0.01" value={edit.total} onChange={(e) => setEdit({ ...edit, total: Number(e.target.value) })} /></div>
+            </div>
+            <div className="rounded-md border bg-muted/50 p-2 text-xs" data-testid="purchase-line-sums">
+              <p>Som van de lijnen: netto <span className="font-mono">{euro(lineSums.net)}</span> · btw <span className="font-mono">{euro(lineSums.vat)}</span> · totaal <span className="font-mono">{euro(lineSums.total)}</span></p>
+              {deviation && (
+                <p className="mt-1 flex flex-wrap items-center gap-x-2 font-bold">
+                  <span>Het document wijkt af van de lijnen (netto {euro(deviation.net)}, btw {euro(deviation.vat)}, totaal {euro(deviation.total)}). Dat verschil uit het document of uit je eigen invoer blijft bewaard bij wijzigingen en bij opslaan.</span>
+                  <button type="button" className="underline" onClick={() => setEdit({ ...edit, ...lineSums })}>Totalen gelijkzetten aan de lijnen</button>
+                </p>
+              )}
             </div>
             <p className="text-xs text-muted-foreground">Aftrekbare btw: {euro(deductibleVat(Number(edit.vat), Number(edit.vat_deductible_percent)))} ({edit.vat_deductible_percent}%){supplierVatWarning(Number(edit.net), Number(edit.vat), edit.supplier_vat_rule) ? ` — ${supplierVatWarning(Number(edit.net), Number(edit.vat), edit.supplier_vat_rule)}` : ""}</p>
             <div className="flex items-center justify-between rounded-md border-2 border-primary p-2">

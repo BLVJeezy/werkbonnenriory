@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillMissingVatRates, lineTotals, normalizePurchaseInvoice, purchaseInvoiceWarnings, setPurchaseLineDiscount, setPurchaseDocumentDiscount, purchaseDiscountTotals } from "./purchase-invoice";
+import { fillMissingVatRates, lineTotals, normalizePurchaseInvoice, purchaseInvoiceWarnings, setPurchaseLineDiscount, setPurchaseDocumentDiscount, purchaseDiscountTotals, applyPurchaseLines, editPurchaseLine, purchaseLineFromFormula, purchaseLineNetIsManual, purchaseLineSums, purchaseTotalsDeviation, type PurchaseLine } from "./purchase-invoice";
 
 describe("normalizePurchaseInvoice", () => {
   it("trekt de apart uitgelezen korting van het documenttotaal af met behoud van bron-btw", () => {
@@ -163,5 +163,123 @@ describe("fillMissingVatRates", () => {
   it("valt terug op 21% als het document geen tarief verraadt", () => {
     const lines = fillMissingVatRates([{ description: "A", quantity: 1, unit: "st", unitPrice: 10, amount: 10 }], 0, 0);
     expect(lines[0]!.vatRate).toBe(21);
+  });
+});
+
+describe("totalen volgen de lijnen in de aankoopfactuureditor", () => {
+  type Doc = { lines: PurchaseLine[]; net: number; vat: number; total: number };
+  const line = (o: Partial<PurchaseLine> = {}): PurchaseLine => ({ description: "Buis", quantity: 2, unit: "st", unitPrice: 10, amount: 20, vatRate: 21, vat: 4.2, total: 24.2, ...o });
+  const doc = (lines: PurchaseLine[] = [line()]): Doc => ({ lines, ...purchaseLineSums(lines) });
+  const edit = (d: Doc, i: number, patch: Partial<PurchaseLine>) => applyPurchaseLines(d, d.lines.map((l, n) => (n === i ? editPurchaseLine(l, patch) : l)));
+  const blank: PurchaseLine = { description: "", quantity: 1, unit: "st", unitPrice: 0, amount: 0 };
+  const totals = (d: Doc) => ({ net: d.net, vat: d.vat, total: d.total });
+
+  it("een blanco nieuwe lijn verandert niets tot ze ingevuld is, daarna telt ze mee", () => {
+    let d = applyPurchaseLines(doc(), [...doc().lines, blank]);
+    expect(totals(d)).toEqual({ net: 20, vat: 4.2, total: 24.2 });
+    d = edit(d, 1, { unitPrice: 50 });
+    expect(totals(d)).toEqual({ net: 70, vat: 4.2, total: 74.2 }); // geen btw-tarief: btw niet geraden
+    d = edit(d, 1, { vatRate: 21 });
+    expect(totals(d)).toEqual({ net: 70, vat: 14.7, total: 84.7 });
+    d = edit(d, 1, { quantity: 3 });
+    expect(totals(d)).toEqual({ net: 170, vat: 35.7, total: 205.7 });
+  });
+
+  it("aantal en prijs wijzigen herrekent lijn en document", () => {
+    let d = edit(doc(), 0, { quantity: 3 });
+    expect(d.lines[0]).toMatchObject({ amount: 30, vat: 6.3, total: 36.3 });
+    d = edit(d, 0, { unitPrice: 12.5 });
+    expect(totals(d)).toEqual({ net: 37.5, vat: 7.88, total: 45.38 });
+  });
+
+  it("verwijderen haalt de lijn uit de totalen", () => {
+    const d = doc([line(), line({ quantity: 1, unitPrice: 100, amount: 100, vat: 21, total: 121 })]);
+    expect(totals(applyPurchaseLines(d, d.lines.slice(1)))).toEqual({ net: 100, vat: 21, total: 121 });
+  });
+
+  it("0% en 21% en een leeg tarief", () => {
+    let d = edit(doc(), 0, { vatRate: 0 });
+    expect(totals(d)).toEqual({ net: 20, vat: 0, total: 20 });
+    d = edit(d, 0, { vatRate: 21 });
+    expect(totals(d)).toEqual({ net: 20, vat: 4.2, total: 24.2 });
+    d = edit(d, 0, { vatRate: null });
+    expect(d.lines[0]).toMatchObject({ vatRate: null, vat: null, total: null });
+    expect(totals(d)).toEqual({ net: 20, vat: 0, total: 20 });
+  });
+
+  it("korting wordt één keer toegepast, ook na een prijswijziging", () => {
+    const discounted = setPurchaseLineDiscount(line({ quantity: 1, unitPrice: 100, amount: 100, vat: 21, total: 121 }), 10, "percent");
+    let d = applyPurchaseLines(doc([line({ quantity: 1, unitPrice: 100, amount: 100, vat: 21, total: 121 })]), [discounted]);
+    expect(totals(d)).toEqual({ net: 90, vat: 18.9, total: 108.9 });
+    d = edit(d, 0, { quantity: 2 });
+    expect(d.lines[0]).toMatchObject({ amount: 180, discountBase: 200, discountAmount: 20, discountPercent: 10 });
+    expect(totals(d)).toEqual({ net: 180, vat: 37.8, total: 217.8 });
+    const fixed = setPurchaseLineDiscount(line({ quantity: 1, unitPrice: 100, amount: 100 }), 15, "amount");
+    expect(editPurchaseLine(fixed, { quantity: 2 })).toMatchObject({ amount: 185, discountBase: 200, discountAmount: 15 });
+  });
+
+  it("een uitdrukkelijk negatieve lijn verlaagt het totaal en krijgt geen korting", () => {
+    let d = applyPurchaseLines(doc(), [...doc().lines, blank]);
+    d = edit(d, 1, { vatRate: 21 });
+    d = edit(d, 1, { unitPrice: -5 });
+    expect(d.lines[1]).toMatchObject({ amount: -5, vat: -1.05, total: -6.05 });
+    expect(totals(d)).toEqual({ net: 15, vat: 3.15, total: 18.15 });
+    expect(editPurchaseLine({ ...line({ unitPrice: -10, amount: -20 }), discountPercent: 10 }, { quantity: 1 }).amount).toBe(-10);
+  });
+
+  it("een zelf ingevuld netto blijft staan bij aantal of prijs, tot je uitdrukkelijk herberekent", () => {
+    let d = edit(doc(), 0, { amount: 19.5 });
+    expect(totals(d)).toEqual({ net: 19.5, vat: 4.1, total: 23.6 });
+    expect(purchaseLineNetIsManual(d.lines[0]!)).toBe(true);
+    d = edit(d, 0, { quantity: 5 });
+    expect(d.lines[0]!.amount).toBe(19.5);
+    expect(totals(d)).toEqual({ net: 19.5, vat: 4.1, total: 23.6 });
+    d = applyPurchaseLines(d, [purchaseLineFromFormula(d.lines[0]!)]);
+    expect(totals(d)).toEqual({ net: 50, vat: 10.5, total: 60.5 });
+    // ingelezen lijn zonder stukprijs: het netto van het document is het anker
+    expect(editPurchaseLine(line({ quantity: 1, unitPrice: 0, amount: 50 }), { quantity: 4 }).amount).toBe(50);
+  });
+
+  it("een zelf ingevuld netto trekt een bestaande korting niet nog eens af", () => {
+    const discounted = setPurchaseLineDiscount(line({ quantity: 1, unitPrice: 100, amount: 100 }), 10, "percent");
+    const typed = editPurchaseLine(discounted, { amount: 85 });
+    expect(typed).toMatchObject({ amount: 85, discountAmount: 10, discountBase: 95, discountPercent: null });
+    expect(setPurchaseLineDiscount(typed, 10, "amount").amount).toBe(85);
+  });
+
+  it("een afwijking van het document blijft op de cent bewaard", () => {
+    const source: Doc = { lines: [line()], net: 20, vat: 4.21, total: 24.22 }; // document rondt anders af
+    expect(purchaseTotalsDeviation(source)).toEqual({ net: 0, vat: 0.01, total: 0.02 });
+    let d = edit(source, 0, { quantity: 4 });
+    expect(totals(d)).toEqual({ net: 40, vat: 8.41, total: 48.42 });
+    expect(purchaseTotalsDeviation(d)).toEqual({ net: 0, vat: 0.01, total: 0.02 });
+    d = applyPurchaseLines(d, [...d.lines, blank]);
+    d = applyPurchaseLines(d, d.lines.slice(0, 1));
+    expect(totals(d)).toEqual({ net: 40, vat: 8.41, total: 48.42 });
+    // een handmatig getypt totaal gedraagt zich net zo
+    const manual = edit({ ...doc(), total: 25 }, 0, { unitPrice: 20 });
+    expect(totals(manual)).toEqual({ net: 40, vat: 8.4, total: 49.2 });
+    expect(purchaseTotalsDeviation(doc())).toBeNull();
+  });
+
+  it("ingelezen lijnbedragen worden niet stil herschreven", () => {
+    const imported = line({ vat: 4.19, total: 24.19 });
+    const d: Doc = { lines: [imported, line()], net: 40, vat: 8.39, total: 48.39 };
+    const after = edit(d, 1, { quantity: 3 });
+    expect(after.lines[0]).toEqual(imported);
+    expect(totals(after)).toEqual({ net: 50, vat: 10.49, total: 60.49 });
+  });
+
+  it("omschrijving, eenheid en rekening veranderen geen bedragen", () => {
+    const imported = line({ vat: 4.19, total: 24.19 });
+    const d: Doc = { lines: [imported], net: 20, vat: 4.21, total: 24.3 };
+    const after = edit(edit(edit(d, 0, { description: "Andere tekst" }), 0, { account: "604000" }), 0, { unit: "m" });
+    expect(totals(after)).toEqual(totals(d));
+    expect(after.lines[0]).toEqual({ ...imported, description: "Andere tekst", account: "604000", unit: "m" });
+  });
+
+  it("creditnota-lijnen houden hun teken", () => {
+    const d = doc([line({ unitPrice: -10, amount: -20, vat: -4.2, total: -24.2 })]);
+    expect(totals(edit(d, 0, { quantity: 3 }))).toEqual({ net: -30, vat: -6.3, total: -36.3 });
   });
 });
