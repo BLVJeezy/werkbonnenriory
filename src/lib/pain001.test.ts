@@ -37,6 +37,37 @@ describe("buildPain001", () => {
     expect(xml).toContain("<Issr>BBA</Issr>");
     expect(xml).toContain("<Ref>123456789002</Ref>");
     expect(xml).toContain("<Ustrd>factuur 2026-1042</Ustrd>");
+    expect(xml.match(/<Document\b/g)).toHaveLength(1);
+    expect(xml).toContain("<MsgId>RIORY-20261027</MsgId>");
+    const blocks = xml.match(/<PmtInf>[\s\S]*?<\/PmtInf>/g) ?? [];
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) {
+      expect(block.match(/<BtchBookg>false<\/BtchBookg>/g)).toHaveLength(1);
+      expect(block).toContain("<PmtMtd>TRF</PmtMtd><BtchBookg>false</BtchBookg><NbOfTxs>");
+    }
+    const [sameDay, otherDay] = blocks;
+    expect(sameDay).toContain("<PmtInfId>RIORY-20261027-1</PmtInfId>");
+    expect(sameDay).toContain("<ReqdExctnDt>2026-11-03</ReqdExctnDt>");
+    expect(sameDay).toContain("<NbOfTxs>2</NbOfTxs><CtrlSum>130.25</CtrlSum>");
+    expect(otherDay).toContain("<PmtInfId>RIORY-20261027-2</PmtInfId>");
+    expect(otherDay).toContain("<ReqdExctnDt>2026-11-10</ReqdExctnDt>");
+    expect(otherDay).toContain("<NbOfTxs>1</NbOfTxs><CtrlSum>10.00</CtrlSum>");
+    const transactions = blocks.map(block => block.match(/<CdtTrfTxInf>[\s\S]*?<\/CdtTrfTxInf>/g) ?? []);
+    expect(transactions.map(group => group.length)).toEqual([2, 1]);
+    const [desco, sonepar, gazet] = transactions.flat();
+    for (const [transaction, name, account, amount, id] of [
+      [desco, "Desco", "BE71096123456769", "30.25", "PI-1"],
+      [sonepar, "Sonepar", "BE68539007547034", "100.00", "PI-2"],
+      [gazet, "Gazet", "BE44000000000000", "10.00", "PI-3"],
+    ]) {
+      expect(transaction).toContain(`<Cdtr><Nm>${name}</Nm></Cdtr>`);
+      expect(transaction).toContain(`<IBAN>${account}</IBAN>`);
+      expect(transaction).toContain(`<InstdAmt Ccy="EUR">${amount}</InstdAmt>`);
+      expect(transaction).toContain(`<EndToEndId>${id}</EndToEndId>`);
+    }
+    expect(desco).toContain("<RmtInf><Ustrd>factuur 2026-1042</Ustrd></RmtInf>");
+    expect(sonepar).toContain("<Issr>BBA</Issr></Tp><Ref>123456789002</Ref>");
+    expect(gazet).not.toContain("<RmtInf>");
   });
 
   it("escapet XML in namen", () => {
