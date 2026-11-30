@@ -41,7 +41,6 @@
 - External crews use price-free token DTOs, quote text/quantities and atomic scheduling RPCs. Slot entry uses raw text normalized before validation; native pickers can leave visible selections uncommitted.
 - Quote scheduling/conversion queues original mails; admin sync uses owner-scoped Outlook keys and stable IDs for retry-safe moves.
 - Contracts invoice confirmed per-visit lines via unique queue/RPC every five minutes. Informational tasks skip normal invoicing/Simpla. Activation explicit; sending server-only; uncertain mail never retries.
-- "Niet meer nodig" always goes through `markNotNeededPatch` (src/lib/not-needed.ts): flag + reason in one update, and the `guard_work_order_not_needed` trigger rejects a blank reason, stamps the moment and clears both on restore; the reason is internal only (never portal, SMS or mail DTOs).
 - Work order numbers are nullable; assign at first time entry or completion via triggers. Render unnumbered tasks as "Nieuw" via werkbonNr().
 - Active tasks and completed work orders use separate pages with shared status selectors; completed reads retain crew RLS and visibility flags so separating lists never broadens access.
 - `cold-entry.ts` distinguishes restored pages; module recovery runs in the head before bootstrap, with bounded reload and standalone retry UI because effects run too late.
