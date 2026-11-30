@@ -101,19 +101,20 @@ export function PurchaseDepreciation({ purchaseId, lines, fallbackName, invoiceD
         <div key={i} className="space-y-2 rounded-md border bg-muted/50 p-2">
           <div className="flex items-start gap-2">
             <Checkbox id={`depr-${i}`} checked={d.on} onCheckedChange={(c) => set({ on: c === true })} />
-            <Label htmlFor={`depr-${i}`} className="leading-snug">Afschrijving automatisch regelen<span className="block text-xs font-normal text-muted-foreground">{title} · {euro(Number(l.amount))} ex btw · rekening {rule.asset} {nameOf(rule.asset)}</span></Label>
+            <Label htmlFor={`depr-${i}`} className="leading-snug">Afschrijving automatisch regelen<span className="block text-xs font-normal text-muted-foreground">{title} · {euro(Number(l.amount))} ex btw · rekening {rule.asset} {nameOf(rule.asset) || rule.label}</span></Label>
           </div>
           {d.on && <>
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="space-y-0.5 text-xs sm:col-span-2">Naam investering<Input className="h-8" value={d.name} onChange={(e) => set({ name: e.target.value })} /></label>
               <label className="space-y-0.5 text-xs">Datum van ingebruikname<Input type="date" className="h-8" value={d.start} onChange={(e) => set({ start: e.target.value, confirmed: false })} /></label>
-              <label className="space-y-0.5 text-xs">Levensduur (maanden)<Input type="number" min={1} max={600} className="h-8" value={d.life} onChange={(e) => set({ life: e.target.value })} /></label>
+              <label className="space-y-0.5 text-xs">Levensduur (maanden)<Input type="number" min={1} max={600} className="h-8" placeholder={rule.months == null ? "zelf in te vullen" : undefined} value={d.life} onChange={(e) => set({ life: e.target.value })} /></label>
               <label className="space-y-0.5 text-xs">Restwaarde €<Input className="h-8" inputMode="decimal" value={d.residual} onChange={(e) => set({ residual: e.target.value })} /></label>
               <div className="flex items-center gap-2 self-end pb-1">
                 <Checkbox id={`depr-ok-${i}`} checked={d.confirmed} onCheckedChange={(c) => set({ confirmed: c === true })} />
                 <Label htmlFor={`depr-ok-${i}`} className="text-xs">In gebruik genomen op {d.start ? dmy(d.start) : "…"}{d.start && d.start === (invoiceDate ?? "").slice(0, 10) ? " (factuurdatum)" : ""} — klopt</Label>
               </div>
             </div>
+            {rule.months == null && <p className="text-xs text-muted-foreground">Voor {rule.label.toLowerCase()} stelt de app geen levensduur voor: vul zelf het aantal maanden in.</p>}
             <ul className="space-y-0.5 text-xs">
               <li><span className="font-mono font-semibold">{rule.asset}</span> {nameOf(rule.asset)} — de aankoop zelf (deze factuurlijn)</li>
               <li><span className="font-mono font-semibold">{rule.cost}</span> {nameOf(rule.cost)} — afschrijvingskost, <strong>debet</strong></li>

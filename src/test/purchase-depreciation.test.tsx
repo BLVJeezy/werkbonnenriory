@@ -98,4 +98,32 @@ describe("afschrijving in de factuurcontrole (fictieve data)", () => {
     expect(screen.getByText(/Zet de lijn op 240020/)).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
+
+  it.each([
+    ["230000", "630220", "230009", "Fictieve hogedrukreiniger"],
+    ["241000", "630240", "241009", "Fictieve bestelwagen"],
+  ])("lijn op %s: %s debet / %s credit, geen voorgestelde levensduur en pas een schema na eigen invoer", (asset, cost, accumulated, name) => {
+    render(<Harness lines={[{ description: name, amount: 6000, account: asset }]} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Afschrijving automatisch regelen/ }));
+    expect(screen.getByLabelText("Levensduur (maanden)")).toHaveValue(null);
+    expect(screen.getByText(/stelt de app geen levensduur voor/)).toBeInTheDocument();
+    expect(screen.getByText(/Nog aan te vullen: vul zelf de levensduur in maanden in/)).toBeInTheDocument();
+    expect(screen.queryByText(/per kalenderdag/)).toBeNull();
+    expect(screen.getByText(/afschrijvingskost,/).textContent).toContain(cost);
+    expect(screen.getByText(/cumulatieve afschrijving,/).textContent).toContain(accumulated);
+    expect(screen.getByText(/de aankoop zelf/).textContent).toContain(asset);
+    expect(screen.getByRole("checkbox", { name: /In gebruik genomen op 10\/09\/2026/ })).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText("Levensduur (maanden)"), { target: { value: "60" } });
+    expect(screen.getByText(/per kalenderdag vanaf 10\/09\/2026/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`De aankoop zelf staat nog niet in het aankoopdagboek op ${asset}`))).toBeInTheDocument();
+    expect(JSON.parse(screen.getByTestId("drafts").textContent ?? "{}")[0]).toMatchObject({ on: true, life: "60", confirmed: false });
+  });
+
+  it("biedt niets aan op waarborg 288000 of een andere rekening, en waarschuwt op 230009 en 241009", () => {
+    render(<Harness lines={[{ description: "Waarborg", amount: 9000, account: "288000" }, { description: "Machine", amount: 500, account: "230009" }, { description: "Wagen", amount: 500, account: "241009" }, { description: "Iets", amount: 5, account: "230001" }]} />);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(/Waarborg/)).toBeNull();
+    expect(screen.getByText(/Zet de lijn op 230000/)).toBeInTheDocument();
+    expect(screen.getByText(/Zet de lijn op 241000/)).toBeInTheDocument();
+  });
 });

@@ -3,10 +3,16 @@ import { addMonths, depreciationSchedule, monthKey, r2, type DeprRow, type Inves
 /**
  * Afschrijving regelen tijdens de controle van een aankoopfactuur.
  * Enkel de factuurlijn zelf (haar grootboekrekening) bepaalt of dit kan: nooit de leverancier of de prijs.
- * 240020 = de aankoop (activa) · 630235 = afschrijvingskost (debet) · 240029 = cumulatieve afschrijving (credit).
+ * Per categorie: aankooprekening (activa) → afschrijvingskost (debet) / cumulatieve afschrijving (credit).
+ * Enkel deze drie in het rekeningschema nagekeken combinaties; elke andere rekening (ook waarborg 288000) krijgt geen aanbod.
+ * months = voorgestelde levensduur; null = geen vaste termijn, de beheerder vult ze zelf in.
  */
-export type DeprRule = { asset: string; cost: string; accumulated: string; months: number; residual: number };
-const RULES: DeprRule[] = [{ asset: "240020", cost: "630235", accumulated: "240029", months: 36, residual: 0 }];
+export type DeprRule = { asset: string; cost: string; accumulated: string; label: string; months: number | null; residual: number };
+const RULES: DeprRule[] = [
+  { asset: "230000", cost: "630220", accumulated: "230009", label: "Installaties, machines en uitrusting", months: null, residual: 0 },
+  { asset: "240020", cost: "630235", accumulated: "240029", label: "Kantoormaterieel", months: 36, residual: 0 },
+  { asset: "241000", cost: "630240", accumulated: "241009", label: "Vervoermaterieel", months: null, residual: 0 },
+];
 
 export const depreciationRuleFor = (account: string | null | undefined): DeprRule | null =>
   RULES.find((r) => r.asset === (account ?? "").trim()) ?? null;
@@ -18,7 +24,7 @@ export const purchaseAccountForAccumulated = (account: string | null | undefined
 export type DeprDraft = { on: boolean; name: string; start: string; confirmed: boolean; life: string; residual: string };
 
 export const defaultDepreciationDraft = (rule: DeprRule, name: string, invoiceDate: string | null): DeprDraft =>
-  ({ on: false, name: name.trim(), start: (invoiceDate ?? "").slice(0, 10), confirmed: false, life: String(rule.months), residual: String(rule.residual) });
+  ({ on: false, name: name.trim(), start: (invoiceDate ?? "").slice(0, 10), confirmed: false, life: rule.months == null ? "" : String(rule.months), residual: String(rule.residual) });
 
 const DAY = 86400000;
 const dayT = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
@@ -27,13 +33,15 @@ export type ParsedDraft = { errors: string[]; name: string; start: string; life:
 
 export function parseDepreciationDraft(d: DeprDraft, amount: number): ParsedDraft {
   const errors: string[] = [];
-  const life = Number(d.life), residual = Number(d.residual.replace(",", ".") || "0"), name = d.name.trim();
+  const lifeText = d.life.trim();
+  const life = lifeText ? Number(lifeText) : NaN, residual = Number(d.residual.replace(",", ".") || "0"), name = d.name.trim();
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(d.start) && !Number.isNaN(dayT(d.start));
   if (!(amount > 0)) errors.push("het bedrag van de lijn moet positief zijn");
   if (!name) errors.push("geef de investering een naam");
   if (!validDate) errors.push("vul de datum van ingebruikname in");
   else if (!d.confirmed) errors.push("bevestig de datum van ingebruikname");
-  if (!Number.isInteger(life) || life < 1 || life > 600) errors.push("levensduur moet 1 tot 600 maanden zijn");
+  if (!lifeText) errors.push("vul zelf de levensduur in maanden in");
+  else if (!Number.isInteger(life) || life < 1 || life > 600) errors.push("levensduur moet 1 tot 600 maanden zijn");
   if (!(residual >= 0) || residual >= amount) errors.push("restwaarde moet 0 of meer zijn en kleiner dan het bedrag");
   return { errors, name, start: d.start, life, residual, investment: {
     capitalizable_amount: amount, purchase_amount: amount, start_date: validDate ? d.start : null, useful_life_months: Number.isInteger(life) && life > 0 ? life : null,
