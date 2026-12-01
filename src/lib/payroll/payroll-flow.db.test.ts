@@ -47,16 +47,16 @@ describe("opdrachtenlijst → nagekeken → één SEPA-bestand", () => {
   });
   it("refuses a file before review, with the wrong account or the wrong control figures", async () => {
     const when = await day();
-    await expect(createPayrollSepa(admin(), { listId, executionDate: when, count: 3, totalCents: 417166, payerIban: "BE32123456789002" })).rejects.toThrow("nog niet volledig nagekeken");
+    await expect(createPayrollSepa(admin(), { listId, executionDate: when, count: 3, totalCents: 417166, payerLast4: "9002" })).rejects.toThrow("nog niet volledig nagekeken");
     await classifyRows(admin(), { listId, rowIds: null, classification: "salary" });
     await approveList(admin(), { listId, periodMonth: "2026-11", payrollKind: "loon", count: 3, totalCents: 417166 });
-    await expect(createPayrollSepa(admin(), { listId, executionDate: when, count: 3, totalCents: 417166, payerIban: "BE71096123456769" })).rejects.toThrow("goedgekeurde rekening");
-    await expect(createPayrollSepa(admin(), { listId, executionDate: when, count: 2, totalCents: 417166, payerIban: "BE32123456789002" })).rejects.toThrow("Aantal of totaal");
-    await expect(createPayrollSepa(payrollClient(p, ids.userA, files), { listId, executionDate: when, count: 3, totalCents: 417166, payerIban: "BE32123456789002" })).rejects.toThrow("Alleen de beheerder");
+    await expect(createPayrollSepa(admin(), { listId, executionDate: when, count: 3, totalCents: 417166, payerLast4: "6769" })).rejects.toThrow("goedgekeurde rekening");
+    await expect(createPayrollSepa(admin(), { listId, executionDate: when, count: 2, totalCents: 417166, payerLast4: "9002" })).rejects.toThrow("Aantal of totaal");
+    await expect(createPayrollSepa(payrollClient(p, ids.userA, files), { listId, executionDate: when, count: 3, totalCents: 417166, payerLast4: "9002" })).rejects.toThrow("Alleen de beheerder");
   });
   it("creates one valid file and hands back the very same bytes on every repeat", async () => {
     const when = await day();
-    const input = { listId, executionDate: when, count: 3, totalCents: 417166, payerIban: "BE32 1234 5678 9002" };
+    const input = { listId, executionDate: when, count: 3, totalCents: 417166, payerLast4: "9002" };
     const first = await createPayrollSepa(admin(), input, new Date("2026-11-27T09:00:00Z"));
     expect(first).toMatchObject({ created: true, fileName: "SEPA-loon-2026110042-v1.xml", downloads: 1 });
     expect(first.xml).toContain("pain.001.001.09");

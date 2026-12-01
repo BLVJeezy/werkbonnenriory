@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   crews: { activeCrewId: "c1" as string | null, allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] },
 }));
 vi.mock("@/lib/employee-portal.functions", () => api);
+vi.mock("@/lib/payroll/payroll.functions", () => ({ getMyPayslips: vi.fn().mockResolvedValue({ ready: true, payslips: [] }), getMyPayslipUrl: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
 vi.mock("@/lib/use-role", () => ({ usePortalSections: () => api.sections, useEmployeeCrews: () => api.crews }));

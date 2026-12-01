@@ -57,13 +57,14 @@ export function typedCents(text: string): number | null {
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const approveSchema = z.object({ listId: z.string().uuid(), periodMonth: z.string().regex(/^\d{4}-\d{2}$/), payrollKind: z.enum(["loon", "voorschot", "eindejaarspremie", "vakantiegeld", "andere"]), count: z.number().int().min(1).max(9999), totalCents: z.number().int().min(1) }).strict();
-export const sepaSchema = z.object({ listId: z.string().uuid(), executionDate: day, count: z.number().int().min(1).max(9999), totalCents: z.number().int().min(1), payerIban: z.string().min(15).max(40), confirmed: z.literal(true), exceptionReason: z.string().trim().max(300).optional() }).strict();
+export const sepaSchema = z.object({ listId: z.string().uuid(), executionDate: day, count: z.number().int().min(1).max(9999), totalCents: z.number().int().min(1), payerLast4: z.string().trim().regex(/^[A-Za-z0-9]{4}$/), confirmed: z.literal(true), exceptionReason: z.string().trim().max(300).optional() }).strict();
 export const classifySchema = z.object({ listId: z.string().uuid(), rowIds: z.array(z.string().uuid()).max(2000).nullable(), classification: z.enum(["salary", "director_fee", "other", "unclassified"]) }).strict();
 export const settingsSchema = z.object({
   intake_enabled: z.boolean().optional(), approved_senders: z.array(z.string().trim().max(200)).max(5).optional(), customer_reference: z.string().trim().max(60).optional(),
   employer_no: z.string().trim().max(30).optional(), payer_name: z.string().trim().max(70).optional(), payer_iban: z.string().trim().max(40).optional(), payer_bic: z.string().trim().max(11).optional(), payer_confirmed: z.boolean().optional(),
 }).strict();
 
+export type PayrollSettingsInput = z.infer<typeof settingsSchema>;
 export type SepaFileInfo = { id: string; execution_date: string; created_at: string; downloads: number; submitted_at: string | null; exception_reason: string | null; tx_count: number; total_cents: number };
 export type ListSummary = {
   id: string; run_id: string | null; employer: string | null; version: number; is_current: boolean; status: "review" | "ready" | "superseded"; period_month: string | null; payroll_kind: string;

@@ -57,12 +57,13 @@ export function decidePayslips(pages: PdfPage[]): PayslipDecision {
     if (found.kind === "statement") return { decision: "quarantine", reason: "statement", page: i + 1 };
     if (found.kind === "conflict") return { decision: "quarantine", reason: "conflicting_identity", page: i + 1 };
     if (found.kind === "bad_period") return { decision: "quarantine", reason: "invalid_period", page: i + 1 };
-    if (found.kind === "none") return { decision: "quarantine", reason: "page_without_identity", page: i + 1 };
-    const same = (g: PayslipGroup) => g.employerNo === found.id.employerNo && g.workerNo === found.id.workerNo && g.periodFrom === found.id.periodFrom && g.periodTo === found.id.periodTo;
+    if (found.kind !== "payslip") return { decision: "quarantine", reason: "page_without_identity", page: i + 1 };
+    const id = found.id;
+    const same = (g: PayslipGroup) => g.employerNo === id.employerNo && g.workerNo === id.workerNo && g.periodFrom === id.periodFrom && g.periodTo === id.periodTo;
     const last = groups[groups.length - 1];
     if (last && same(last)) last.pages.push(i + 1);
     else if (groups.some(same)) return { decision: "quarantine", reason: "interleaved_pages", page: i + 1 };
-    else groups.push({ ...found.id, pages: [i + 1] });
+    else groups.push({ ...id, pages: [i + 1] });
   }
   return { decision: "split", groups };
 }

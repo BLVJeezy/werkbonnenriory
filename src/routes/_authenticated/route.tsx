@@ -40,6 +40,7 @@ import {
   Wallet,
   X,
   BellRing,
+  Landmark,
 } from "lucide-react";
 import { NoticeCenter } from "@/components/employee-portal/Notices";
 import { ScreenHelpPanel, ScreenHelpToggle } from "@/components/ScreenHelp";
@@ -98,6 +99,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/nieuwsbrieven", group: "Verkoop & Klanten", label: "Nieuwsbrieven" },
   { prefix: "/facturen", group: "Facturatie & Boekhouding", label: "Facturen" },
   { prefix: "/aankoopfacturen", group: "Facturatie & Boekhouding", label: "Aankoopfacturen" },
+  { prefix: "/loonbetalingen", group: "Facturatie & Boekhouding", label: "Loonbetalingen" },
   { prefix: "/boekhouding", group: "Facturatie & Boekhouding", label: "Boekhouding" },
   { prefix: "/finance", group: "Facturatie & Boekhouding", label: "Finance" },
   { prefix: "/leveranciers", group: "Facturatie & Boekhouding", label: "Leveranciers" },
@@ -278,6 +280,10 @@ function Layout() {
               <Link to="/aankoopfacturen" className={navCls} activeProps={active} title="Aankoopfacturen">
                 <FileSpreadsheet className="h-4 w-4 shrink-0" />
                 {navLabel("Aankoopfacturen", isMobile)}
+              </Link>
+              <Link to="/loonbetalingen" className={navCls} activeProps={active} title="Loonbetalingen">
+                <Landmark className="h-4 w-4 shrink-0" />
+                {navLabel("Loonbetalingen", isMobile)}
               </Link>
               <Link to="/boekhouding" search={{ tab: "rekeningen" }} className={navCls} activeProps={active} title="Boekhouding">
                 <Calculator className="h-4 w-4 shrink-0" />

@@ -132,11 +132,11 @@ const sepaResult = (r: RegisterRow, runId: string | null, version: number): Sepa
  * the first registered file for the same list, date and account, so a repeat (or two people at
  * once) always get the same bytes.
  */
-export async function createPayrollSepa(client: PayrollClient, input: { listId: string; executionDate: string; count: number; totalCents: number; payerIban: string; exceptionReason?: string | undefined }, now = new Date()): Promise<SepaResult> {
+export async function createPayrollSepa(client: PayrollClient, input: { listId: string; executionDate: string; count: number; totalCents: number; payerLast4: string; exceptionReason?: string | undefined }, now = new Date()): Promise<SepaResult> {
   const raw = await call<RawDetail>(client, "payroll_list_detail", { p_list_id: input.listId });
   if (!raw.payer.confirmed || !isValidIban(raw.payer.iban)) throw new Error(payrollErrorMessage({ message: "PAY_PAYER_NOT_CONFIRMED" }));
-  // The owner retypes or confirms the paying account on the review screen; it must be the approved one.
-  if (normalizeIban(input.payerIban) !== normalizeIban(raw.payer.iban)) throw new Error("De rekening komt niet overeen met de goedgekeurde rekening van Riory");
+  // The owner types the last four characters of the paying account on the review screen; they must match the approved one.
+  if (input.payerLast4.trim().toUpperCase() !== normalizeIban(raw.payer.iban).slice(-4)) throw new Error("De rekening komt niet overeen met de goedgekeurde rekening van Riory");
   if (raw.list.status !== "ready" || !raw.list.period_month) throw new Error(payrollErrorMessage({ message: "PAY_NOT_READY" }));
   const refs = sepaReferences(raw.list.id, raw.list.version, raw.rows.length);
   const payments: SalaryPayment[] = raw.rows.map((r) => ({

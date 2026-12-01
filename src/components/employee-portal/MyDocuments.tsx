@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CONTRACT_STATUS_LABEL } from "@/lib/employee-portal";
 import { getMyContractText, getMyDocumentUrl, getMyFiles, getMyWork } from "@/lib/employee-portal.functions";
+import { getMyPayslipUrl, getMyPayslips } from "@/lib/payroll/payroll.functions";
+import { periodLabel } from "@/lib/payroll/remittance";
 import { PortalNotice, PortalShell, dateOf, errorText, portalKeys } from "./shared";
 
 const size = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} kB`);
@@ -16,9 +18,13 @@ export function MyDocuments() {
   const fetchUrl = useServerFn(getMyDocumentUrl);
   const fetchContract = useServerFn(getMyContractText);
   const [opening, setOpening] = useState<string | null>(null);
+  const fetchPayslips = useServerFn(getMyPayslips);
+  const fetchPayslipUrl = useServerFn(getMyPayslipUrl);
 
   const work = useQuery({ queryKey: portalKeys.work, queryFn: () => fetchWork() });
   const files = useQuery({ queryKey: portalKeys.files, queryFn: () => fetchFiles(), enabled: work.data?.status === "ok" });
+
+  const payslips = useQuery({ queryKey: portalKeys.payslips, queryFn: () => fetchPayslips(), enabled: work.data?.status === "ok" });
 
   if (work.isPending) return <PortalShell title="Mijn documenten" back><PortalNotice kind="loading" /></PortalShell>;
   if (work.isError) return <PortalShell title="Mijn documenten" back><PortalNotice kind="error" /></PortalShell>;
@@ -32,6 +38,21 @@ export function MyDocuments() {
       window.location.assign(url);
     } catch (error) {
       toast.error(errorText(error, "Document kon niet geopend worden"));
+    } finally {
+      setOpening(null);
+    }
+  }
+
+  async function openPayslip(payslipId: string, mode: "view" | "download") {
+    setOpening(payslipId);
+    // Bekijken opent een nieuw tabblad; dat moet meteen bij de klik, vóór de link is opgehaald.
+    const tab = mode === "view" ? window.open("", "_blank") : null;
+    try {
+      const { url } = await fetchPayslipUrl({ data: { payslipId, mode } });
+      if (tab) tab.location.href = url; else window.location.assign(url);
+    } catch (error) {
+      tab?.close();
+      toast.error(errorText(error, "Loonbrief kon niet geopend worden"));
     } finally {
       setOpening(null);
     }
@@ -93,6 +114,36 @@ export function MyDocuments() {
                 ))}
               </ul>
             )}
+          </section>
+
+          <section aria-labelledby="loonbrieven-titel" className="space-y-2">
+            <h2 id="loonbrieven-titel" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Loonbrieven</h2>
+            {payslips.isPending ? <p role="status" className="text-sm">Laden…</p>
+              : payslips.isError ? <p role="alert" className="rounded-lg border bg-card p-4 text-sm text-destructive">Je loonbrieven konden niet geladen worden.</p>
+              : payslips.data.payslips.length === 0 ? <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">{payslips.data.ready ? "Er staan nog geen loonbrieven voor jou klaar." : "Loonbrieven zijn hier nog niet beschikbaar."}</p>
+              : [...new Set(payslips.data.payslips.map((s) => s.period_from.slice(0, 4)))].map((year) => (
+                <div key={year} className="space-y-1">
+                  <h3 className="text-sm font-bold">{year}</h3>
+                  <ul className="divide-y rounded-lg border bg-card">
+                    {payslips.data.payslips.filter((s) => s.period_from.startsWith(year)).map((s) => {
+                      const label = `Loonbrief ${periodLabel(s.period_from)}${s.version > 1 || !s.is_current ? ` (versie ${s.version})` : ""}`;
+                      return (
+                        <li key={s.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                          <span className="min-w-0">
+                            <span className="block font-semibold">{label}</span>
+                            <span className="block text-sm text-muted-foreground">{s.is_current ? "Huidige versie" : "Vervangen door een nieuwere versie"} · {size(s.file_size)}</span>
+                          </span>
+                          <span className="flex gap-2">
+                            <Button type="button" variant="outline" className="h-11" disabled={opening === s.id} onClick={() => openPayslip(s.id, "view")} aria-label={`${label} bekijken`}>Bekijken</Button>
+                            <Button type="button" variant="outline" className="h-11" disabled={opening === s.id} onClick={() => openPayslip(s.id, "download")} aria-label={`${label} downloaden`}><Download className="size-4" /><span className="hidden sm:inline">Downloaden</span></Button>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            <p className="text-xs text-muted-foreground">Dit is een extra kopie voor je gemak. Je officiële loonbrief en het archief krijg je zoals altijd via het sociaal secretariaat, ook nadat je uit dienst bent.</p>
           </section>
 
           <section aria-labelledby="documenten-titel" className="space-y-2">
