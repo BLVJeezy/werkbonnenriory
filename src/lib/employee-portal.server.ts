@@ -7,6 +7,7 @@ import {
   type HoursEntry,
   type PortalError,
 } from "./employee-portal";
+import type { MyClockState } from "./clock-access";
 
 type Result<T> = PromiseLike<{ data: T | null; error: PortalError }>;
 
@@ -31,7 +32,7 @@ function fail(error: PortalError, fallback: string): never {
 }
 
 export type MyWork =
-  | { status: "ok"; name: string; openClockIn: string | null }
+  | { status: "ok"; name: string; openClockIn: string | null; clock: MyClockState }
   | { status: "none" }
   | { status: "unavailable" };
 
@@ -41,12 +42,29 @@ export async function loadMyWork(client: PortalClient): Promise<MyWork> {
     if (isMissingPortalFunction(error)) return { status: "unavailable" };
     throw new Error("Je gegevens konden niet geladen worden");
   }
-  const row = data as { name?: string; open_clock_in?: string | null } | null;
+  const row = data as { name?: string; open_clock_in?: string | null; clock_checked?: boolean; clock_allowed?: boolean; can_clock_out?: boolean; clock_writer?: string; clock_ends_on?: string | null } | null;
   if (!row?.name) return { status: "none" };
-  return { status: "ok", name: row.name, openClockIn: row.open_clock_in ?? null };
+  return { status: "ok", name: row.name, openClockIn: row.open_clock_in ?? null, clock: clockStateOf(row) };
+}
+
+/** The per-employee clock permission as the database reports it; absent fields mean "not installed". */
+function clockStateOf(row: { clock_checked?: boolean; clock_allowed?: boolean; can_clock_out?: boolean; clock_writer?: string; clock_ends_on?: string | null }): MyClockState {
+  const checked = row.clock_checked === true;
+  return {
+    checked,
+    allowed: checked && row.clock_allowed === true,
+    canClockOut: checked && row.can_clock_out === true,
+    writer: row.clock_writer === "integrated" ? "integrated" : row.clock_writer === "standalone" ? "standalone" : null,
+    endsOn: row.clock_ends_on ?? null,
+  };
 }
 
 export async function clockMe(client: PortalClient, action: "in" | "out") {
+  // Fail-closed: the personal clock only works once the guarded database version is installed.
+  // An older, unguarded tk_my_clock is never called from here.
+  const work = await loadMyWork(client);
+  if (work.status !== "ok") throw new Error(work.status === "unavailable" ? PORTAL_NOT_READY : "Geen actieve medewerker gevonden voor deze login");
+  if (!work.clock.checked) throw new Error("Tikken met je eigen login is nog niet geactiveerd. Vraag het aan de beheerder.");
   const { data, error } = await client.rpc("tk_my_clock", { p_action: action });
   if (error) throw new Error(clockErrorMessage(error));
   const row = data as { action: "in" | "out"; clock_in: string; clock_out?: string };

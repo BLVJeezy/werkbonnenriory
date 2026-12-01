@@ -30,6 +30,8 @@ export function clockErrorMessage(error: PortalError, name?: string): string {
   const raw = error?.message ?? "";
   const who = name?.trim() || "Je";
   if (isMissingPortalFunction(error)) return PORTAL_NOT_READY;
+  if (raw.includes("TK_CLOCK_NOT_ALLOWED")) return name ? `In- en uittikken staat voor ${who} niet aan. Vraag het aan de beheerder.` : "In- en uittikken staat voor jou niet aan. Vraag het aan de beheerder.";
+  if (raw.includes("TK_WRITER_STANDALONE")) return "Tikken gebeurt voorlopig nog op de tikklok in het bedrijf.";
   if (raw.includes("TK_ALREADY_IN")) return name ? `${who} is al ingetikt` : "Je bent al ingetikt";
   if (raw.includes("TK_NOT_IN")) return name ? `${who} is niet ingetikt` : "Je bent niet ingetikt";
   if (raw.includes("TK_NO_EMPLOYEE") || raw.includes("TK_NOT_ACTIVE")) return "Geen actieve medewerker gevonden voor deze login";

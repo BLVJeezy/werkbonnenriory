@@ -126,10 +126,33 @@ describe("eigen gegevens ophalen", () => {
     await expect(clockMe(portalClient(async () => ({ data: null, error: missing })).client, "in")).rejects.toThrow(PORTAL_NOT_READY);
   });
 
+  const guarded = { name: "Testpersoon", open_clock_in: null, clock_checked: true, clock_writer: "integrated", clock_allowed: true, can_clock_out: false };
   it("stuurt bij het tikken alleen de actie mee, nooit een medewerker", async () => {
-    const rpc = vi.fn(async () => ({ data: { action: "in", clock_in: "2026-11-30T07:00:00Z" }, error: null }));
+    const rpc = vi.fn(async (fn: string) => fn === "tk_my_work" ? { data: guarded, error: null } : { data: { action: "in", clock_in: "2026-11-30T07:00:00Z" }, error: null });
     expect(await clockMe(portalClient(rpc).client, "in")).toEqual({ action: "in", clockIn: "2026-11-30T07:00:00Z", clockOut: null });
-    expect(rpc).toHaveBeenCalledWith("tk_my_clock", { p_action: "in" });
+    expect(rpc.mock.calls).toEqual([["tk_my_work"], ["tk_my_clock", { p_action: "in" }]]);
+  });
+
+  it("tikt niet zolang de bewaakte databaseversie ontbreekt, ook al bestaat de oude tikfunctie", async () => {
+    const rpc = vi.fn(async (fn: string) => fn === "tk_my_work" ? { data: { name: "Testpersoon", open_clock_in: null }, error: null } : { data: { action: "in", clock_in: "x" }, error: null });
+    await expect(clockMe(portalClient(rpc).client, "in")).rejects.toThrow(/nog niet geactiveerd/);
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(["tk_my_work"]);
+  });
+
+  it("geeft de stand van 'Mag in- en uittikken' door zoals de database die meldt", async () => {
+    const state = async (row: Record<string, unknown>) => {
+      const work = await loadMyWork(portalClient(async () => ({ data: { name: "Testpersoon", open_clock_in: null, ...row }, error: null })).client);
+      return work.status === "ok" ? work.clock : null;
+    };
+    expect(await state({})).toEqual({ checked: false, allowed: false, canClockOut: false, writer: null, endsOn: null });
+    expect(await state({ clock_allowed: true, can_clock_out: true })).toMatchObject({ checked: false, allowed: false, canClockOut: false });
+    expect(await state({ clock_checked: true, clock_writer: "integrated", clock_allowed: true, clock_ends_on: "2030-01-31" })).toEqual({ checked: true, allowed: true, canClockOut: false, writer: "integrated", endsOn: "2030-01-31" });
+  });
+
+  it("vertaalt een weigering wegens ontbrekend recht of oude tikklok", () => {
+    expect(clockErrorMessage({ message: "TK_CLOCK_NOT_ALLOWED" })).toMatch(/staat voor jou niet aan/);
+    expect(clockErrorMessage({ message: "TK_CLOCK_NOT_ALLOWED" }, "Testpersoon")).toMatch(/voor Testpersoon niet aan/);
+    expect(clockErrorMessage({ message: "TK_WRITER_STANDALONE" })).toMatch(/tikklok in het bedrijf/);
   });
 
   it("vertaalt een weigering van de database", () => {
@@ -228,7 +251,23 @@ describe("PIN-tikklok naast de persoonlijke login", () => {
     const rpc = vi.fn(async () => ({ data: { clock_in: "2026-11-30T07:00:00Z" }, error: null }));
     const from = vi.fn();
     expect(await clockEmployee({ rpc, from }, employee, "in")).toEqual({ action: "in", clockIn: "2026-11-30T07:00:00Z" });
-    expect(rpc).toHaveBeenCalledWith("tk_clock_employee", { p_employee_id: "e1", p_action: "in" });
+    expect(rpc.mock.calls).toEqual([["tk_clock_employee_checked", { p_employee_id: "e1", p_action: "in", p_channel: "kiosk" }]]);
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("valt terug op de vorige atomaire functie zolang de bewaakte versie ontbreekt", async () => {
+    const rpc = vi.fn(async (fn: string) => fn === "tk_clock_employee_checked"
+      ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.tk_clock_employee_checked" } }
+      : { data: { clock_in: "2026-11-30T07:00:00Z" }, error: null });
+    expect(await clockEmployee({ rpc, from: vi.fn() }, employee, "in")).toEqual({ action: "in", clockIn: "2026-11-30T07:00:00Z" });
+    expect(rpc.mock.calls.map((c) => c[0])).toEqual(["tk_clock_employee_checked", "tk_clock_employee"]);
+  });
+
+  it("weigert op de PIN-tikklok wie niet mag tikken zodra de beheerder dat laat controleren", async () => {
+    const rpc = vi.fn(async () => ({ data: null, error: { message: "TK_CLOCK_NOT_ALLOWED" } }));
+    const from = vi.fn();
+    await expect(clockEmployee({ rpc, from }, employee, "in")).rejects.toThrow(/voor Testpersoon niet aan/);
+    expect(rpc).toHaveBeenCalledTimes(1); // geen terugval naar een onbewaakt pad
     expect(from).not.toHaveBeenCalled();
   });
 

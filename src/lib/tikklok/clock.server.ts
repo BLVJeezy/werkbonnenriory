@@ -16,7 +16,12 @@ export type ClockResult = { action: "in"; clockIn: string } | { action: "out"; c
  */
 export async function clockEmployee(service: unknown, employee: { id: string; name: string }, action: "in" | "out"): Promise<ClockResult> {
   const client = service as ServiceClient;
-  const { data, error } = await client.rpc("tk_clock_employee", { p_employee_id: employee.id, p_action: action });
+  // Guarded version first (per-employee 'Mag in- en uittikken', only enforced on the terminal once
+  // the owner switches that on). While it is not installed the terminal behaves exactly as before.
+  let { data, error } = await client.rpc("tk_clock_employee_checked", { p_employee_id: employee.id, p_action: action, p_channel: "kiosk" });
+  if (error && isMissingPortalFunction(error)) {
+    ({ data, error } = await client.rpc("tk_clock_employee", { p_employee_id: employee.id, p_action: action }));
+  }
   if (!error) {
     const row = data as { clock_in: string; clock_out?: string };
     return action === "in" ? { action, clockIn: row.clock_in } : { action, clockIn: row.clock_in, clockOut: row.clock_out ?? new Date().toISOString() };
