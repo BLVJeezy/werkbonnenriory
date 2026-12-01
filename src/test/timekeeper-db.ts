@@ -52,5 +52,8 @@ INSERT INTO public.tk_employee_profiles (employee_id, overtime_calculation_mode)
 INSERT INTO public.tk_payroll_profiles (employee_id) VALUES ('${ids.empA}');
 `;
 
-export const createTimekeeperDb = () => createPortalDb({ schema, migration: [grants, clockAccess, reminders, parity].join("\n"), seed });
+const migration = [grants, clockAccess, reminders, parity].join("\n");
+/** For the browser fixture, which adds the Planning test people on top. */
+export const timekeeperParts = { schema, migration, seed };
+export const createTimekeeperDb = () => createPortalDb(timekeeperParts);
 export { ids };

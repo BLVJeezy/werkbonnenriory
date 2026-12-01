@@ -22,7 +22,7 @@ import { ReportSicknessButton } from "@/components/tikklok/report-sickness";
 import rioryLogo from "@/assets/riory-mail-logo.png.asset.json";
 import { ThemeToggle } from "@/components/tikklok/theme-toggle";
 import { getMyCalendarNotices, acknowledgeCalendarNotices, getPublicNotices } from "@/lib/tikklok/calendar.functions";
-import type { CalendarNotice } from "@/lib/tikklok/calendar-rules";
+import type { StaffNotice as CalendarNotice } from "@/lib/tikklok/notice-rules";
 import { BirthdayFireworks } from "@/components/tikklok/birthday-fireworks";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -600,9 +600,9 @@ function ClockTerminal() {
         </Card>
 
         <Dialog open={!!calendarNotices} onOpenChange={(open) => { if (!open && !ackBusy) { setCalendarNotices(null); setCalendarReadKeys([]); } }}>
-          <DialogContent><DialogHeader><DialogTitle>{calendarNotices?.items.some(n => n.birthday) ? "Een feestelijke dag!" : "Vandaag op de kalender"}</DialogTitle></DialogHeader>
+          <DialogContent><DialogHeader><DialogTitle>{calendarNotices?.items.some(n => n.birthday) ? "Een feestelijke dag!" : calendarNotices?.items.every(n => n.kind === "day") ? "Vandaag op de kalender" : "Op de kalender"}</DialogTitle></DialogHeader>
             {calendarNotices?.items.some(n => n.birthday) && <BirthdayFireworks />}
-            <div className="space-y-4 max-h-[45vh] overflow-y-auto">{calendarNotices?.items.map(n => <div key={n.key} className="border-b pb-3 last:border-0"><h3 className="text-xl break-words">{n.title}</h3><p className="text-sm whitespace-pre-wrap break-words mt-2">{n.body}</p>{n.forAll && <p className="text-xs text-muted-foreground mt-2">Voor alle medewerkers</p>}<div className="flex items-center gap-2 mt-3"><Checkbox id={`read-${n.key}`} disabled={ackBusy} checked={calendarReadKeys.includes(n.key)} onCheckedChange={v => setCalendarReadKeys(keys => v === true ? [...keys, n.key] : keys.filter(k => k !== n.key))} /><Label htmlFor={`read-${n.key}`}>Gelezen</Label></div></div>)}</div>
+            <div className="space-y-4 max-h-[45vh] overflow-y-auto">{calendarNotices?.items.map(n => <div key={n.key} className="border-b pb-3 last:border-0"><h3 className="text-xl break-words">{n.title}</h3><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground mt-1">{n.label}</p><p className="text-sm whitespace-pre-wrap break-words mt-2">{n.body}</p>{n.forAll && <p className="text-xs text-muted-foreground mt-2">Voor alle medewerkers</p>}<div className="flex items-center gap-2 mt-3"><Checkbox id={`read-${n.key}`} disabled={ackBusy} checked={calendarReadKeys.includes(n.key)} onCheckedChange={v => setCalendarReadKeys(keys => v === true ? [...keys, n.key] : keys.filter(k => k !== n.key))} /><Label htmlFor={`read-${n.key}`}>Gelezen</Label></div></div>)}</div>
             <DialogFooter><Button disabled={ackBusy || !calendarReadKeys.length} onClick={() => void confirmCalendarNotices()}>{ackBusy ? "Bevestigen…" : "Bevestigen"}</Button></DialogFooter>
           </DialogContent>
         </Dialog>

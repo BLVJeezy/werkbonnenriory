@@ -26,8 +26,12 @@ export const clockAccessInputSchema = z.discriminatedUnion("allowed", [
   z.object({
     employeeId: z.string().uuid(), allowed: z.literal(false), note: z.string().trim().max(300).optional(),
     openShift: z.enum(["keep", "close"]), closeAt: z.string().datetime({ offset: true }).nullable(),
-  }).strict().refine((v) => v.openShift !== "close" || (v.closeAt !== null && (v.note ?? "").length > 0), "Geef het eindtijdstip en een reden om de open registratie af te sluiten"),
-]);
+  }).strict(),
+]).superRefine((v, ctx) => {
+  if (!v.allowed && v.openShift === "close" && (v.closeAt === null || (v.note ?? "").length === 0)) {
+    ctx.addIssue({ code: "custom", message: "Geef het eindtijdstip en een reden om de open registratie af te sluiten" });
+  }
+});
 export type ClockAccessInput = z.infer<typeof clockAccessInputSchema>;
 
 export const kioskEnforcementSchema = z.object({ enabled: z.boolean(), undecided: z.number().int().min(0) }).strict();

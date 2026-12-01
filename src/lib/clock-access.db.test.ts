@@ -7,9 +7,9 @@ let t: PortalDb;
 const TEST_TIMEOUT = 60_000;
 
 const sqlText = (v: string | null) => (v === null ? "NULL" : `'${v.replace(/'/g, "''")}'`);
-const grant = (emp: string, endsOn: string | null = null, by = ids.admin) =>
+const grant = (emp: string, endsOn: string | null = null, by: string = ids.admin) =>
   t.as(by, `SELECT public.tk_set_clock_access('${emp}', true, ${sqlText(endsOn)}, 'test', NULL, NULL) AS r`);
-const revoke = (emp: string, openShift: "keep" | "close" = "keep", closeAt: string | null = null, note: string | null = "test", by = ids.admin) =>
+const revoke = (emp: string, openShift: "keep" | "close" = "keep", closeAt: string | null = null, note: string | null = "test", by: string = ids.admin) =>
   t.as<{ r: { allowed: boolean; open_shift: boolean; closed?: boolean } }>(by, `SELECT public.tk_set_clock_access('${emp}', false, NULL, ${sqlText(note)}, '${openShift}', ${closeAt ? `${closeAt}` : "NULL"}) AS r`);
 const myClock = (user: string, action: "in" | "out") => t.as<{ r: { action: string } }>(user, `SELECT public.tk_my_clock('${action}') AS r`);
 const kiosk = (emp: string, action: "in" | "out") => t.server(`SELECT public.tk_clock_employee_checked('${emp}', '${action}', 'kiosk') AS r`);

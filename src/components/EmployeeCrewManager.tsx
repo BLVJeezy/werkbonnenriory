@@ -17,6 +17,7 @@ import {
 import { formatWorkedDuration, intersectCrewAssignmentsWithClock } from "@/lib/crew-tracking";
 import { EmployeeSharing } from "@/components/employee-portal/EmployeeSharing";
 import { RoleGrants } from "@/components/employee-portal/RoleGrants";
+import { ClockAccess, ClockCutover } from "@/components/employee-portal/ClockAccess";
 import { getMarketingEmployees, setEmployeeMarketingAccess } from "@/lib/employee-portal.functions";
 
 function formatDateTime(iso: string) {
@@ -187,6 +188,7 @@ export function EmployeeCrewManager() {
           <h3 className="flex items-center gap-2 text-base font-bold"><Users className="size-4" />Medewerkers uit tikklok</h3>
           <p className="text-sm text-muted-foreground">Geef elke medewerker een eigen login en vink aan tot welke ploegen hij toegang krijgt en of hij ook marketing mag doen. Uren, contract en gedeelde documenten ziet elke medewerker met een login onder ‘Mijn werk’, ook zonder ploeg. De medewerker kiest bovenaan zijn actieve ploeg; elke wissel wordt hieronder getraceerd.</p>
         </div>
+        <ClockCutover />
         {withoutLogin.length > 0 && (
           <Button type="button" size="sm" disabled={bulkBusy} onClick={handleBulkCreate}>
             <UserPlus className="size-4" />
@@ -212,6 +214,7 @@ export function EmployeeCrewManager() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <EmployeeSharing employeeId={emp.id} employeeName={emp.name} />
+                <ClockAccess employeeId={emp.id} employeeName={emp.name} active={emp.active !== false} />
                 <RoleGrants employeeId={emp.id} employeeName={emp.name} hasLogin={!!emp.user_id} active={emp.active !== false} />
                 {!emp.user_id ? (
                 <Button

@@ -9,27 +9,38 @@ import { Route as Documents } from "../routes/_authenticated/mijn-documenten";
 import { Toaster } from "../components/ui/sonner";
 import { Route as Planning } from "../routes/_authenticated/planning";
 import { RoleGrants } from "../components/employee-portal/RoleGrants";
+import { Route as Notices } from "../routes/_authenticated/meldingen";
+import { ClockAccess, ClockCutover } from "../components/employee-portal/ClockAccess";
+import { NoticeCenter } from "../components/employee-portal/Notices";
+import { fixtureReadCount } from "./clock-notices-browser.fixture";
 import { supabase, fixtureIsAdmin } from "./employee-portal-browser.fixture";
 import { fixtureExpireGrants } from "./role-grants-browser.fixture";
-import { pids } from "./role-grants-db";
+import { ids, pids } from "./role-grants-db";
 import "../styles.css";
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const root = createRootRoute({ component: () => <QueryClientProvider client={qc}><Outlet /><Toaster /></QueryClientProvider> });
 const auth = Auth.update({ getParentRoute: () => root, path: "/auth" });
-const signed = createRoute({ getParentRoute: () => root, id: "_authenticated", beforeLoad: async () => { if (!(await supabase.auth.getUser()).data.user) throw redirect({ to: "/auth" }); }, component: () => <main className="min-h-dvh bg-background p-4 text-foreground"><Outlet /></main> });
+const signed = createRoute({ getParentRoute: () => root, id: "_authenticated", beforeLoad: async () => { if (!(await supabase.auth.getUser()).data.user) throw redirect({ to: "/auth" }); }, component: () => <main className="min-h-dvh bg-background p-4 text-foreground"><Outlet /><NoticeCenter enabled={!fixtureIsAdmin()} /></main> });
 const work = Work.update({ getParentRoute: () => signed, path: "/mijn-werk" });
 const hours = Hours.update({ getParentRoute: () => signed, path: "/mijn-uren" });
 const documents = Documents.update({ getParentRoute: () => signed, path: "/mijn-documenten" });
+const notices = Notices.update({ getParentRoute: () => signed, path: "/meldingen" });
 const planning = Planning.update({ getParentRoute: () => signed, path: "/planning" });
 // Fixture-only stand-in for the admin's employee list: the real RoleGrants control for one fictional employee.
 const beheer = createRoute({ getParentRoute: () => signed, path: "/fixture-beheer", beforeLoad: () => { if (!fixtureIsAdmin()) throw redirect({ to: "/mijn-werk" }); },
   component: () => <div className="mx-auto max-w-2xl space-y-3"><h1 className="text-xl font-black uppercase">Medewerkers (fixture)</h1><p className="font-semibold">Testpersoon Planner</p>
     <RoleGrants employeeId={pids.empPlanner} employeeName="Testpersoon Planner" hasLogin active />
+    <p className="font-semibold">Testpersoon A</p><ClockAccess employeeId={ids.empA} employeeName="Testpersoon A" active />
+    <p className="font-semibold">Testpersoon B</p><ClockAccess employeeId={ids.empB} employeeName="Testpersoon B" active />
+    <ClockCutover />
     <button type="button" className="block underline" onClick={async () => { await supabase.auth.signOut(); qc.clear(); await router.navigate({ to: "/auth" }); }}>Fixture uitloggen</button></div> });
 const dashboard = createRoute({ getParentRoute: () => signed, path: "/dashboard", beforeLoad: () => { throw redirect({ to: fixtureIsAdmin() ? "/fixture-beheer" : "/mijn-werk" }); } });
 (window as unknown as { fixtureExpireGrants: typeof fixtureExpireGrants }).fixtureExpireGrants = fixtureExpireGrants;
-const tree = root.addChildren([auth, signed.addChildren([work, hours, documents, planning, beheer, dashboard])]);
+(window as unknown as { fixtureReadCount: typeof fixtureReadCount }).fixtureReadCount = fixtureReadCount;
+const tree = root.addChildren([auth, signed.addChildren([work, notices, hours, documents, planning, beheer, dashboard])]);
 const router = createRouter({ routeTree: tree, context: { queryClient: qc } });
+// Fixture-only helpers: one page session holds the in-memory database, so the test navigates and switches person without a reload.
+Object.assign(window, { fixtureGo: (to: string) => router.navigate({ to }), fixtureSignOut: async () => { await supabase.auth.signOut(); qc.clear(); await router.navigate({ to: "/auth" }); } });
 const element = document.getElementById("fixture-root");
 if (element) createRoot(element).render(<RouterProvider router={router} />);

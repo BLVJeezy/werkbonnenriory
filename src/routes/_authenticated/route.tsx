@@ -39,7 +39,9 @@ import {
   Users,
   Wallet,
   X,
+  BellRing,
 } from "lucide-react";
+import { NoticeCenter } from "@/components/employee-portal/Notices";
 import { ScreenHelpPanel, ScreenHelpToggle } from "@/components/ScreenHelp";
 import { OverdueAfterNoticeAlert } from "@/components/OverdueAfterNoticeAlert";
 import { AdminNotifications } from "@/components/AdminNotifications";
@@ -78,6 +80,7 @@ const active = {
 
 const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/mijn-werk", group: "Mijn werk", label: "Mijn werk" },
+  { prefix: "/meldingen", group: "Mijn werk", label: "Meldingen" },
   { prefix: "/mijn-uren", group: "Mijn werk", label: "Mijn uren" },
   { prefix: "/mijn-documenten", group: "Mijn werk", label: "Mijn documenten" },
   { prefix: "/planning", group: "Mijn werk", label: "Planning" },
@@ -198,6 +201,10 @@ function Layout() {
               <Link to="/mijn-werk" className={navCls} activeProps={active} title="Mijn werk">
                 <Clock className="h-4 w-4 shrink-0" />
                 {navLabel("Mijn werk", isMobile)}
+              </Link>
+              <Link to="/meldingen" className={navCls} activeProps={active} title="Meldingen">
+                <BellRing className="h-4 w-4 shrink-0" />
+                {navLabel("Meldingen", isMobile)}
               </Link>
               <Link to="/mijn-uren" className={navCls} activeProps={active} title="Mijn uren">
                 <Timer className="h-4 w-4 shrink-0" />
@@ -553,6 +560,7 @@ function Layout() {
         ) : (
           <main className={fullScreen ? "min-h-0 w-full min-w-0 flex-1 overflow-hidden" : "mx-auto w-full min-w-0 max-w-7xl flex-1 px-3 py-5 sm:px-6 sm:py-6"}>
             <Outlet />
+            <NoticeCenter enabled={sections.personal} />
           </main>
         )}
       </div>

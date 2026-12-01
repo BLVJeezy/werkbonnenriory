@@ -1,16 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarClock, CalendarDays, Camera, ChevronRight, Clock, FolderOpen, Mail, Timer, Users } from "lucide-react";
+import { Bell, CalendarClock, CalendarDays, Camera, ChevronRight, Clock, FolderOpen, Mail, Timer, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { currentPortalWeek, formatWorked, summarizeHours } from "@/lib/employee-portal";
+import { endDayText, myClockButton } from "@/lib/clock-access";
 import { clockMyself, getMyHoursWindow, getMyWork } from "@/lib/employee-portal.functions";
 import { useEmployeeCrews, usePortalSections } from "@/lib/use-role";
 import { PortalNotice, PortalShell, errorText, portalKeys, timeOf, usePortalNow } from "./shared";
 
-function Tile({ to, icon, title, text }: { to: "/kalender" | "/planning" | "/mijn-uren" | "/mijn-documenten" | "/nieuwsbrieven" | "/klanten" | "/fotos"; icon: ReactNode; title: string; text: string }) {
+function Tile({ to, icon, title, text }: { to: "/kalender" | "/planning" | "/meldingen" | "/mijn-uren" | "/mijn-documenten" | "/nieuwsbrieven" | "/klanten" | "/fotos"; icon: ReactNode; title: string; text: string }) {
   return (
     <Link to={to} className="grid min-h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border bg-card p-4 transition-colors hover:border-primary">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">{icon}</span>
@@ -27,7 +28,7 @@ export function MyWork() {
   const qc = useQueryClient();
   const fetchWork = useServerFn(getMyWork);
   const fetchHours = useServerFn(getMyHoursWindow);
-  const clock = useServerFn(clockMyself);
+  const clockFn = useServerFn(clockMyself);
   const sections = usePortalSections();
   const { activeCrewId, allowedCrews } = useEmployeeCrews();
   const now = usePortalNow();
@@ -43,7 +44,7 @@ export function MyWork() {
   });
 
   const tik = useMutation({
-    mutationFn: (action: "in" | "out") => clock({ data: { action } }),
+    mutationFn: (action: "in" | "out") => clockFn({ data: { action } }),
     onSuccess: (res) => {
       toast.success(res.action === "in" ? `Ingetikt om ${timeOf(res.clockIn)}` : `Uitgetikt om ${timeOf(res.clockOut ?? new Date().toISOString())}`);
     },
@@ -56,8 +57,9 @@ export function MyWork() {
   if (work.isError) return <PortalShell title="Mijn werk"><PortalNotice kind="error" /></PortalShell>;
   if (work.data.status !== "ok") return <PortalShell title="Mijn werk"><PortalNotice kind={work.data.status} /></PortalShell>;
 
-  const { name, openClockIn } = work.data;
+  const { name, openClockIn, clock } = work.data;
   const clockedIn = openClockIn !== null;
+  const button = myClockButton(clock, clockedIn);
   const weekTotal = hours.data ? summarizeHours(hours.data, now).totalMs : null;
   const activeCrew = allowedCrews.find((c) => c.id === activeCrewId);
 
@@ -77,16 +79,20 @@ export function MyWork() {
             </p>
           )}
         </div>
-        <Button
-          type="button"
-          size="lg"
-          variant={clockedIn ? "secondary" : "default"}
-          className="h-16 w-full text-xl font-black uppercase"
-          disabled={tik.isPending}
-          onClick={() => tik.mutate(clockedIn ? "out" : "in")}
-        >
-          {tik.isPending ? "Even geduld…" : clockedIn ? "Tik uit" : "Tik in"}
-        </Button>
+        {button.action && (
+          <Button
+            type="button"
+            size="lg"
+            variant={button.action === "out" ? "secondary" : "default"}
+            className="h-16 w-full text-xl font-black uppercase"
+            disabled={tik.isPending}
+            onClick={() => button.action && tik.mutate(button.action)}
+          >
+            {tik.isPending ? "Even geduld…" : button.action === "out" ? "Tik uit" : "Tik in"}
+          </Button>
+        )}
+        {button.reason && <p role="note" className="text-sm text-muted-foreground">{button.reason}</p>}
+        {button.action && clock.endsOn && <p className="text-xs text-muted-foreground">Tikken met je eigen login kan {endDayText(clock.endsOn).replace("tot je het intrekt", "")}.</p>}
       </section>
 
       <nav aria-label="Mijn werk" className="space-y-2">
@@ -101,6 +107,7 @@ export function MyWork() {
         {sections.planning && (
           <Tile to="/planning" icon={<CalendarClock className="size-5" />} title="Planning" text="Tijdelijk: bestaande taken inplannen en verplaatsen" />
         )}
+        <Tile to="/meldingen" icon={<Bell className="size-5" />} title="Meldingen" text="Herinneringen uit de agenda en wat je al gelezen hebt" />
         <Tile to="/mijn-uren" icon={<Timer className="size-5" />} title="Mijn uren" text="Je in- en uittikken per dag en per maand" />
         <Tile to="/mijn-documenten" icon={<FolderOpen className="size-5" />} title="Mijn documenten" text="Je contract en de documenten die met jou gedeeld zijn" />
       </nav>

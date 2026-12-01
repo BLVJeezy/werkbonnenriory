@@ -20,13 +20,14 @@ import { MyHours } from "@/components/employee-portal/MyHours";
 import { MyWork } from "@/components/employee-portal/MyWork";
 
 const wrap = (node: ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
+const CLOCK_ON = { checked: true, allowed: true, canClockOut: true, writer: "integrated", endsOn: null };
 const DOC = "00000000-0000-4000-8000-0000000000d1";
 
 beforeEach(() => {
   window.innerWidth = 390; // telefoonbreedte
   api.sections = { personal: true, tasks: true, marketing: false };
   api.crews = { activeCrewId: "c1", allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] };
-  api.getMyWork.mockReset().mockResolvedValue({ status: "ok", name: "Testpersoon A", openClockIn: null });
+  api.getMyWork.mockReset().mockResolvedValue({ status: "ok", name: "Testpersoon A", openClockIn: null, clock: CLOCK_ON });
   api.getMyHoursWindow.mockReset().mockResolvedValue([]);
   api.clockMyself.mockReset().mockResolvedValue({ action: "in", clockIn: "2026-11-30T07:00:00Z", clockOut: null });
   api.getMyFiles.mockReset().mockResolvedValue({ documents: [], contracts: [] });
@@ -36,6 +37,27 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Mijn werk (verzonnen medewerker)", () => {
+  it.each([
+    ["nog niet geactiveerd in de database", { checked: false, allowed: false, canClockOut: false, writer: null, endsOn: null }, null, "nog niet geactiveerd"],
+    ["de losse tikklok is nog de enige plek", { ...CLOCK_ON, writer: "standalone" }, null, "tikklok in het bedrijf"],
+    ["de beheerder gaf geen recht", { ...CLOCK_ON, allowed: false, canClockOut: false }, null, "staat voor jou niet aan"],
+  ])("toont geen tikknop wanneer %s", async (_name, clock, openClockIn, text) => {
+    api.getMyWork.mockResolvedValue({ status: "ok", name: "Testpersoon A", openClockIn, clock });
+    wrap(<MyWork />);
+    expect(await screen.findByRole("note")).toHaveTextContent(text);
+    expect(screen.queryByRole("button", { name: /Tik (in|uit)/ })).not.toBeInTheDocument();
+    expect(api.clockMyself).not.toHaveBeenCalled();
+  });
+
+  it("laat na intrekken alleen nog uittikken toe en tikt nooit vanzelf", async () => {
+    api.getMyWork.mockResolvedValue({ status: "ok", name: "Testpersoon A", openClockIn: "2026-11-30T07:00:00Z", clock: { ...CLOCK_ON, allowed: false } });
+    wrap(<MyWork />);
+    expect(await screen.findByRole("button", { name: "Tik uit" })).toBeEnabled();
+    expect(screen.getByRole("note")).toHaveTextContent("Daarna kun je niet meer intikken");
+    expect(screen.queryByRole("button", { name: "Tik in" })).not.toBeInTheDocument();
+    expect(api.clockMyself).not.toHaveBeenCalled();
+  });
+
   it("tikt met één tik in en stuurt alleen de actie mee", async () => {
     wrap(<MyWork />);
     fireEvent.click(await screen.findByRole("button", { name: "Tik in" }));
@@ -43,7 +65,7 @@ describe("Mijn werk (verzonnen medewerker)", () => {
   });
 
   it("toont Tik uit wanneer de medewerker ingetikt is", async () => {
-    api.getMyWork.mockResolvedValue({ status: "ok", name: "Testpersoon A", openClockIn: "2026-11-30T07:00:00Z" });
+    api.getMyWork.mockResolvedValue({ status: "ok", name: "Testpersoon A", openClockIn: "2026-11-30T07:00:00Z", clock: CLOCK_ON });
     api.clockMyself.mockResolvedValue({ action: "out", clockIn: "2026-11-30T07:00:00Z", clockOut: "2026-11-30T15:00:00Z" });
     wrap(<MyWork />);
     fireEvent.click(await screen.findByRole("button", { name: "Tik uit" }));

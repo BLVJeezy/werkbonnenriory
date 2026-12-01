@@ -146,7 +146,7 @@ export const CONTRACT_STATUS_LABEL: Record<string, string> = {
 type PortalSections = ReturnType<typeof portalSections>;
 export function employeePathAllowed(path: string, sections: Omit<PortalSections, "planning"> & { planning?: boolean }, showSigned: boolean): boolean {
   if (!sections.personal) return true; // Preserve other account types' existing navigation.
-  if (["/mijn-werk", "/mijn-uren", "/mijn-documenten", "/handleiding", "/dashboard"].includes(path)) return true;
+  if (["/mijn-werk", "/mijn-uren", "/mijn-documenten", "/meldingen", "/handleiding", "/dashboard"].includes(path)) return true;
   if (sections.tasks && (path === "/kalender" || path.startsWith("/werkbonnen/"))) return true;
   if (sections.tasks && showSigned && path === "/afgewerkte-werkbonnen") return true;
   if (sections.planning && path === "/planning") return true;

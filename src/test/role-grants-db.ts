@@ -46,5 +46,6 @@ INSERT INTO public.work_orders (id, technician_id, status, customer_name, descri
 INSERT INTO public.appointment_requests (work_order_id) VALUES ('${pids.woInvited}');
 `;
 
+export const roleGrantSeed = seed;
 export const createRoleGrantDb = () => createPortalDb({ schema, migration: grants, seed });
 export { ids };

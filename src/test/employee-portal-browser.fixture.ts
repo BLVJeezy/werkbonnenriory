@@ -1,10 +1,24 @@
 /** Test-only adapters. Imported ONLY by the standalone fixture Vite server, never an app route. */
-import { createRoleGrantDb, ids, pids } from "./role-grants-db";
+import { ids, pids, roleGrantSeed } from "./role-grants-db";
+import { createPortalDb } from "./employee-portal-db";
+import { timekeeperParts, tids } from "./timekeeper-db";
 import { loadMyWork, clockMe, loadMyHours, loadMyFiles, myDocumentUrl, myContractText, type PortalClient } from "../lib/employee-portal.server";
 const FIXTURE_ADMIN = "beheerder@fixture.test";
 // Taken krijgen een dag vlak na vandaag, zodat ze in het planningsvenster van de browsertest vallen.
-const dbReady = createRoleGrantDb().then(async (p) => {
+// Alle klaargezette databasebestanden samen, met de verzonnen personen van beide testsets.
+const dbReady = createPortalDb({ ...timekeeperParts, seed: `${timekeeperParts.seed}\nUPDATE public.work_orders SET sort_order = 0 WHERE sort_order IS NULL;\n${roleGrantSeed}` }).then(async (p) => {
+  // Agenda: een item voor iedereen over twee dagen (herinnering 2 dagen vooraf) en een persoonlijk item van vandaag.
+  await p.server(`UPDATE public.tk_calendar_events SET event_date = (now() AT TIME ZONE 'Europe/Brussels')::date + 2 WHERE id = '${tids.event}'`);
+  await p.server(`UPDATE public.tk_calendar_events SET event_date = (now() AT TIME ZONE 'Europe/Brussels')::date WHERE id = '${tids.eventPersonal}'`);
+  await p.server(`INSERT INTO public.tk_calendar_event_reminders (event_id, lead_days, updated_by) VALUES ('${tids.event}', '{2}', '${ids.admin}')`);
   await p.server("UPDATE public.work_orders SET scheduled_date = (now() AT TIME ZONE 'Europe/Brussels')::date + 1 WHERE scheduled_date IS NOT NULL AND status <> 'afgetekend'");
+  // The screens ask several things at once; each call switches the database role, so they run one
+  // after another here. Otherwise one caller's question could run under another caller's role.
+  let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = <T,>(job: () => Promise<T>): Promise<T> => { const next = queue.then(job, job); queue = next.catch(() => undefined); return next; };
+  const { as, server } = p;
+  p.as = (userId, sql) => inTurn(() => as(userId, sql));
+  p.server = (sql) => inTurn(() => server(sql));
   return p;
 });
 export const fixtureDb = dbReady;

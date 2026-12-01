@@ -7,6 +7,7 @@ export const portalKeys = {
   work: ["employee-portal", "work"] as const,
   hours: (from: string, to: string) => ["employee-portal", "hours", from, to] as const,
   files: ["employee-portal", "files"] as const,
+  notices: ["employee-notices"] as const,
 };
 
 export function PortalShell({ title, intro, back, children }: { title: string; intro?: string | undefined; back?: boolean; children: ReactNode }) {
