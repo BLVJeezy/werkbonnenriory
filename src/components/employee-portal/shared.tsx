@@ -9,7 +9,7 @@ export const portalKeys = {
   files: ["employee-portal", "files"] as const,
 };
 
-export function PortalShell({ title, intro, back, children }: { title: string; intro?: string; back?: boolean; children: ReactNode }) {
+export function PortalShell({ title, intro, back, children }: { title: string; intro?: string | undefined; back?: boolean; children: ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4">
       <header className="space-y-1">

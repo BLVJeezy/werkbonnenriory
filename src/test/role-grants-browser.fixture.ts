@@ -17,7 +17,11 @@ const client: GrantClient = {
     if (!ALLOWED.includes(name)) return { data: null, error: { message: "Fixture RPC denied" } };
     try {
       const rows = await (await fixtureDb).as<Record<string, unknown>>(fixtureUser(), `SELECT * FROM public.${name}(${Object.values(args).map(literal).join(",")})`);
-      const data = JSON.parse(JSON.stringify(SCALAR.includes(name) ? rows[0]?.[name] ?? null : rows, (_k, v) => (v instanceof Date ? v.toLocaleDateString("sv-SE") : v)));
+      // The in-memory database returns Date objects; the real API returns text (a day as YYYY-MM-DD).
+      const asText = (value: unknown) =>
+        value instanceof Date ? (value.toISOString().endsWith("T00:00:00.000Z") ? value.toISOString().slice(0, 10) : value.toISOString()) : value;
+      const plain = rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, asText(v)])));
+      const data = JSON.parse(JSON.stringify(SCALAR.includes(name) ? plain[0]?.[name] ?? null : plain));
       return { data, error: null };
     } catch (e) { return { data: null, error: { message: String(e) } }; }
   },

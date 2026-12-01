@@ -1,7 +1,9 @@
-# Employee portal — source-only
+# Temporary Planning role — source-only
 
-- [x] Inspect source/status; no live accounts, HR documents or database writes.
-- [x] Build personal Mijn werk, hours and shared-document screens and admin controls.
-- [x] Complete explicit contract sharing, marketing/approved-crew gates and execution-only protection.
-- [x] Run isolated database, UI and regression tests; check mobile entry point without real authentication.
-- [x] Record source list, limitations and clean-release requirements; commit only this request.
+- [x] Pending SQL (not applied): time-bounded grants, audit, planning read and move allowlist.
+- [x] Owner dialog with start/end date, status, early revoke and history.
+- [x] Employee planning page; menu entry only while the grant is valid.
+- [x] Isolated database, unit, screen and browser tests with fictional data.
+- [x] Handoff notes in `docs/employee-portal-release.md`; commit only this request.
+
+Waiting on the owner: release authorization (apply both pending SQL files, then publish).

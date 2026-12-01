@@ -21,7 +21,7 @@ ALTER TABLE public.work_orders
   ADD COLUMN first_customer boolean NOT NULL DEFAULT false, ADD COLUMN use_site_address boolean NOT NULL DEFAULT false,
   ADD COLUMN street text, ADD COLUMN house_number text, ADD COLUMN postal_code text, ADD COLUMN city text,
   ADD COLUMN site_street text, ADD COLUMN site_house_number text, ADD COLUMN site_postal_code text, ADD COLUMN site_city text,
-  ADD COLUMN phone text, ADD COLUMN email text, ADD COLUMN vat_rate numeric NOT NULL DEFAULT 21, ADD COLUMN not_needed_reason text;
+  ADD COLUMN phone text, ADD COLUMN email text, ADD COLUMN vat_rate numeric NOT NULL DEFAULT 21;
 ALTER TABLE public.work_orders ALTER COLUMN sort_order SET DEFAULT 0;
 UPDATE public.work_orders SET sort_order = 0 WHERE sort_order IS NULL;
 CREATE TABLE public.appointment_requests (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), work_order_id uuid NOT NULL, status text NOT NULL DEFAULT 'customer_pending');
