@@ -1,26 +1,31 @@
 /**
- * Reads the accounting annex ("boekhoudbijlage") that the payroll office adds to a payroll invoice,
- * from positioned PDF text. Two independent journals are read: the Divers dagboek (payroll cost per
- * department) and the Aankoopdagboek (the invoice itself). Nothing is guessed: a line that does not
- * fit, a negative amount or a correction is reported as an issue, and an annex with issues can
- * never be booked. Lines marked "Totaal (niet boeken)" are kept apart for cross-checking only.
- *
- * The layout read here is documented in docs/payroll-invoice-booking.md and must be confirmed
- * against a real annex before the feature is switched on.
+ * Reads the payroll office's original PDF as it is embedded in the Peppol document: page 1 is the
+ * invoice, then general terms, then one "Journaalposten" page per department with a Divers dagboek
+ * and an Aankoopdagboek, and a last page "Afdeling: Totaal (niet boeken)" that is only compared.
+ * Nothing is guessed: a line that does not fit, an amount that is not clearly in one column, a
+ * negative amount or a correction becomes an issue, and a document with issues is never booked.
+ * The layout facts are listed in docs/payroll-invoice-booking.md; no real document was read.
  */
-import { centsOf, linesOf, type PdfPage } from "../payroll/order-list";
-
+export type AnnexItem = { str: string; x: number; y: number; w?: number };
+export type AnnexPage = { items: AnnexItem[] };
 export type AnnexSection = "divers" | "aankoop";
-export type AnnexRow = { section: AnnexSection; department: string | null; departmentName: string | null; code: string; label: string; debitCents: number; creditCents: number; page: number };
+export type AnnexRow = { section: AnnexSection; department: string; departmentName: string; code: string; label: string; debitCents: number; creditCents: number; page: number };
 export type AnnexTotal = { debitCents: number; creditCents: number };
 export type AnnexIssue = { code: string; page?: number; detail?: string };
+export type InvoicePage = { vats: string[]; printedNumber: string | null; invoiceDate: string | null; period: string | null; directDebit: boolean };
 export type ParsedAnnex = {
-  supplierVat: string | null; employerVat: string | null; documentId: string | null;
-  period: string | null; invoiceNumber: string | null; invoiceDate: string | null; directDebit: boolean;
-  sections: AnnexSection[]; rows: AnnexRow[];
-  departmentTotals: Record<string, AnnexTotal>; grandTotals: Partial<Record<AnnexSection, AnnexTotal>>;
+  pageCount: number; invoicePage: InvoicePage | null;
+  /** 1-based numbers of the "Journaalposten" pages, and the short "-000N-" sequence printed on each (null when absent). */
+  journalPages: number[]; pageSequences: (number | null)[];
+  /** Header of the journal pages; each must be identical on every journal page. */
+  employerLine: string | null; invoiceNumber: string | null; invoiceDate: string | null; period: string | null;
+  departments: { code: string; name: string }[];
+  rows: AnnexRow[]; sectionTotals: (AnnexTotal & { department: string; section: AnnexSection })[];
+  /** The "Totaal (niet boeken)" page: never booked, only compared with the departments. */
+  aggregate: { page: number; rows: AnnexRow[]; totals: Partial<Record<AnnexSection, AnnexTotal>> } | null;
   issues: AnnexIssue[];
 };
+export const AGGREGATE = "totaal";
 
 /** BE0123456789 from any common spelling; null when it is not a Belgian enterprise number. */
 export function normalizeVat(value: string | null | undefined): string | null {
@@ -28,107 +33,221 @@ export function normalizeVat(value: string | null | undefined): string | null {
   const digits = s.startsWith("BE") ? s.slice(2) : s;
   return /^[01]\d{9}$/.test(digits) ? `BE${digits}` : null;
 }
-
-const VAT_IN_TEXT = /\b(?:BE\s?)?[01]\d{3}[ .]?\d{3}[ .]?\d{3}\b/i;
+const VAT_IN_TEXT = /\bBE[ -]?[01]\d{3}[ .]?\d{3}[ .]?\d{3}\b/gi;
 const CORRECTION = /correctie|regularisatie|rechtzetting|herberekening|creditnota|tegenboeking/i;
 const MONTHS = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
 
 /** "03/2031", "2031-03" or "maart 2031" → "2031-03". Anything else is not a period. */
 export function periodOf(text: string): string | null {
-  const t = text.trim().toLowerCase();
+  const t = text.trim().toLowerCase().replace(/\s+/g, " ");
   let m = /^(\d{2})[/.-](\d{4})$/.exec(t);
   if (m) return Number(m[1]) >= 1 && Number(m[1]) <= 12 ? `${m[2]}-${m[1]}` : null;
   m = /^(\d{4})-(\d{2})$/.exec(t);
   if (m) return Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2]}` : null;
-  m = /^([a-z]+)\s+(\d{4})$/.exec(t);
+  m = /^([a-z]+) (\d{4})$/.exec(t);
   if (m) { const i = MONTHS.indexOf(m[1] ?? ""); return i >= 0 ? `${m[2]}-${String(i + 1).padStart(2, "0")}` : null; }
   return null;
 }
 const dateOf = (text: string) => { const m = /^(\d{2})[/.-](\d{2})[/.-](\d{4})$/.exec(text.trim()); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
 
-export function parseAnnex(pages: PdfPage[]): ParsedAnnex {
-  const out: ParsedAnnex = { supplierVat: null, employerVat: null, documentId: null, period: null, invoiceNumber: null, invoiceDate: null, directDebit: false,
-    sections: [], rows: [], departmentTotals: {}, grandTotals: {}, issues: [] };
+/**
+ * "1.234,56" → 123456. Thousands as dots or (non-breaking) spaces, exactly two decimals, a minus
+ * before or after. Integer cents only. Anything else (also "1234.56") is not an amount.
+ */
+export function amountCents(text: string): number | null {
+  const t = text.trim();
+  const m = /^(-?)(\d{1,3}(?:[.\u00a0\u202f ]\d{3})+|\d+),(\d{2})(-?)$/.exec(t);
+  if (!m || (m[1] && m[4])) return null;
+  const cents = Number((m[2] ?? "").replace(/\D/g, "")) * 100 + Number(m[3]);
+  return Number.isSafeInteger(cents) ? (m[1] || m[4] ? -cents : cents) : null;
+}
+
+/** Compared exactly after removing spaces and case: the full number on the journal pages against the Peppol document. */
+export const normalizeInvoiceNumber = (s: string | null | undefined) => (s ?? "").toUpperCase().replace(/\s+/g, "");
+/**
+ * The only accepted short form of an invoice number: its last group of digits without leading
+ * zeros ("2031/000042" → "42"). Used solely for the number printed on page 1, and only when the
+ * journal pages carry the full number. No substring or prefix ever matches.
+ */
+export function shortInvoiceNumber(full: string): string | null {
+  const groups = normalizeInvoiceNumber(full).match(/\d+/g);
+  const last = groups?.[groups.length - 1]?.replace(/^0+/, "");
+  return last ? last : null;
+}
+export function printedNumberMatches(printed: string | null, full: string | null): "exact" | "alias" | null {
+  const p = normalizeInvoiceNumber(printed), f = normalizeInvoiceNumber(full);
+  if (!p || !f) return null;
+  if (p === f) return "exact";
+  return /^\d+$/.test(p) && p.replace(/^0+/, "") !== "" && p.replace(/^0+/, "") === shortInvoiceNumber(f) ? "alias" : null;
+}
+
+type Line = { y: number; items: Required<AnnexItem>[]; text: string };
+function linesOf(page: AnnexPage): Line[] {
+  const items = page.items.filter((i) => i.str.trim() !== "").map((i) => ({ str: i.str.trim(), x: i.x, y: i.y, w: i.w ?? 0 }));
+  items.sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines: Line[] = [];
+  for (const item of items) {
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(last.y - item.y) <= 2.5) last.items.push(item); else lines.push({ y: item.y, items: [item], text: "" });
+  }
+  for (const line of lines) { line.items.sort((a, b) => a.x - b.x); line.text = line.items.map((i) => i.str).join(" ").replace(/\s+/g, " ").trim(); }
+  return lines;
+}
+
+const LABELS: { key: "printedNumber" | "invoiceDate" | "period"; re: RegExp }[] = [
+  { key: "printedNumber", re: /^(factuur)?(nummer|nr\.?)$/i }, { key: "invoiceDate", re: /^(factuur)?datum$/i }, { key: "period", re: /^(loon)?periode$/i },
+];
+/** Page 1: number, date and pay period stand as labels side by side with their values in the same columns on the next line. */
+function readInvoicePage(lines: Line[], issue: (code: string, detail?: string) => void): InvoicePage {
+  const out: InvoicePage = { vats: [], printedNumber: null, invoiceDate: null, period: null, directDebit: false };
+  const vats = new Set<string>();
+  lines.forEach((line, index) => {
+    for (const m of line.text.match(VAT_IN_TEXT) ?? []) { const v = normalizeVat(m); if (v) vats.add(v); }
+    if (/\bgedomicilieerd\b/i.test(line.text)) out.directDebit = true;
+    if (CORRECTION.test(line.text)) issue("correction", line.text.slice(0, 60));
+    const labels = line.items.map((item) => ({ item, key: LABELS.find((l) => l.re.test(item.str.replace(/:$/, "")))?.key })).filter((l) => l.key);
+    if (labels.length < 2) return;
+    const values = lines[index + 1];
+    if (!values || line.y - values.y > 40) { issue("header_unreadable", "kolommen"); return; }
+    const starts = line.items.map((i) => i.x);
+    for (const { item, key } of labels) {
+      const next = starts.filter((x) => x > item.x).sort((a, b) => a - b)[0] ?? Infinity;
+      const text = values.items.filter((v) => v.x >= item.x - 15 && v.x < next - 15).map((v) => v.str).join(" ").trim();
+      const value = key === "printedNumber" ? (/^[\w./-]{1,40}$/.test(text) ? text : null) : key === "invoiceDate" ? dateOf(text) : periodOf(text);
+      if (!key) continue;
+      if (!value) issue("header_unreadable", key);
+      else if (out[key] && out[key] !== value) issue("header_ambiguous", key);
+      else out[key] = value;
+    }
+  });
+  out.vats = [...vats].sort();
+  return out;
+}
+
+export function parseAnnex(pages: AnnexPage[]): ParsedAnnex {
+  const out: ParsedAnnex = { pageCount: pages.length, invoicePage: null, journalPages: [], pageSequences: [], employerLine: null, invoiceNumber: null, invoiceDate: null, period: null,
+    departments: [], rows: [], sectionTotals: [], aggregate: null, issues: [] };
   const issue = (code: string, page?: number, detail?: string) => out.issues.push({ code, ...(page ? { page } : {}), ...(detail ? { detail } : {}) });
-  const header = <K extends "supplierVat" | "employerVat" | "documentId" | "period" | "invoiceNumber" | "invoiceDate">(key: K, value: string | null, page: number) => {
+  const header = (key: "employerLine" | "invoiceNumber" | "invoiceDate" | "period", value: string | null, page: number) => {
     if (!value) issue("header_unreadable", page, key);
     else if (out[key] && out[key] !== value) issue("header_ambiguous", page, key);
     else out[key] = value;
   };
-  let section: AnnexSection | null = null;
-  let dept: { code: string; name: string } | null = null;
-  const closed = new Set<AnnexSection>();
+  const state = new Map<string, "open" | "closed">();
+  let afterAggregate = false;
 
   pages.forEach((page, index) => {
     const pageNo = index + 1;
-    let debitX: number | null = null, creditX: number | null = null;
-    for (const line of linesOf(page)) {
-      const text = line.text.replace(/\s+/g, " ").trim();
-      const lower = text.toLowerCase();
+    const lines = linesOf(page);
+    const isJournal = lines.some((l) => /^journaalposten\b/i.test(l.text));
+    if (pageNo === 1) {
+      if (isJournal) { issue("first_page_not_invoice", pageNo); } else { out.invoicePage = readInvoicePage(lines, (code, detail) => issue(code, pageNo, detail)); return; }
+    }
+    if (!isJournal) {
+      // General terms and the like carry no booking data, but they may not hide a journal either.
+      if (lines.some((l) => /^(divers dagboek|aankoopdagboek)\b/i.test(l.text) || /^afdeling:/i.test(l.text))) issue("journal_outside_journal_page", pageNo);
+      return;
+    }
+    out.journalPages.push(pageNo);
+    let dept: { code: string; name: string } | null = null;
+    let section: AnnexSection | null = null;
+    let cols: { boundary: number; debitX: number } | null = null;
+    const bands = { debit: { left: [] as number[], right: [] as number[] }, credit: { left: [] as number[], right: [] as number[] } };
+    let ownColumns = false, sequence: number | null = null, sawEmployer = false, sawSubject = false;
+    const sideOf = (a: Required<AnnexItem>): "debit" | "credit" | null => {
+      if (!cols || a.x < cols.debitX - 90) return null;
+      if (a.x < cols.boundary && a.x + a.w > cols.boundary) return null; // straddles both columns
+      return a.x + a.w / 2 < cols.boundary ? "debit" : "credit";
+    };
+    /** In a section without its own column header the amounts must sit in the same band as the amounts read under the header on this page. */
+    const aligned = (a: Required<AnnexItem>, side: "debit" | "credit") => ownColumns || bands[side].right.some((edge) => Math.abs(edge - (a.x + a.w)) <= 2) || bands[side].left.some((edge) => Math.abs(edge - a.x) <= 2);
+    const remember = (a: Required<AnnexItem>, side: "debit" | "credit") => { if (ownColumns) { bands[side].right.push(a.x + a.w); bands[side].left.push(a.x); } };
+
+    for (const line of lines) {
+      const text = line.text, lower = text.toLowerCase();
       if (CORRECTION.test(text)) issue("correction", pageNo, text.slice(0, 60));
-      if (/^pagina \d+( van \d+)?$/.test(lower)) continue;
-      const dx = line.items.find((i) => i.str.toLowerCase() === "debet")?.x, cx = line.items.find((i) => i.str.toLowerCase() === "credit")?.x;
-      if (dx !== undefined && cx !== undefined) { debitX = dx; creditX = cx; continue; }
-      if (/^divers dagboek\b/.test(lower) || /^aankoopdagboek\b/.test(lower)) {
-        const next: AnnexSection = lower.startsWith("divers") ? "divers" : "aankoop";
-        if (closed.has(next) && section !== next) issue("section_repeated", pageNo, next);
-        if (!out.sections.includes(next)) out.sections.push(next);
-        section = next; dept = null; continue;
-      }
-      const field = /^([a-zë .]+):\s*(.*)$/i.exec(text);
-      if (!section) {
-        if (!field) continue; // free header text (logo line, address) carries no booking data
-        const label = (field[1] ?? "").trim().toLowerCase(), value = (field[2] ?? "").trim();
-        if (label === "sociaal secretariaat") header("supplierVat", normalizeVat(VAT_IN_TEXT.exec(value)?.[0]), pageNo);
-        else if (label === "werkgever") header("employerVat", normalizeVat(VAT_IN_TEXT.exec(value)?.[0]), pageNo);
-        else if (label === "documentnummer") header("documentId", /^[\w./-]{3,40}$/.test(value) ? value : null, pageNo);
-        else if (label === "loonperiode") header("period", periodOf(value), pageNo);
-        else if (label === "factuurnummer") header("invoiceNumber", value || null, pageNo);
-        else if (label === "factuurdatum") header("invoiceDate", dateOf(value), pageNo);
-        else if (label === "betaalwijze") out.directDebit = /domicili/i.test(value);
+      // The short "-000N-" page sequence stands in the footer, alone or next to the footer text. It is not a document number.
+      const seq = line.items.map((i) => /^-\s?(\d{3,6})\s?-$/.exec(i.str)).find(Boolean);
+      if (seq && !/^\d{6}\b/.test(text)) { sequence = Number(seq[1]); continue; }
+      if (/^journaalposten\b/.test(lower) || /^pagina \d+( van \d+)?$/.test(lower) || /^algemeen totaal\b/.test(lower)) continue;
+      if (/^werkgever:/.test(lower)) { sawEmployer = true; header("employerLine", text.slice(10).replace(/\s+/g, " ").trim() || null, pageNo); continue; }
+      if (/betreft factuurnummer:/.test(lower)) {
+        sawSubject = true;
+        const m = /betreft factuurnummer:\s*(\S+)\s+van\s+(\d{2}[/.-]\d{2}[/.-]\d{4})/i.exec(text);
+        header("invoiceNumber", m?.[1] ?? null, pageNo); header("invoiceDate", m?.[2] ? dateOf(m[2]) : null, pageNo);
+        const p = /periode:\s*([a-zé]+ \d{4}|\d{2}[/.-]\d{4})/i.exec(text);
+        header("period", p?.[1] ? periodOf(p[1]) : null, pageNo);
         continue;
       }
-      const amounts = line.items.filter((i) => centsOf(i.str) !== null);
-      const side = (x: number) => (debitX === null || creditX === null ? null : x < (debitX + creditX) / 2 ? "debit" : "credit");
-      const totalOf = (): AnnexTotal | null => {
-        const t = { debitCents: 0, creditCents: 0 };
-        for (const a of amounts) { const s = side(a.x); const c = centsOf(a.str) ?? 0; if (!s || c < 0) return null; if (s === "debit") t.debitCents += c; else t.creditCents += c; }
+      if (/^afdeling:/.test(lower)) {
+        const value = text.slice(9).trim();
+        if (dept || section) { issue("department_repeated", pageNo); continue; }
+        if (/^totaal \(niet boeken\)$/i.test(value)) {
+          // A continuation page repeats this header; a journal repeated for it is caught as a repeated section.
+          if (out.aggregate) out.aggregate.page = pageNo; else out.aggregate = { page: pageNo, rows: [], totals: {} };
+          dept = { code: AGGREGATE, name: "Totaal (niet boeken)" }; afterAggregate = true; continue;
+        }
+        const m = /^(\d{1,6})\s+(.+)$/.exec(value);
+        if (!m) { issue("department_unreadable", pageNo); continue; }
+        dept = { code: m[1] ?? "", name: (m[2] ?? "").trim() };
+        if (afterAggregate) issue("page_after_aggregate", pageNo);
+        const known = out.departments.find((d) => d.code === dept?.code);
+        if (known && known.name !== dept.name) issue("department_ambiguous", pageNo, dept.code);
+        if (!known) out.departments.push(dept);
+        continue;
+      }
+      if (/^(divers dagboek|aankoopdagboek)$/.test(lower)) {
+        const next: AnnexSection = lower.startsWith("divers") ? "divers" : "aankoop";
+        if (!dept) { issue("section_without_department", pageNo, next); section = null; continue; }
+        if (state.get(`${dept.code}:${next}`) === "closed") { issue("section_repeated", pageNo, next); section = null; continue; }
+        if (next === "aankoop" && state.get(`${dept.code}:divers`) !== "closed") issue("section_order", pageNo);
+        state.set(`${dept.code}:${next}`, "open"); section = next; ownColumns = false; continue;
+      }
+      const dx = line.items.find((i) => i.str.toLowerCase() === "debet"), cx = line.items.find((i) => i.str.toLowerCase() === "credit");
+      if (dx && cx) {
+        if (cx.x <= dx.x + dx.w) { issue("columns_unreadable", pageNo); cols = null; continue; }
+        cols = { boundary: (dx.x + dx.w + cx.x) / 2, debitX: dx.x }; if (section) ownColumns = true; continue;
+      }
+      const amounts = line.items.filter((i) => amountCents(i.str) !== null);
+      const firstWord = /^(\d{6})\b\s*(.*)$/.exec(line.items[0]?.str ?? "");
+      if (!section || !dept) {
+        if (firstWord && amounts.length) issue("row_outside_section", pageNo, firstWord[1]);
+        continue; // repeated page header, address and footer text carry no booking data
+      }
+      const read = (): AnnexTotal | null => {
+        const t = { debitCents: 0, creditCents: 0 }; const seen = new Set<string>();
+        for (const a of amounts) {
+          const s = sideOf(a), c = amountCents(a.str) ?? -1;
+          if (!s || c < 0 || seen.has(s) || !aligned(a, s)) return null;
+          seen.add(s); remember(a, s); if (s === "debit") t.debitCents = c; else t.creditCents = c;
+        }
         return amounts.length ? t : null;
       };
-      if (/^totaal \(niet boeken\)/.test(lower)) {
-        const t = totalOf();
-        if (!t || out.grandTotals[section]) issue("total_unreadable", pageNo, section); else out.grandTotals[section] = t;
-        closed.add(section); dept = null; continue;
+      if (/^totaal\b/.test(lower) && line.items.filter((i) => amountCents(i.str) === null).map((i) => i.str).join(" ").toLowerCase() === "totaal") {
+        const t = read();
+        if (!t) issue("total_unreadable", pageNo, section);
+        else if (dept.code === AGGREGATE && out.aggregate) out.aggregate.totals[section] = t;
+        else out.sectionTotals.push({ department: dept.code, section, ...t });
+        state.set(`${dept.code}:${section}`, "closed"); section = null; continue;
       }
-      if (closed.has(section)) { issue("line_after_total", pageNo, text.slice(0, 60)); continue; }
-      let m = /^totaal afdeling (\S+)/.exec(lower);
-      if (m) {
-        const t = totalOf(); const code = m[1] ?? "";
-        if (section !== "divers" || !t || out.departmentTotals[code]) issue("total_unreadable", pageNo, code); else out.departmentTotals[code] = t;
-        dept = null; continue;
-      }
-      m = /^afdeling (\S+)\s*(.*)$/i.exec(text);
-      if (m) {
-        if (section !== "divers") issue("department_outside_divers", pageNo);
-        dept = { code: (m[1] ?? "").toLowerCase(), name: (m[2] ?? "").trim() }; continue;
-      }
-      const first = line.items[0]?.str ?? "";
-      if (/^\d{6}$/.test(first)) {
-        const label = line.items.slice(1).filter((i) => centsOf(i.str) === null).map((i) => i.str).join(" ").trim();
-        const amount = amounts.length === 1 ? amounts[0] : undefined;
-        const cents = amount ? centsOf(amount.str) : null;
-        const s = amount ? side(amount.x) : null;
-        if (!amount || cents === null || !s || !label) { issue("row_unreadable", pageNo, first); continue; }
-        if (cents <= 0) { issue("row_not_positive", pageNo, first); continue; }
-        out.rows.push({ section, department: dept?.code ?? null, departmentName: dept?.name ?? null, code: first, label,
-          debitCents: s === "debit" ? cents : 0, creditCents: s === "credit" ? cents : 0, page: pageNo });
+      if (firstWord) {
+        const label = [firstWord[2] ?? "", ...line.items.slice(1).filter((i) => amountCents(i.str) === null).map((i) => i.str)].join(" ").replace(/\s+/g, " ").trim();
+        const t = amounts.length === 1 ? read() : null;
+        if (!t || !label) { issue(amounts.some((a) => (amountCents(a.str) ?? 0) < 0) ? "row_not_positive" : "row_unreadable", pageNo, firstWord[1]); continue; }
+        if (t.debitCents + t.creditCents <= 0) { issue("row_not_positive", pageNo, firstWord[1]); continue; }
+        const row: AnnexRow = { section, department: dept.code, departmentName: dept.name, code: firstWord[1] ?? "", label, ...t, page: pageNo };
+        if (dept.code === AGGREGATE) out.aggregate?.rows.push(row); else out.rows.push(row);
         continue;
       }
       issue("unknown_line", pageNo, text.slice(0, 60));
     }
+    if (!sawEmployer || !sawSubject) issue("journal_header_missing", pageNo);
+    if (!dept) issue("department_missing", pageNo);
+    out.pageSequences.push(sequence);
   });
+  for (const [key, value] of state) if (value === "open") issue("section_unclosed", undefined, key);
   return out;
 }
 
-/** True when a PDF's text is recognisably this annex (both journals present); used to pick it among invoice attachments. */
-export const looksLikeAnnex = (a: ParsedAnnex) => a.sections.includes("divers") && a.sections.includes("aankoop") && a.documentId !== null;
+/** True when the PDF is recognisably the payroll office's invoice with journal pages. */
+export const looksLikeAnnex = (a: ParsedAnnex) => a.invoicePage !== null && a.journalPages.length > 0;

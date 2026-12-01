@@ -5,7 +5,7 @@
  * entries are built.
  */
 import type { JLine } from "../boekhouding";
-import { normalizeVat, type AnnexRow, type ParsedAnnex } from "./annex";
+import { normalizeInvoiceNumber, normalizeVat, printedNumberMatches, type AnnexRow, type AnnexSection, type ParsedAnnex } from "./annex";
 import type { UblFacts } from "./ubl";
 
 /** The only issuer this automation trusts (Sodiwe VZW). Not configurable. */
@@ -18,22 +18,26 @@ export const ROLE_LABEL: Record<Role, string> = {
   kost: "Loonkost (debet, Divers)", bv: "Bedrijfsvoorheffing (453)", rsz: "RSZ / sociale zekerheid (454)", netto: "Nettolonen (455)",
   beheerskost: "Beheerskost sociaal secretariaat (21% btw)", btw: "Aftrekbare btw (411)", leverancier: "Leverancier (centralisatierekening)",
 };
-/** One payroll-office code → one account of this company, confirmed by the owner with the account's name at that moment. */
+/** One line of the payroll office (code + description as printed) → one account of this company, confirmed by the owner with the account's name at that moment. */
 export type MappingRow = { code: string; label: string; role: Role; account: string; accountName: string };
 export type ChartAccount = { number: string; name: string; active: boolean };
-export type Settings = { enabled: boolean; employerVat: string | null; mapping: MappingRow[] };
+export type Settings = { enabled: boolean; employerVat: string | null; mapping: MappingRow[]; unattended: boolean; unattendedFrom: string | null };
 
 export type InvoiceFacts = {
   id: string; source: string; kind: string; supplierVat: string | null; invoiceNumber: string | null; invoiceDate: string | null;
   netCents: number; vatCents: number; totalCents: number; peppolMessageId: string | null;
 };
 export type Ledger = {
-  /** Booked payroll invoices of this supplier: which period and annex each one used. */
-  booked: { invoiceId: string; period: string; documentId: string | null }[];
+  /** Booked payroll invoices of this supplier: which period and which original PDF each one used. */
+  booked: { invoiceId: string; period: string; annexSha256: string | null }[];
   /** A purchase-journal entry for this invoice already exists outside this feature (by invoice id or number). */
   invoiceBookedElsewhere: boolean;
   /** Lines of another source in the payroll month, outside the bank, purchase and sales journals, that credit 453/454/455 or debit 618/62x. */
   otherPayrollLines: number;
+  /** Bank-journal lines that debit a payroll cost account (618/620/621/623) from the first day of the payroll month up to the invoice date: wages or advances already booked as cost. */
+  bankPayrollLines: number;
+  /** Bank entries linked to this invoice that debit anything other than the supplier control account. */
+  settlementConflicts: number;
   closedYears: string[]; lockedMonths: string[];
 };
 export type Reason = { code: string; message: string };
@@ -43,12 +47,17 @@ export type Evaluation =
 
 const norm = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 export const sameName = (a: string, b: string) => norm(a) === norm(b);
+const containsName = (text: string, name: string) => norm(name) !== "" && ` ${norm(text)} `.includes(` ${norm(name)} `);
 const eur = (cents: number) => Math.round(cents) / 100;
 export const centsOfNumber = (n: number) => Math.round(n * 100);
 export const lastDayOf = (period: string) => { const [y = 0, m = 1] = period.split("-").map(Number); return `${period}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`; };
 const monthsBetween = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
+/** Last day on which a bank line can still be wage cash for this payroll run: the invoice date, or the end of the payroll month when that is later. */
+export const bankWindowEnd = (period: string, invoiceDate: string | null) => { const end = lastDayOf(period); return invoiceDate && invoiceDate > end ? invoiceDate : end; };
 
-const ROLE_ACCOUNT: Record<Role, RegExp> = { kost: /^(618|620|621|623)/, bv: /^453/, rsz: /^454/, netto: /^455/, beheerskost: /^61(?!8)/, btw: /^411/, leverancier: /^440/ };
+/** The account families a role may use. Nothing outside these is ever accepted, whatever the owner picks. */
+export const ROLE_ACCOUNT: Record<Role, RegExp> = { kost: /^(618|620|621|623)/, bv: /^453/, rsz: /^454/, netto: /^455/, beheerskost: /^613/, btw: /^411/, leverancier: /^440/ };
+export const PAYROLL_COST = /^(618|620|621|623)/;
 const ALLOWED: Record<string, "debit" | "credit"> = {
   "divers:kost": "debit", "divers:bv": "credit", "divers:rsz": "credit", "divers:netto": "credit",
   "aankoop:rsz": "debit", "aankoop:bv": "debit", "aankoop:beheerskost": "debit", "aankoop:btw": "debit", "aankoop:leverancier": "credit",
@@ -60,34 +69,64 @@ export function supplierControlAccount(chart: ChartAccount[]): string | null {
   return c.includes("440000") ? "440000" : c[0] ?? null;
 }
 
+/**
+ * Proposal only, never saved by itself: the payroll office's code → this company's account as named
+ * in its chart. `null` = the canonical supplier control account. The owner confirms every row;
+ * 621200 of the payroll office is NOT this company's own 621200.
+ */
+export const SUGGESTED_ACCOUNTS: Record<string, { role: Role; account: string | null }> = {
+  "618000": { role: "kost", account: "618001" }, "620020": { role: "kost", account: "620200" }, "620030": { role: "kost", account: "620300" },
+  "621200": { role: "kost", account: "621210" }, "621300": { role: "kost", account: "621310" },
+  "623030": { role: "kost", account: "623030" }, "623220": { role: "kost", account: "623220" }, "623230": { role: "kost", account: "623230" }, "623270": { role: "kost", account: "623270" },
+  "613500": { role: "beheerskost", account: "613310" }, "453000": { role: "bv", account: "453110" }, "454000": { role: "rsz", account: "454000" },
+  "455000": { role: "netto", account: "455000" }, "411000": { role: "btw", account: "411000" }, "440000": { role: "leverancier", account: null },
+};
+/** Rows the owner can take over into the form for lines seen on a checked document. A line without a known proposal, or whose account is not active in the chart, is listed as open. */
+export function suggestMapping(seen: { code: string; label: string }[], chart: ChartAccount[]): { rows: MappingRow[]; open: { code: string; label: string }[] } {
+  const rows: MappingRow[] = [], open: { code: string; label: string }[] = [];
+  for (const s of seen) {
+    if (rows.some((r) => r.code === s.code && sameName(r.label, s.label)) || open.some((r) => r.code === s.code && sameName(r.label, s.label))) continue;
+    const p = SUGGESTED_ACCOUNTS[s.code];
+    const number = p ? p.account ?? supplierControlAccount(chart) : null;
+    const account = chart.find((a) => a.number === number && a.active);
+    if (!p || !account) open.push(s); else rows.push({ code: s.code, label: s.label, role: p.role, account: account.number, accountName: account.name });
+  }
+  return { rows, open };
+}
+
 /** Problems of the owner's mapping against today's chart of accounts. Empty = usable. Never repairs anything. */
 export function mappingProblems(mapping: MappingRow[], chart: ChartAccount[]): Reason[] {
   const out: Reason[] = [];
   const add = (code: string, message: string) => out.push({ code, message });
   if (!mapping.length) add("mapping_ontbreekt", "Er is nog geen rekeningkoppeling bevestigd.");
-  const seen = new Map<string, string>();
   const control = supplierControlAccount(chart);
-  for (const row of mapping) {
-    if (seen.has(row.code) && seen.get(row.code) !== row.account) add("mapping_tegenstrijdig", `Code ${row.code} is aan twee rekeningen gekoppeld.`);
-    else if (seen.has(row.code)) add("mapping_dubbel", `Code ${row.code} staat twee keer in de koppeling.`);
-    seen.set(row.code, row.account);
+  mapping.forEach((row, i) => {
+    const earlier = mapping.slice(0, i).filter((m) => m.code === row.code);
+    if (earlier.some((m) => sameName(m.label, row.label))) add("mapping_dubbel", `Code ${row.code} "${row.label}" staat twee keer in de koppeling.`);
+    else if (earlier.some((m) => m.account !== row.account || m.role !== row.role)) add("mapping_tegenstrijdig", `Code ${row.code} is aan twee rekeningen of soorten gekoppeld.`);
     const account = chart.find((a) => a.number === row.account);
-    if (!account) { add("rekening_ontbreekt", `Rekening ${row.account} (code ${row.code}) bestaat niet in het rekeningschema.`); continue; }
+    if (!account) { add("rekening_ontbreekt", `Rekening ${row.account} (code ${row.code}) bestaat niet in het rekeningschema.`); return; }
     if (!account.active) add("rekening_inactief", `Rekening ${row.account} is niet actief.`);
     if (!sameName(account.name, row.accountName)) add("rekening_hernoemd", `Rekening ${row.account} heet nu "${account.name}", bevestigd was "${row.accountName}". Bevestig de koppeling opnieuw.`);
     if (!ROLE_ACCOUNT[row.role].test(row.account)) add("rekening_past_niet", `Rekening ${row.account} past niet bij de rol "${ROLE_LABEL[row.role]}" van code ${row.code}.`);
     if (row.role === "leverancier" && row.account !== control) add("leveranciersrekening", `De leveranciersrekening moet de centralisatierekening ${control ?? "(ontbreekt)"} zijn, niet ${row.account}.`);
-  }
+  });
   return out;
 }
 
 const ANNEX_ISSUE: Record<string, string> = {
-  correction: "De bijlage bevat een correctie of regularisatie.", unknown_line: "De bijlage bevat een regel die niet herkend wordt.",
-  row_unreadable: "Een boekingsregel in de bijlage is niet eenduidig leesbaar.", row_not_positive: "De bijlage bevat een nul- of negatief bedrag.",
-  header_ambiguous: "De bijlage noemt twee verschillende waarden voor hetzelfde gegeven.", header_unreadable: "Een gegeven bovenaan de bijlage is niet leesbaar.",
-  total_unreadable: "Een totaalregel in de bijlage is niet leesbaar of komt twee keer voor.", line_after_total: "Er staan regels na het eindtotaal van een dagboek.",
-  section_repeated: "Een dagboek komt twee keer voor in de bijlage.", department_outside_divers: "Er staat een afdeling buiten het Divers dagboek.",
+  correction: "Het document bevat een correctie, regularisatie of creditnota.", unknown_line: "Een dagboek bevat een regel die niet herkend wordt.",
+  row_unreadable: "Een boekingsregel is niet eenduidig leesbaar (bedrag of kolom).", row_not_positive: "Een boekingsregel heeft een nul- of negatief bedrag.",
+  header_ambiguous: "Het document noemt twee verschillende waarden voor hetzelfde gegeven.", header_unreadable: "Een gegeven in de kop is niet leesbaar.",
+  total_unreadable: "Een totaalregel is niet leesbaar.", section_repeated: "Een dagboek komt twee keer voor bij dezelfde afdeling.",
+  section_unclosed: "Een dagboek eindigt zonder totaalregel.", section_order: "Het Aankoopdagboek staat vóór het einde van het Divers dagboek.",
+  section_without_department: "Een dagboek staat niet onder een afdeling.", department_repeated: "Een pagina noemt twee afdelingen.",
+  department_unreadable: "Een afdeling is niet leesbaar.", department_ambiguous: "Dezelfde afdelingscode heeft twee namen.", department_missing: "Een pagina met journaalposten noemt geen afdeling.",
+  page_after_aggregate: "Na de pagina 'Totaal (niet boeken)' volgen nog journaalposten.",
+  journal_header_missing: "Een pagina met journaalposten mist werkgever, factuurnummer of periode.", journal_outside_journal_page: "Er staan dagboekgegevens buiten de pagina's met journaalposten.",
+  first_page_not_invoice: "De eerste pagina is niet de factuur.", row_outside_section: "Er staat een boekingsregel buiten een dagboek.", columns_unreadable: "De kolommen Debet en Credit zijn niet leesbaar.",
 };
+const SECTION_NAME: Record<AnnexSection, string> = { divers: "Divers dagboek", aankoop: "Aankoopdagboek" };
 
 export function evaluate(x: { invoice: InvoiceFacts; ubl: UblFacts | null; annex: ParsedAnnex | null; settings: Settings; chart: ChartAccount[]; ledger: Ledger; extraReasons?: Reason[] }): Evaluation {
   const reasons: Reason[] = [...(x.extraReasons ?? [])];
@@ -113,98 +152,127 @@ export function evaluate(x: { invoice: InvoiceFacts; ubl: UblFacts | null; annex
     if (ubl.payableCents !== ubl.inclCents) add("te_betalen_wijkt_af", "Het te betalen bedrag verschilt van het factuurtotaal (voorschot of afronding).");
     if (ubl.subtotals.some((s) => s.percent !== 0 && s.percent !== 21)) add("gemengde_btw", "De factuur bevat een ander btw-tarief dan 0% en 21%.");
     if (ubl.subtotals.some((s) => s.category !== null && !["S", "E", "Z", "O"].includes(s.category))) add("btw_regeling", "De factuur gebruikt een afwijkende btw-regeling (verlegd of intracommunautair).");
+    if (ubl.attachmentMimes.length !== 1 || ubl.attachmentMimes[0] !== "application/pdf" || ubl.externalAttachments > 0)
+      add("afwijkende_bijlagen", "Het Peppol-document bevat niet precies één ingesloten PDF van het sociaal secretariaat (geen, meerdere, een ander bestandstype of een verwijzing naar elders).");
   }
 
   // 2. The mapping and the chart, exactly as confirmed.
   for (const r of mappingProblems(settings.mapping, chart)) add(r.code, r.message);
   const control = supplierControlAccount(chart);
   if (!control) add("leveranciersrekening", "Er is geen actieve centralisatierekening leveranciers (440).");
-  const byCode = new Map(settings.mapping.map((m) => [m.code, m]));
+  const mapped = (code: string, label: string) => settings.mapping.find((m) => m.code === code && sameName(m.label, label));
 
-  // 3. The annex: identified, belonging to this invoice, and readable without a single doubt.
+  // 3. The original PDF: identified as this invoice of this employer, and readable without a single doubt.
   let period: string | null = null;
   const divers: JLine[] = [], aankoop: JLine[] = [];
-  if (!annex) add("bijlage_ontbreekt", "De boekhoudbijlage van het sociaal secretariaat ontbreekt. Uit de factuur alleen wordt geen loonboeking afgeleid.");
+  if (!annex) add("bijlage_ontbreekt", "De originele PDF met de journaalposten van het sociaal secretariaat zit niet in het Peppol-document. Uit de factuur alleen wordt geen loonboeking afgeleid.");
   else {
-    for (const i of annex.issues) add(`bijlage_${i.code}`, `${ANNEX_ISSUE[i.code] ?? "De bijlage is niet eenduidig."}${i.page ? ` (pagina ${i.page})` : ""}`);
-    if (!annex.documentId) add("bijlage_zonder_nummer", "De bijlage heeft geen documentnummer.");
-    if (annex.supplierVat !== TRUSTED_SUPPLIER_VAT) add("bijlage_afzender", "De bijlage komt niet van het vertrouwde sociaal secretariaat.");
-    if (employer && annex.employerVat !== employer) add("bijlage_ander_bedrijf", "De bijlage hoort bij een andere werkgever.");
-    if (!annex.invoiceNumber || annex.invoiceNumber !== inv.invoiceNumber) add("bijlage_andere_factuur", "De bijlage verwijst niet naar deze factuur.");
-    if (annex.invoiceDate && annex.invoiceDate !== inv.invoiceDate) add("bijlage_andere_factuur", "De factuurdatum op de bijlage verschilt van de factuur.");
-    if (!annex.sections.includes("divers") || !annex.sections.includes("aankoop")) add("bijlage_onvolledig", "De bijlage bevat niet zowel het Divers dagboek als het Aankoopdagboek.");
+    for (const i of annex.issues) add(`bijlage_${i.code}`, `${ANNEX_ISSUE[i.code] ?? "Het document is niet eenduidig."}${i.page ? ` (pagina ${i.page})` : ""}`);
+    const full = normalizeInvoiceNumber(inv.invoiceNumber);
+    // Page 1: the supplier's own invoice, for this employer, with the same number, date and period as the journal pages.
+    const first = annex.invoicePage;
+    if (!first) add("bijlage_eerste_pagina", "De eerste pagina van de PDF is niet de factuur van het sociaal secretariaat.");
+    else {
+      if (first.vats.length !== 2 || !first.vats.includes(TRUSTED_SUPPLIER_VAT)) add("bijlage_afzender", "De eerste pagina noemt niet precies het btw-nummer van het sociaal secretariaat en dat van de werkgever.");
+      else if (employer && !first.vats.includes(employer)) add("bijlage_ander_bedrijf", "De eerste pagina hoort bij een andere werkgever.");
+      if (!printedNumberMatches(first.printedNumber, inv.invoiceNumber)) add("bijlage_andere_factuur", "Het factuurnummer op de eerste pagina is niet dat van deze factuur.");
+      if (first.invoiceDate !== inv.invoiceDate) add("bijlage_andere_factuur", "De factuurdatum op de eerste pagina verschilt van de factuur.");
+      if (!first.period || first.period !== annex.period) add("periode_onbekend", "De loonperiode op de eerste pagina ontbreekt of verschilt van de journaalposten.");
+    }
+    // Journal pages: the full invoice number, exactly; a short number is only accepted on page 1 next to this full one.
+    if (!annex.invoiceNumber || !full || normalizeInvoiceNumber(annex.invoiceNumber) !== full) add("bijlage_andere_factuur", "De journaalposten verwijzen niet naar het volledige nummer van deze factuur.");
+    if (annex.invoiceDate !== inv.invoiceDate) add("bijlage_andere_factuur", "De factuurdatum bij de journaalposten verschilt van de factuur.");
+    if (!annex.employerLine || !ubl?.customerName || !containsName(annex.employerLine, ubl.customerName)) add("bijlage_ander_bedrijf", "De werkgever bij de journaalposten is niet de bestemmeling van het Peppol-document.");
+    if (!annex.aggregate || !annex.departments.length) add("bijlage_onvolledig", "De PDF bevat niet zowel afdelingspagina's als de pagina 'Totaal (niet boeken)'.");
+    const sequences = annex.pageSequences.filter((s): s is number => s !== null);
+    if (sequences.length && (sequences.length !== annex.pageSequences.length || sequences.some((s, i) => i > 0 && s !== (sequences[i - 1] ?? 0) + 1))) add("bijlage_paginavolgorde", "De paginavolgorde van de journaalposten is niet aaneensluitend.");
     period = annex.period;
-    if (!period) add("periode_onbekend", "De loonperiode staat niet eenduidig op de bijlage.");
+    if (!period) add("periode_onbekend", "De loonperiode staat niet eenduidig bij de journaalposten.");
     else if (inv.invoiceDate) {
       const gap = monthsBetween(period, inv.invoiceDate.slice(0, 7));
       if (gap < 0 || gap > 3) add("periode_onwaarschijnlijk", "De loonperiode ligt na de factuurdatum of meer dan drie maanden ervoor.");
     }
 
-    const sums = { rsz: 0, bv: 0, beheerskost: 0, btw: 0, leverancier: 0 };
-    const depts = new Map<string, { d: number; c: number }>();
-    const line = (row: AnnexRow, m: MappingRow): JLine => ({
-      account: m.account, debit: eur(row.debitCents), credit: eur(row.creditCents),
-      description: row.department ? `Afd. ${row.department}${row.departmentName ? ` ${row.departmentName}` : ""} · ${row.label}` : row.label,
-      ...(row.section === "aankoop" && m.role === "beheerskost" ? { vat_grid: "82" } : {}), ...(m.role === "btw" ? { vat_grid: "59" } : {}),
-    });
+    // Rows: only confirmed lines, on the expected side of the expected journal.
+    type Sum = { d: number; c: number };
+    const perSection = new Map<string, Sum>(), perCode = new Map<string, Sum>();
+    const roles = { divers: { bv: 0, rsz: 0 }, aankoop: { rsz: 0, bv: 0, beheerskost: 0, btw: 0, leverancier: 0 } };
+    const bump = (map: Map<string, Sum>, key: string, row: AnnexRow) => { const s = map.get(key) ?? { d: 0, c: 0 }; s.d += row.debitCents; s.c += row.creditCents; map.set(key, s); };
+    const purchase = new Map<string, { m: MappingRow; cents: number; labels: string[] }>();
     for (const row of annex.rows) {
-      const m = byCode.get(row.code);
-      if (!m) { add("code_niet_gekoppeld", `Code ${row.code} (${row.label}) uit de bijlage is niet gekoppeld aan een rekening.`); continue; }
-      if (!sameName(m.label, row.label)) { add("omschrijving_wijkt_af", `Code ${row.code} heet op de bijlage "${row.label}", bevestigd was "${m.label}".`); continue; }
+      bump(perSection, `${row.department}:${row.section}`, row); bump(perCode, `${row.section}:${row.code}:${norm(row.label)}`, row);
+      const m = mapped(row.code, row.label);
+      if (!m) { add(settings.mapping.some((k) => k.code === row.code) ? "omschrijving_wijkt_af" : "code_niet_gekoppeld", `Code ${row.code} "${row.label}" uit de journaalposten is niet bevestigd in de koppeling.`); continue; }
       const want = ALLOWED[`${row.section}:${m.role}`];
-      const side = row.debitCents > 0 ? "debit" : "credit";
-      if (!want || want !== side) { add("onverwachte_boekingszijde", `Code ${row.code} staat aan een onverwachte zijde of in een onverwacht dagboek.`); continue; }
+      if (!want || want !== (row.debitCents > 0 ? "debit" : "credit")) { add("onverwachte_boekingszijde", `Code ${row.code} staat aan een onverwachte zijde of in een onverwacht dagboek.`); continue; }
+      const cents = row.debitCents + row.creditCents;
       if (row.section === "divers") {
-        if (!row.department) { add("regel_zonder_afdeling", "Een regel van het Divers dagboek hoort niet bij een afdeling."); continue; }
-        const d = depts.get(row.department) ?? { d: 0, c: 0 };
-        d.d += row.debitCents; d.c += row.creditCents; depts.set(row.department, d);
-        divers.push(line(row, m));
+        if (m.role === "bv" || m.role === "rsz") roles.divers[m.role] += cents;
+        divers.push({ account: m.account, debit: eur(row.debitCents), credit: eur(row.creditCents), description: `Afd. ${row.department} ${row.departmentName} · ${row.label}` });
       } else {
-        sums[m.role as keyof typeof sums] += row.debitCents + row.creditCents;
-        aankoop.push(line(row, m));
+        roles.aankoop[m.role as keyof typeof roles.aankoop] += cents;
+        const key = `${m.account}:${m.role}`, p = purchase.get(key) ?? { m, cents: 0, labels: [] };
+        p.cents += cents; if (!p.labels.some((l) => sameName(l, row.label))) p.labels.push(row.label); purchase.set(key, p);
       }
     }
-    // Divers: each department balances and agrees with its own total; the grand total is only compared, never added.
-    let dTot = 0, cTot = 0;
-    if (!depts.size) add("divers_leeg", "Het Divers dagboek bevat geen afdelingen.");
-    for (const [code, d] of depts) {
-      dTot += d.d; cTot += d.c;
-      if (d.d !== d.c || d.d === 0) add("afdeling_niet_in_evenwicht", `Afdeling ${code} is niet in evenwicht.`);
-      const t = annex.departmentTotals[code];
-      if (!t || t.debitCents !== d.d || t.creditCents !== d.c) add("afdelingstotaal_wijkt_af", `Het totaal van afdeling ${code} ontbreekt of klopt niet met de regels.`);
+    // The purchase journal is booked once for the whole invoice: one line per account, the departments added up.
+    for (const p of purchase.values()) aankoop.push({ account: p.m.account, debit: p.m.role === "leverancier" ? 0 : eur(p.cents), credit: p.m.role === "leverancier" ? eur(p.cents) : 0,
+      description: p.labels.join(" + "), ...(p.m.role === "beheerskost" ? { vat_grid: "82" } : {}), ...(p.m.role === "btw" ? { vat_grid: "59" } : {}) });
+
+    // Every department: both journals present, in balance, and equal to their own "Totaal".
+    const grand: Record<AnnexSection, Sum> = { divers: { d: 0, c: 0 }, aankoop: { d: 0, c: 0 } };
+    for (const dept of annex.departments) for (const section of ["divers", "aankoop"] as const) {
+      const s = perSection.get(`${dept.code}:${section}`), t = annex.sectionTotals.filter((x) => x.department === dept.code && x.section === section);
+      if (!s) { if (section === "divers" || t.length) add("afdeling_onvolledig", `Afdeling ${dept.code} heeft geen regels in het ${SECTION_NAME[section]}.`); continue; }
+      grand[section].d += s.d; grand[section].c += s.c;
+      if (s.d !== s.c || s.d === 0) add("afdeling_niet_in_evenwicht", `Afdeling ${dept.code} is niet in evenwicht in het ${SECTION_NAME[section]}.`);
+      if (t.length !== 1 || t[0]?.debitCents !== s.d || t[0]?.creditCents !== s.c) add("afdelingstotaal_wijkt_af", `Het totaal van afdeling ${dept.code} in het ${SECTION_NAME[section]} ontbreekt of klopt niet met de regels.`);
     }
-    for (const code of Object.keys(annex.departmentTotals)) if (!depts.has(code)) add("afdelingstotaal_wijkt_af", `Totaal van afdeling ${code} zonder regels.`);
-    const g = annex.grandTotals.divers;
-    if (!g || g.debitCents !== dTot || g.creditCents !== cTot) add("eindtotaal_wijkt_af", "Het eindtotaal van het Divers dagboek ontbreekt of klopt niet met de afdelingen.");
-    // Aankoop: the three invoice lines, the VAT and the supplier total, each against the official document.
-    const excl = sums.rsz + sums.bv + sums.beheerskost;
-    if (!sums.rsz || !sums.bv || !sums.beheerskost) add("aankoop_onvolledig", "Het Aankoopdagboek mist RSZ, bedrijfsvoorheffing of beheerskost.");
-    if (aankoop.filter((l) => l.credit > 0).length !== 1) add("aankoop_onvolledig", "Het Aankoopdagboek heeft niet precies één leveranciersregel.");
-    if (excl + sums.btw !== sums.leverancier) add("aankoop_niet_in_evenwicht", "Het Aankoopdagboek is niet in evenwicht.");
-    const ga = annex.grandTotals.aankoop;
-    if (ga && (ga.debitCents !== excl + sums.btw || ga.creditCents !== sums.leverancier)) add("eindtotaal_wijkt_af", "Het eindtotaal van het Aankoopdagboek klopt niet met de regels.");
-    if (excl !== inv.netCents || sums.btw !== inv.vatCents || sums.leverancier !== inv.totalCents) add("bijlage_factuur_verschil", "De bedragen van het Aankoopdagboek verschillen van de factuur (excl., btw of totaal).");
-    if (Math.abs(sums.btw - Math.round(sums.beheerskost * 0.21)) > 1) add("btw_klopt_niet", "De btw is niet 21% van de beheerskost.");
+    if (annex.rows.some((r) => !annex.departments.some((d) => d.code === r.department))) add("regel_zonder_afdeling", "Een regel hoort niet bij een afdeling.");
+    // "Totaal (niet boeken)": compared line by line and in total with the departments, never booked.
+    if (annex.aggregate) {
+      const agg = new Map<string, Sum>();
+      for (const row of annex.aggregate.rows) bump(agg, `${row.section}:${row.code}:${norm(row.label)}`, row);
+      const same = agg.size === perCode.size && [...perCode].every(([k, v]) => agg.get(k)?.d === v.d && agg.get(k)?.c === v.c);
+      if (!same) add("eindtotaal_wijkt_af", "De regels op de pagina 'Totaal (niet boeken)' zijn niet de som van de afdelingen.");
+      for (const section of ["divers", "aankoop"] as const) {
+        const t = annex.aggregate.totals[section];
+        if (!t || t.debitCents !== grand[section].d || t.creditCents !== grand[section].c) add("eindtotaal_wijkt_af", `Het eindtotaal van het ${SECTION_NAME[section]} ontbreekt of klopt niet met de afdelingen.`);
+      }
+      if (annex.aggregate.page !== annex.journalPages[annex.journalPages.length - 1]) add("bijlage_page_after_aggregate", "De pagina 'Totaal (niet boeken)' is niet de laatste pagina met journaalposten.");
+    }
+    if (!divers.length) add("divers_leeg", "Het Divers dagboek bevat geen regels.");
+
+    // Purchase journal against the official document.
+    const a = roles.aankoop, excl = a.rsz + a.bv + a.beheerskost;
+    if (!a.rsz || !a.bv || !a.beheerskost) add("aankoop_onvolledig", "Het Aankoopdagboek mist sociale bijdragen, bedrijfsvoorheffing of beheerskost.");
+    if (excl + a.btw !== a.leverancier) add("aankoop_niet_in_evenwicht", "Het Aankoopdagboek is niet in evenwicht.");
+    if (excl !== inv.netCents || a.btw !== inv.vatCents || a.leverancier !== inv.totalCents) add("bijlage_factuur_verschil", "De bedragen van het Aankoopdagboek verschillen van de factuur (excl., btw of totaal).");
+    if (Math.abs(a.btw - Math.round(a.beheerskost * 0.21)) > 1) add("btw_klopt_niet", "De btw is niet 21% van de beheerskost.");
+    // What Divers sets aside as payable to the tax office and social security is exactly what this invoice collects.
+    if (roles.divers.bv !== a.bv) add("bv_verschil", "De bedrijfsvoorheffing in het Divers dagboek (credit 453) is niet gelijk aan die in het Aankoopdagboek (debet 453).");
+    if (roles.divers.rsz !== a.rsz) add("rsz_verschil", "De sociale bijdragen in het Divers dagboek (credit 454) zijn niet gelijk aan die in het Aankoopdagboek (debet 454).");
     if (ubl) {
       const at21 = ubl.subtotals.filter((s) => s.percent === 21), at0 = ubl.subtotals.filter((s) => s.percent === 0);
-      const sum = (l: { taxableCents: number; taxCents: number }[], k: "taxableCents" | "taxCents") => l.reduce((a, s) => a + s[k], 0);
-      if (sum(at21, "taxableCents") !== sums.beheerskost || sum(at21, "taxCents") !== sums.btw || sum(at0, "taxableCents") !== sums.rsz + sums.bv || sum(at0, "taxCents") !== 0)
-        add("btw_klopt_niet", "De btw-opsplitsing van het Peppol-document past niet bij de bijlage.");
-      const want = [sums.rsz, sums.bv, sums.beheerskost].sort((a, b) => a - b), got = ubl.lines.map((l) => l.netCents).sort((a, b) => a - b);
+      const sum = (l: { taxableCents: number; taxCents: number }[], k: "taxableCents" | "taxCents") => l.reduce((n, s) => n + s[k], 0);
+      if (sum(at21, "taxableCents") !== a.beheerskost || sum(at21, "taxCents") !== a.btw || sum(at0, "taxableCents") !== a.rsz + a.bv || sum(at0, "taxCents") !== 0)
+        add("btw_klopt_niet", "De btw-opsplitsing van het Peppol-document past niet bij de journaalposten.");
+      const want = [a.rsz, a.bv, a.beheerskost].sort((p, q) => p - q), got = ubl.lines.map((l) => l.netCents).sort((p, q) => p - q);
       const fee = ubl.lines.filter((l) => l.percent === 21);
-      if (ubl.lines.length !== 3 || want.some((v, i) => v !== got[i]) || fee.length !== 1 || fee[0]?.netCents !== sums.beheerskost || ubl.lines.some((l) => l.percent !== 21 && l.percent !== 0))
-        add("factuurlijnen_wijken_af", "De factuur heeft niet de drie gewone lijnen (sociale bijdragen, bedrijfsvoorheffing, beheerskost) met de bedragen van de bijlage.");
+      if (ubl.lines.length !== 3 || want.some((v, i) => v !== got[i]) || fee.length !== 1 || fee[0]?.netCents !== a.beheerskost || ubl.lines.some((l) => l.percent !== 21 && l.percent !== 0))
+        add("factuurlijnen_wijken_af", "De factuur heeft niet de drie gewone lijnen (sociale bijdragen, bedrijfsvoorheffing, beheerskost) met de bedragen van de journaalposten.");
     }
   }
 
   // 4. What is already in the books.
   if (ledger.booked.some((b) => b.invoiceId !== inv.id && b.period === period)) add("tweede_factuur_periode", "Voor deze loonperiode is al een loonfactuur geboekt. Een tweede factuur vraagt controle.");
-  if (annex?.documentId && ledger.booked.some((b) => b.invoiceId !== inv.id && b.documentId === annex.documentId)) add("bijlage_al_gebruikt", "Deze bijlage is al bij een andere factuur geboekt.");
   if (ledger.invoiceBookedElsewhere) add("al_geboekt", "Deze factuur staat al in het aankoopdagboek.");
   if (ledger.otherPayrollLines > 0) add("bestaande_loonboeking", "In deze loonmaand staan al loonboekingen uit een andere bron. Dubbel boeken wordt niet geriskeerd.");
+  if (ledger.bankPayrollLines > 0) add("bank_loonkost", "In het bankdagboek zijn in deze loonperiode al lonen of voorschotten rechtstreeks als loonkost geboekt. De bank wordt niet aangeraakt; dit vraagt controle.");
+  if (ledger.settlementConflicts > 0) add("bankkoppeling_onduidelijk", "Aan deze factuur hangt al een bankboeking die niet alleen de leveranciersrekening raakt.");
   const dates = [period ? lastDayOf(period) : null, inv.invoiceDate].filter((d): d is string => !!d);
   if (dates.some((d) => ledger.closedYears.includes(d.slice(0, 4)) || ledger.lockedMonths.includes(d.slice(0, 7)))) add("periode_afgesloten", "De loonmaand of de factuurmaand is afgesloten.");
 
   if (reasons.length || !period || !inv.invoiceDate || !control) return { status: "te_controleren", reasons: reasons.length ? reasons : [{ code: "onvolledig", message: "De gegevens zijn onvolledig." }] };
-  return { status: "klaar", period, diversDate: lastDayOf(period), aankoopDate: inv.invoiceDate, divers, aankoop, directDebit: annex?.directDebit === true && (ubl?.paymentMeansCodes.some((c) => c === "49" || c === "59") ?? false), supplierAccount: control };
+  return { status: "klaar", period, diversDate: lastDayOf(period), aankoopDate: inv.invoiceDate, divers, aankoop, directDebit: annex?.invoicePage?.directDebit === true && (ubl?.paymentMeansCodes.some((c) => c === "49" || c === "59") ?? false), supplierAccount: control };
 }

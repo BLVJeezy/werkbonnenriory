@@ -12,6 +12,8 @@ export type UblFacts = {
   subtotals: { percent: number | null; category: string | null; taxableCents: number; taxCents: number }[];
   lines: { netCents: number; percent: number | null }[];
   paymentMeansCodes: string[];
+  /** Registered names of both parties, and every attachment of the document: embedded files by MIME type, and links to files elsewhere. */
+  supplierName: string | null; customerName: string | null; attachmentMimes: string[]; externalAttachments: number;
 };
 
 const blocks = (xml: string, tag: string) => [...xml.matchAll(new RegExp(`<(?:[\\w-]+:)?${tag}\\b[^>]*>([\\s\\S]*?)</(?:[\\w-]+:)?${tag}>`, "g"))].map((m) => m[1] ?? "");
@@ -24,6 +26,7 @@ export function ublCents(text: string | null): number | null {
   const c = Number(whole) * 100 + Number(frac.padEnd(2, "0"));
   return neg ? -c : c;
 }
+const decodeXml = (t: string) => t.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
 const pct = (text: string | null) => (text !== null && /^\d+(\.\d+)?$/.test(text.trim()) ? Number(text) : null);
 
 export function ublFacts(xml: string): UblFacts {
@@ -34,7 +37,8 @@ export function ublFacts(xml: string): UblFacts {
   const party = (tag: string) => {
     const p = first(withoutLines, tag) ?? "";
     const tax = blocks(p, "PartyTaxScheme").map((b) => first(b, "CompanyID")).find(Boolean) ?? null;
-    return { vat: normalizeVat(tax), country: first(first(p, "Country") ?? "", "IdentificationCode") };
+    const name = first(first(p, "PartyLegalEntity") ?? "", "RegistrationName") ?? first(first(p, "PartyName") ?? "", "Name");
+    return { vat: normalizeVat(tax), country: first(first(p, "Country") ?? "", "IdentificationCode"), name: name ? decodeXml(name) : null };
   };
   const supplier = party("AccountingSupplierParty"), customer = party("AccountingCustomerParty");
   const taxTotal = first(withoutLines, "TaxTotal") ?? "";
@@ -51,6 +55,9 @@ export function ublFacts(xml: string): UblFacts {
       taxableCents: ublCents(first(s, "TaxableAmount")) ?? NaN, taxCents: ublCents(first(s, "TaxAmount")) ?? NaN })),
     lines: blocks(xml, "InvoiceLine").map((l) => ({ netCents: ublCents(first(l, "LineExtensionAmount")) ?? NaN, percent: pct(first(first(l, "ClassifiedTaxCategory") ?? "", "Percent")) })),
     paymentMeansCodes: blocks(withoutLines, "PaymentMeansCode").map((c) => c.trim()),
+    supplierName: supplier.name, customerName: customer.name,
+    attachmentMimes: [...xml.matchAll(/<(?:[\w-]+:)?EmbeddedDocumentBinaryObject\b([^>]*)>/g)].map((m) => /mimeCode="([^"]*)"/.exec(m[1] ?? "")?.[1]?.toLowerCase() ?? ""),
+    externalAttachments: (xml.match(/<(?:[\w-]+:)?ExternalReference\b/g) ?? []).length,
   };
 }
 
