@@ -12,6 +12,7 @@ import { switchMyActiveCrew } from "@/lib/employee-crew.functions";
 import { largeTextOn, textSizeStatus, readDeviceChoice, writeDeviceChoice, type DeviceChoice } from "@/lib/text-size";
 import {
   BarChart3,
+  CalendarClock,
   BookOpen,
   Building2,
   Calculator,
@@ -79,6 +80,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/mijn-werk", group: "Mijn werk", label: "Mijn werk" },
   { prefix: "/mijn-uren", group: "Mijn werk", label: "Mijn uren" },
   { prefix: "/mijn-documenten", group: "Mijn werk", label: "Mijn documenten" },
+  { prefix: "/planning", group: "Mijn werk", label: "Planning" },
   { prefix: "/dashboard", group: "Overzicht", label: "Dashboard" },
   { prefix: "/kalender", group: "Overzicht", label: "Kalender" },
   { prefix: "/afgewerkte-werkbonnen", group: "Overzicht", label: "Afgewerkte werkbonnen" },
@@ -301,6 +303,13 @@ function Layout() {
                 {navLabel("Instellingen", isMobile)}
               </Link>
             </>
+          )}
+
+          {sections.planning && (
+            <Link to="/planning" className={navCls} activeProps={active} title="Planning">
+              <CalendarClock className="h-4 w-4 shrink-0" />
+              {navLabel("Planning", isMobile)}
+            </Link>
           )}
 
           {sections.marketing && (

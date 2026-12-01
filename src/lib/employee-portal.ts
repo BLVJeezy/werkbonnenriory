@@ -116,6 +116,8 @@ export type PortalIdentity = {
   marketing: boolean;
   /** Number of crews the admin approved for this employee. */
   crewCount: number;
+  /** The employee holds a planning grant that is valid right now (decided by the database). */
+  planning?: boolean;
 };
 
 /** Which parts of the app a signed-in person gets to see in the menu. Deny by default. */
@@ -128,6 +130,8 @@ export function portalSections(me: PortalIdentity) {
     tasks: me.role === "admin" || (me.role === "technician" && (!me.isEmployee || me.crewCount > 0)),
     /** Marketing pages next to the personal ones. */
     marketing: employee && me.marketing,
+    /** Temporary planning page; only an active employee with a currently valid grant. */
+    planning: employee && !!me.planning,
   };
 }
 
@@ -137,10 +141,12 @@ export const CONTRACT_STATUS_LABEL: Record<string, string> = {
 };
 
 /** UX gate only; every data action remains independently protected on the server/database. */
-export function employeePathAllowed(path: string, sections: ReturnType<typeof portalSections>, showSigned: boolean): boolean {
+type PortalSections = ReturnType<typeof portalSections>;
+export function employeePathAllowed(path: string, sections: Omit<PortalSections, "planning"> & { planning?: boolean }, showSigned: boolean): boolean {
   if (!sections.personal) return true; // Preserve other account types' existing navigation.
   if (["/mijn-werk", "/mijn-uren", "/mijn-documenten", "/handleiding", "/dashboard"].includes(path)) return true;
   if (sections.tasks && (path === "/kalender" || path.startsWith("/werkbonnen/"))) return true;
   if (sections.tasks && showSigned && path === "/afgewerkte-werkbonnen") return true;
+  if (sections.planning && path === "/planning") return true;
   return sections.marketing && ["/nieuwsbrieven", "/fotos", "/klanten"].some(p => path === p || path.startsWith(`${p}/`));
 }

@@ -90,27 +90,27 @@ describe("uren samenvatten", () => {
 describe("wat een login in het menu krijgt", () => {
   const base = { isEmployee: true, marketing: false, crewCount: 1, role: "technician" as const };
   it("medewerker met ploeg: eigen pagina's en taken, geen marketing", () => {
-    expect(portalSections(base)).toEqual({ personal: true, tasks: true, marketing: false });
+    expect(portalSections(base)).toEqual({ personal: true, tasks: true, marketing: false, planning: false });
   });
   it("medewerker met ploeg en marketing: alles in één login", () => {
-    expect(portalSections({ ...base, marketing: true })).toEqual({ personal: true, tasks: true, marketing: true });
+    expect(portalSections({ ...base, marketing: true })).toEqual({ personal: true, tasks: true, marketing: true, planning: false });
   });
   it("medewerker zonder ploeg met marketing: uren, documenten en marketing, geen taken", () => {
-    expect(portalSections({ ...base, crewCount: 0, marketing: true })).toEqual({ personal: true, tasks: false, marketing: true });
+    expect(portalSections({ ...base, crewCount: 0, marketing: true })).toEqual({ personal: true, tasks: false, marketing: true, planning: false });
   });
   it("medewerker zonder ploeg en zonder marketing: alleen eigen pagina's", () => {
-    expect(portalSections({ ...base, crewCount: 0 })).toEqual({ personal: true, tasks: false, marketing: false });
+    expect(portalSections({ ...base, crewCount: 0 })).toEqual({ personal: true, tasks: false, marketing: false, planning: false });
   });
   it("gedeelde ploeglogin blijft zoals het was: taken, geen persoonlijke pagina's", () => {
-    expect(portalSections({ role: "technician", isEmployee: false, marketing: false, crewCount: 0 })).toEqual({ personal: false, tasks: true, marketing: false });
+    expect(portalSections({ role: "technician", isEmployee: false, marketing: false, crewCount: 0 })).toEqual({ personal: false, tasks: true, marketing: false, planning: false });
   });
   it("losse marketinglogin, klant en onbekend krijgen geen medewerkerspagina's", () => {
     for (const role of ["marketing", "customer", null] as const) {
-      expect(portalSections({ role, isEmployee: false, marketing: role === "marketing", crewCount: 0 })).toEqual({ personal: false, tasks: false, marketing: false });
+      expect(portalSections({ role, isEmployee: false, marketing: role === "marketing", crewCount: 0 })).toEqual({ personal: false, tasks: false, marketing: false, planning: false });
     }
   });
   it("beheerder houdt zijn eigen menu", () => {
-    expect(portalSections({ role: "admin", isEmployee: false, marketing: false, crewCount: 0 })).toEqual({ personal: false, tasks: true, marketing: false });
+    expect(portalSections({ role: "admin", isEmployee: false, marketing: false, crewCount: 0 })).toEqual({ personal: false, tasks: true, marketing: false, planning: false });
   });
 });
 

@@ -181,11 +181,15 @@ export type PortalDb = {
   close: () => Promise<void>;
 };
 
-export async function createPortalDb(): Promise<PortalDb> {
+/** `extra`: bijkomende fixturetabellen, een volgend klaargezet databasebestand en eigen testrijen. */
+export async function createPortalDb(extra?: { schema?: string; migration?: string; seed?: string }): Promise<PortalDb> {
   const db = new PGlite();
   await db.exec(fixtureSchema);
+  if (extra?.schema) await db.exec(extra.schema);
   await db.exec(migration);
+  if (extra?.migration) await db.exec(extra.migration);
   await db.exec(fixtureSeed);
+  if (extra?.seed) await db.exec(extra.seed);
   const run = async <T>(role: string, userId: string, sql: string) => {
     await db.exec(`SET ROLE ${role}; SELECT set_config('request.jwt.claim.sub', '${userId}', false);`);
     try {

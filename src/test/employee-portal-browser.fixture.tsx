@@ -7,7 +7,11 @@ import { Route as Work } from "../routes/_authenticated/mijn-werk";
 import { Route as Hours } from "../routes/_authenticated/mijn-uren";
 import { Route as Documents } from "../routes/_authenticated/mijn-documenten";
 import { Toaster } from "../components/ui/sonner";
-import { supabase } from "./employee-portal-browser.fixture";
+import { Route as Planning } from "../routes/_authenticated/planning";
+import { RoleGrants } from "../components/employee-portal/RoleGrants";
+import { supabase, fixtureIsAdmin } from "./employee-portal-browser.fixture";
+import { fixtureExpireGrants } from "./role-grants-browser.fixture";
+import { pids } from "./role-grants-db";
 import "../styles.css";
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -17,8 +21,15 @@ const signed = createRoute({ getParentRoute: () => root, id: "_authenticated", b
 const work = Work.update({ getParentRoute: () => signed, path: "/mijn-werk" });
 const hours = Hours.update({ getParentRoute: () => signed, path: "/mijn-uren" });
 const documents = Documents.update({ getParentRoute: () => signed, path: "/mijn-documenten" });
-const dashboard = createRoute({ getParentRoute: () => signed, path: "/dashboard", beforeLoad: () => { throw redirect({ to: "/mijn-werk" }); } });
-const tree = root.addChildren([auth, signed.addChildren([work, hours, documents, dashboard])]);
+const planning = Planning.update({ getParentRoute: () => signed, path: "/planning" });
+// Fixture-only stand-in for the admin's employee list: the real RoleGrants control for one fictional employee.
+const beheer = createRoute({ getParentRoute: () => signed, path: "/fixture-beheer", beforeLoad: () => { if (!fixtureIsAdmin()) throw redirect({ to: "/mijn-werk" }); },
+  component: () => <div className="mx-auto max-w-2xl space-y-3"><h1 className="text-xl font-black uppercase">Medewerkers (fixture)</h1><p className="font-semibold">Testpersoon Planner</p>
+    <RoleGrants employeeId={pids.empPlanner} employeeName="Testpersoon Planner" hasLogin active />
+    <button type="button" className="block underline" onClick={async () => { await supabase.auth.signOut(); qc.clear(); await router.navigate({ to: "/auth" }); }}>Fixture uitloggen</button></div> });
+const dashboard = createRoute({ getParentRoute: () => signed, path: "/dashboard", beforeLoad: () => { throw redirect({ to: fixtureIsAdmin() ? "/fixture-beheer" : "/mijn-werk" }); } });
+(window as unknown as { fixtureExpireGrants: typeof fixtureExpireGrants }).fixtureExpireGrants = fixtureExpireGrants;
+const tree = root.addChildren([auth, signed.addChildren([work, hours, documents, planning, beheer, dashboard])]);
 const router = createRouter({ routeTree: tree, context: { queryClient: qc } });
 const element = document.getElementById("fixture-root");
 if (element) createRoot(element).render(<RouterProvider router={router} />);

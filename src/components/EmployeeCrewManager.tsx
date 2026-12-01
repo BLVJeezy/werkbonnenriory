@@ -16,6 +16,7 @@ import {
 } from "@/lib/employee-crew.functions";
 import { formatWorkedDuration, intersectCrewAssignmentsWithClock } from "@/lib/crew-tracking";
 import { EmployeeSharing } from "@/components/employee-portal/EmployeeSharing";
+import { RoleGrants } from "@/components/employee-portal/RoleGrants";
 import { getMarketingEmployees, setEmployeeMarketingAccess } from "@/lib/employee-portal.functions";
 
 function formatDateTime(iso: string) {
@@ -211,6 +212,7 @@ export function EmployeeCrewManager() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <EmployeeSharing employeeId={emp.id} employeeName={emp.name} />
+                <RoleGrants employeeId={emp.id} employeeName={emp.name} hasLogin={!!emp.user_id} active={emp.active !== false} />
                 {!emp.user_id ? (
                 <Button
                   size="sm"

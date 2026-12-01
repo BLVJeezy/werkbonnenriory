@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, Camera, ChevronRight, Clock, FolderOpen, Mail, Timer, Users } from "lucide-react";
+import { CalendarClock, CalendarDays, Camera, ChevronRight, Clock, FolderOpen, Mail, Timer, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,7 @@ import { clockMyself, getMyHoursWindow, getMyWork } from "@/lib/employee-portal.
 import { useEmployeeCrews, usePortalSections } from "@/lib/use-role";
 import { PortalNotice, PortalShell, errorText, portalKeys, timeOf, usePortalNow } from "./shared";
 
-function Tile({ to, icon, title, text }: { to: "/kalender" | "/mijn-uren" | "/mijn-documenten" | "/nieuwsbrieven" | "/klanten" | "/fotos"; icon: ReactNode; title: string; text: string }) {
+function Tile({ to, icon, title, text }: { to: "/kalender" | "/planning" | "/mijn-uren" | "/mijn-documenten" | "/nieuwsbrieven" | "/klanten" | "/fotos"; icon: ReactNode; title: string; text: string }) {
   return (
     <Link to={to} className="grid min-h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border bg-card p-4 transition-colors hover:border-primary">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">{icon}</span>
@@ -97,6 +97,9 @@ export function MyWork() {
             title="Mijn taken"
             text={activeCrew ? `Taken van ${activeCrew.name} uitvoeren` : "Kies bovenaan je actieve ploeg om je taken te zien"}
           />
+        )}
+        {sections.planning && (
+          <Tile to="/planning" icon={<CalendarClock className="size-5" />} title="Planning" text="Tijdelijk: bestaande taken inplannen en verplaatsen" />
         )}
         <Tile to="/mijn-uren" icon={<Timer className="size-5" />} title="Mijn uren" text="Je in- en uittikken per dag en per maand" />
         <Tile to="/mijn-documenten" icon={<FolderOpen className="size-5" />} title="Mijn documenten" text="Je contract en de documenten die met jou gedeeld zijn" />

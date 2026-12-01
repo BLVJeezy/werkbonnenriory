@@ -1,8 +1,16 @@
 /** Test-only adapters. Imported ONLY by the standalone fixture Vite server, never an app route. */
-import { createPortalDb, ids } from "./employee-portal-db";
+import { createRoleGrantDb, ids, pids } from "./role-grants-db";
 import { loadMyWork, clockMe, loadMyHours, loadMyFiles, myDocumentUrl, myContractText, type PortalClient } from "../lib/employee-portal.server";
-const dbReady = createPortalDb();
-const fixtureUsers: Record<string, string> = { "testpersoon-a@ploeg.riory.local": ids.userA, "testpersoon-b@ploeg.riory.local": ids.userB, "testpersoon-marketing@ploeg.riory.local": ids.userMarketingEmployee };
+const FIXTURE_ADMIN = "beheerder@fixture.test";
+// Taken krijgen een dag vlak na vandaag, zodat ze in het planningsvenster van de browsertest vallen.
+const dbReady = createRoleGrantDb().then(async (p) => {
+  await p.server("UPDATE public.work_orders SET scheduled_date = (now() AT TIME ZONE 'Europe/Brussels')::date + 1 WHERE scheduled_date IS NOT NULL AND status <> 'afgetekend'");
+  return p;
+});
+export const fixtureDb = dbReady;
+export const fixtureUser = () => current();
+export const fixtureIsAdmin = () => identity === ids.admin;
+const fixtureUsers: Record<string, string> = { [FIXTURE_ADMIN]: ids.admin, "testpersoon-planner@ploeg.riory.local": pids.userPlanner, "testpersoon-a@ploeg.riory.local": ids.userA, "testpersoon-b@ploeg.riory.local": ids.userB, "testpersoon-marketing@ploeg.riory.local": ids.userMarketingEmployee };
 let identity = ""; // Fictional identity only; no Auth session, real user token, mailbox or production connection.
 const listeners = new Set<() => void>();
 const literal = (value: unknown) => value === null ? "NULL" : `'${String(value).replaceAll("'", "''")}'`;
@@ -31,6 +39,12 @@ function from(table: string) {
 
 export const supabase = {
   from,
+  // Alleen de eigen-rechtenvraag van het menu; al het andere loopt via de serverfuncties.
+  async rpc(name: string) {
+    if (name !== "tk_my_entitlements") return { data: null, error: { message: "Fixture RPC denied" } };
+    try { return { data: await (await dbReady).as(current(), "SELECT role, ends_on::text AS ends_on FROM public.tk_my_entitlements()"), error: null }; }
+    catch (e) { return { data: null, error: { message: String(e) } }; }
+  },
   auth: {
     async signInWithPassword(input: { email: string; password: string }) {
       identity = fixtureUsers[input.email] ?? "";

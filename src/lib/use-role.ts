@@ -11,7 +11,7 @@ function useMe() {
     queryKey: ["my_role"],
     queryFn: async () => {
       const { data: u } = await supabase.auth.getUser();
-      const emptyCrews = { activeCrewId: null as string | null, allowedCrews: [] as AllowedCrew[], isEmployee: false, marketing: false };
+      const emptyCrews = { activeCrewId: null as string | null, allowedCrews: [] as AllowedCrew[], isEmployee: false, marketing: false, planningUntil: null as string | null };
       if (!u.user) return { role: "technician" as const, perms: { ...ALL, showPrices: false, showContact: false, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
       const { data: roles, error } = await supabase.from("user_roles").select("role").eq("user_id", u.user.id);
       // A failed role read must not silently downgrade someone to crew.
@@ -55,6 +55,15 @@ function useMe() {
           if (!crew) activeCrewId = null;
         }
       }
+      // Temporary planning: asked from the database, which decides with its own clock. Any failure
+      // (including a database that does not know the function yet) means: no planning.
+      let planningUntil: string | null = null;
+      if (employee && !t) {
+        const { data: held, error: heldError } = await (supabase as unknown as {
+          rpc: (fn: string) => PromiseLike<{ data: { role: string; ends_on: string }[] | null; error: unknown }>;
+        }).rpc("tk_my_entitlements");
+        if (!heldError) planningUntil = (held ?? []).find((h) => h.role === "planning")?.ends_on ?? null;
+      }
       return {
         role: "technician" as const,
         perms: {
@@ -68,6 +77,7 @@ function useMe() {
         allowedCrews,
         isEmployee: !!employee && !t,
         marketing: !!employee && !t && hasMarketing,
+        planningUntil,
       };
     },
   });
@@ -119,5 +129,11 @@ export function usePortalSections() {
     isEmployee: data?.isEmployee ?? false,
     marketing: data?.marketing ?? false,
     crewCount: data?.allowedCrews.length ?? 0,
+    planning: !!data?.planningUntil,
   });
+}
+
+/** Last day (inclusive, Brussels) of the planning role the signed-in employee holds now; null without one. */
+export function usePlanningUntil(): string | null {
+  return useMe().data?.planningUntil ?? null;
 }
