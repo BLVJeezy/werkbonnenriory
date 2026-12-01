@@ -1,3 +1,5 @@
+import { paidHolidayDates } from "@/lib/tikklok/paid-holidays";
+import { loadHolidayParameters } from "@/lib/tikklok/pending-schema.server";
 import { createServerFn } from "@tanstack/react-start";
 import { compare } from "bcryptjs";
 import { requireApprovedDevice } from "@/lib/tikklok/device-access.server";
@@ -77,15 +79,8 @@ export const getMyHrFile = createServerFn({ method: "POST" })
     }).from("tk_employee_document_shares").select("document_id").in("document_id", (docs ?? []).map(doc => doc.id));
     if (shareError) throw new Error("Delen van personeelsdocumenten is nog niet geactiveerd");
     const sharedIds = new Set((shares ?? []).map(s => s.document_id));
-    const documents = await Promise.all(
-      (docs ?? []).filter(doc => sharedIds.has(doc.id)).map(async (doc) => {
-        const { data: signed } = await supabaseAdmin.storage
-          .from("tikklok-documents")
-          .createSignedUrl(doc.storage_path, 60);
-        const { storage_path: _omit, ...rest } = doc;
-        return { ...rest, url: signed?.signedUrl ?? null };
-      }),
-    );
+    // Metadata only: a file link is signed on request by getMyDocumentDownload.
+    const documents = (docs ?? []).filter(doc => sharedIds.has(doc.id)).map(({ storage_path: _omit, ...document }) => document);
 
     const { data: contracts } = await supabaseAdmin
       .from("tk_employment_contracts")
@@ -352,10 +347,15 @@ export async function buildOvertime(
     return applicable;
   };
 
-  const { data: adjustments } = await supabaseAdmin
+  const { data: allAdjustments } = await supabaseAdmin
     .from("tk_overtime_adjustments")
     .select("source_week, adjustment_type, minutes")
     .eq("employee_id", employeeId);
+  // Adjustments are booked against a source week. Weeks entirely before the
+  // (new) start date no longer count, so their bookings don't either.
+  const adjustments = (allAdjustments ?? []).filter(
+    (item: any) => !startDate || addDays(String(item.source_week), 6) >= startDate,
+  );
 
   const adjustedByWeek = new Map<string, { extra: number; recovered: number; paid: number }>();
   for (const adjustment of adjustments ?? []) {
@@ -367,6 +367,14 @@ export async function buildOvertime(
     adjustedByWeek.set(key, current);
   }
 
+  // Paid public holidays (and agreed replacement days) are not expected work.
+  const holidayDays = paidHolidayDates(await loadHolidayParameters(supabaseAdmin, employeeId));
+  // Approved (paid) sickness days are not expected work either.
+  const { data: sickRows } = await supabaseAdmin
+    .from("tk_employee_absences").select("starts_on, ends_on")
+    .eq("employee_id", employeeId).eq("absence_type", "sick").eq("status", "approved");
+  const isSickDay = (date: string) => (sickRows ?? []).some((row: any) => date >= String(row.starts_on) && date <= String(row.ends_on));
+
   const weeks = [...perWeek.entries()]
     .filter(([weekStart]) => !startDate || addDays(weekStart, 6) >= startDate)
     .sort((a, b) => (a[0] < b[0] ? 1 : -1))
@@ -375,7 +383,7 @@ export async function buildOvertime(
       const days = SCHEDULE_KEYS.map((day, index) => {
         const date = addDays(weekStart, index);
         const worked = registration.perDay.get(date) ?? 0;
-        const expected = regime.expectedMinutes == null || (startDate && date < startDate) ? 0 : Math.round(regime.schedule[day] * 60);
+        const expected = regime.expectedMinutes == null || (startDate && date < startDate) || holidayDays(date) || isSickDay(date) ? 0 : Math.round(regime.schedule[day] * 60);
         return {
           date,
           workedMinutes: worked,
@@ -616,4 +624,48 @@ export const getMyPendingContracts = createServerFn({ method: "POST" })
       .eq("status", "awaiting_signature")
       .order("created_at", { ascending: true });
     return { name: employee.name as string, contracts: rows ?? [] };
+  });
+
+/** Kiosk: download one own, explicitly shared document. The link is signed on request for 60 seconds. */
+export const getMyDocumentDownload = createServerFn({ method: "POST" })
+  .inputValidator((data: { pin: string; deviceToken: string; id: string }) => {
+    const base = pinValidator(data);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id)) throw new Error("Ongeldig document");
+    return { ...base, id: data.id };
+  })
+  .handler(async ({ data }) => {
+    await requireApprovedDevice(data.deviceToken);
+    const { employee, supabaseAdmin } = await requireStaffEmployee(data.pin);
+    const { data: document, error } = await supabaseAdmin.from("tk_employee_documents")
+      .select("id, storage_path, file_name").eq("id", data.id).eq("employee_id", employee.id).maybeSingle();
+    if (error || !document) throw new Error("Document niet beschikbaar");
+    // Stricter than the standalone clock: internal HR items stay hidden unless the owner shared them.
+    const { loose } = await import("@/lib/tikklok/pending-schema.server");
+    const { data: share, error: shareError } = await loose(supabaseAdmin).from("tk_employee_document_shares").select("document_id").eq("document_id", document.id).maybeSingle();
+    if (shareError || !share) throw new Error("Document niet beschikbaar");
+    const { data: signed, error: signingError } = await supabaseAdmin.storage.from("tikklok-documents")
+      .createSignedUrl(document.storage_path, 60, { download: document.file_name });
+    if (signingError || !signed) throw new Error("Document kon niet worden geladen");
+    const signedUrl = new URL(signed.signedUrl);
+    const browserUrl = new URL(signedUrl.pathname + signedUrl.search, import.meta.env["VITE_SUPABASE_URL"]);
+    return { url: browserUrl.toString() };
+  });
+
+/** Kiosk: an employee reports their own sickness; it lands in the dossier as an unsent observation. */
+export const reportMySickness = createServerFn({ method: "POST" })
+  .inputValidator((data: { pin: string; deviceToken: string; startsOn: string; endsOn: string; note?: string }) => {
+    const base = pinValidator(data);
+    const valid = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T12:00:00Z`).toISOString().slice(0, 10) === s;
+    if (!valid(data.startsOn ?? "") || !valid(data.endsOn ?? "")) throw new Error("Ongeldige datum");
+    if (data.endsOn < data.startsOn) throw new Error("Einddatum ligt vóór de startdatum");
+    return { ...base, startsOn: data.startsOn, endsOn: data.endsOn, note: (data.note ?? "").trim().slice(0, 500) };
+  })
+  .handler(async ({ data }) => {
+    await requireApprovedDevice(data.deviceToken);
+    const { findEmployeeByPin } = await import("@/lib/tikklok/pin-access.server");
+    const { employee, supabaseAdmin } = await findEmployeeByPin(data.pin);
+    const observation = `Ziekmelding door medewerker via tikklok${data.note ? `: ${data.note}` : ""}`;
+    const { error } = await supabaseAdmin.rpc("tk_record_employee_incident", { p_id: crypto.randomUUID(), p_employee: employee.id, p_type: "sick", p_date: data.startsOn, p_end: data.endsOn, p_minutes: 0, p_observation: observation, p_admin: employee.id, p_send: false });
+    if (error) throw new Error("Ziekmelding opslaan mislukt");
+    return { ok: true, name: employee.name };
   });

@@ -1,9 +1,8 @@
-# Temporary Planning role — source-only
+# Time Keeper Pro re-integration — source-only
 
-- [x] Pending SQL (not applied): time-bounded grants, audit, planning read and move allowlist.
-- [x] Owner dialog with start/end date, status, early revoke and history.
-- [x] Employee planning page; menu entry only while the grant is valid.
-- [x] Isolated database, unit, screen and browser tests with fictional data.
-- [x] Handoff notes in `docs/employee-portal-release.md`; commit only this request.
-
-Waiting on the owner: release authorization (apply both pending SQL files, then publish).
+- [ ] Parity audit + matrix (`docs/time-keeper-integration.md`).
+- [ ] Port missing source features: paid holidays, weekly overtime shortfalls/notes/take-back, sickness self-report, on-demand document download.
+- [ ] Per-employee 'Mag in- en uittikken' (pending SQL, server enforcement, owner UI + history, open-shift handling).
+- [ ] Agenda reminders: lead/day-of, targets, acknowledgements, modal + inbox.
+- [ ] Dry-run reconciliation tooling + fixtures.
+- [ ] Tests (unit, isolated DB, screens, browser) and release manifest.

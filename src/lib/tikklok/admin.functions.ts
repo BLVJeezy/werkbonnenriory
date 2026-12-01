@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 type AuthClient = SupabaseClient<Database>;
 import { createServerFn } from "@tanstack/react-start";
+import { planRecovery, recoveryNote, shortfallRows, WEEK_NOTES_NOT_READY } from "@/lib/tikklok/overtime-weeks";
 import { parseSalaryAdvances } from "@/lib/tikklok/salary-advances";
 import { z } from "zod";
 import { compare, hash } from "bcryptjs";
@@ -778,8 +779,101 @@ export const getAdminOvertime = createServerFn({ method: "POST" })
       profile?.employment_start_date ?? null,
       profile?.daily_schedule ?? null,
       profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily",
+      true,
     );
     return { employee, overtime, adjustments: (adjustments ?? []) as OvertimeAdjustmentRow[] };
+  });
+
+export type OvertimeShortfall = {
+  employeeId: string;
+  employeeName: string;
+  weekStart: string;
+  workedMinutes: number;
+  expectedMinutes: number;
+  deficitMinutes: number;
+  note: string | null;
+};
+
+// Closed weeks where an employee worked fewer hours than expected (weekly total).
+export const getOvertimeShortfalls = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ ready: boolean; rows: OvertimeShortfall[] }> => {
+    await ensureAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { buildOvertime } = await import("@/lib/tikklok/hr.functions");
+    const { loose, schemaMissing } = await import("@/lib/tikklok/pending-schema.server");
+    const [{ data: employees }, { data: profiles }, notesResult] = await Promise.all([
+      supabaseAdmin.from("tk_employees").select("id, name").eq("active", true),
+      supabaseAdmin.from("tk_employee_profiles").select("employee_id, weekly_hours, employment_start_date, daily_schedule, is_contractor"),
+      loose(supabaseAdmin).from("tk_overtime_week_notes").select("employee_id, week_start, note"),
+    ]);
+    if (notesResult.error && !schemaMissing(notesResult.error)) throw new Error("Verklaringen konden niet worden geladen");
+    const notes = (notesResult.data ?? []) as { employee_id: string; week_start: string; note: string }[];
+    const rows = shortfallRows(
+      await Promise.all((employees ?? []).map(async (employee) => {
+        const profile = (profiles ?? []).find((p) => p.employee_id === employee.id);
+        if (!profile || profile.weekly_hours == null || profile.is_contractor) return { employee, weeks: [] };
+        const overtime = await buildOvertime(supabaseAdmin, employee.id, Number(profile.weekly_hours), profile.employment_start_date ?? null, profile.daily_schedule ?? null, "weekly", true);
+        return { employee, weeks: overtime.weeks };
+      })),
+      notes,
+    );
+    return { ready: !notesResult.error, rows };
+  });
+
+export const saveOvertimeWeekNote = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) => z.object({ employeeId: z.string().uuid(), weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: z.string().trim().max(500) }).parse(data))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { loose, schemaMissing } = await import("@/lib/tikklok/pending-schema.server");
+    const table = loose(supabaseAdmin).from("tk_overtime_week_notes");
+    const { error } = data.note
+      ? await table.upsert({ employee_id: data.employeeId, week_start: data.weekStart, note: data.note, created_by: context.userId }, { onConflict: "employee_id,week_start" })
+      : await table.delete().eq("employee_id", data.employeeId).eq("week_start", data.weekStart);
+    if (error) throw new Error(schemaMissing(error) ? WEEK_NOTES_NOT_READY : "Verklaring kon niet worden opgeslagen");
+    return { ok: true };
+  });
+
+// Take back overtime from the balance in one go: spread over the oldest open weeks.
+export const recoverOvertime = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data: unknown) => {
+    const parsed = z.object({ employeeId: z.string().uuid(), hours: z.string().optional(), note: z.string().max(500).optional(), effectiveOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), shortfallWeek: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(data);
+    let minutes: number | null = null;
+    if (parsed.hours && parsed.hours.trim()) {
+      const n = Number(parsed.hours.trim().replace(",", "."));
+      if (!Number.isFinite(n) || n <= 0) throw new Error("Geef een geldig aantal uren in");
+      minutes = Math.round(n * 60);
+    }
+    return { employeeId: parsed.employeeId, minutes, note: parsed.note?.trim() || null, effectiveOn: parsed.effectiveOn ?? null, shortfallWeek: parsed.shortfallWeek ?? null };
+  })
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { loose, schemaMissing } = await import("@/lib/tikklok/pending-schema.server");
+    if (data.shortfallWeek) {
+      // Without the week log the deduction could not be shown as handled; refuse before booking.
+      const probe = await loose(supabaseAdmin).from("tk_overtime_week_notes").select("employee_id").limit(1);
+      if (probe.error) throw new Error(schemaMissing(probe.error) ? WEEK_NOTES_NOT_READY : "Verklaringen konden niet worden geladen");
+    }
+    const { data: profile } = await supabaseAdmin.from("tk_employee_profiles").select("weekly_hours, employment_start_date, daily_schedule").eq("employee_id", data.employeeId).maybeSingle();
+    const { buildOvertime } = await import("@/lib/tikklok/hr.functions");
+    const overtime = await buildOvertime(supabaseAdmin, data.employeeId, profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.employment_start_date ?? null, profile?.daily_schedule ?? null, "weekly", true);
+    const plan = planRecovery(overtime.weeks, overtime.balanceMinutes, data.minutes);
+    if (plan.rows.length === 0) throw new Error("Er zijn geen openstaande overuren");
+    const { error } = await supabaseAdmin.from("tk_overtime_adjustments").insert(plan.rows.map((row) => ({
+      employee_id: data.employeeId, source_week: row.weekStart, adjustment_type: "recovered", minutes: row.minutes, note: data.note, created_by: context.userId,
+      ...(data.effectiveOn ? { effective_on: data.effectiveOn } : {}),
+    })));
+    if (error) throw new Error("Terugnemen mislukt");
+    if (data.shortfallWeek) {
+      // Mark the short week as handled so it leaves the alarm and lands in the log.
+      const { error: noteError } = await loose(supabaseAdmin).from("tk_overtime_week_notes").upsert({ employee_id: data.employeeId, week_start: data.shortfallWeek, note: recoveryNote(data.note, plan.taken), created_by: context.userId }, { onConflict: "employee_id,week_start" });
+      if (noteError) throw new Error("Overuren zijn afgetrokken, maar de week kon niet als verwerkt worden gemarkeerd");
+    }
+    return { minutes: plan.taken };
   });
 
 export const addOvertimeAdjustment = createServerFn({ method: "POST" })

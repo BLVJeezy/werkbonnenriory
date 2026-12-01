@@ -39,6 +39,8 @@ export type PayrollComputationInput = {
   bankedOvertimeMinutes?: number;
   advances?: number;
   simulation?: SimulationParameters;
+  paidHolidayMinutes?: number;
+  paidHolidayGross?: number;
   studentYearHoursSoFar?: number | undefined; // hours worked in same calendar year (student quota)
 };
 
@@ -55,6 +57,8 @@ export type PayrollComputationResult = {
   warnings: string[];
   rszBasis: number;
   commuteTotal: number;
+  paidHolidayMinutes: number;
+  paidHolidayGross: number;
   clothingAllowance: number;
   taxableAllowances: number;
   netAllowances: number;
@@ -100,7 +104,9 @@ export function computePayroll(input: PayrollComputationInput): PayrollComputati
   const netAllowances = money(sim.commute_net + clothingAllowance + sim.other_net);
   const deductions = money(sim.special_social_contribution + sim.holiday_deduction + sim.other_deductions);
   const advances = money(input.advances ?? 0);
-  const details = { rszBasis: 0, commuteTotal: money(sim.commute_taxable + sim.commute_net), clothingAllowance, taxableAllowances, netAllowances, deductions, advances, payable: 0, regularMinutes, bankedOvertimeValue };
+  const paidHolidayMinutes = profile.status === "employee" ? Math.max(0, input.paidHolidayMinutes ?? 0) : 0;
+  const paidHolidayGross = profile.status === "employee" && profile.wage_mode === "hourly" ? money(Math.max(0, input.paidHolidayGross ?? 0)) : 0;
+  const details = { paidHolidayMinutes, paidHolidayGross, rszBasis: 0, commuteTotal: money(sim.commute_taxable + sim.commute_net), clothingAllowance, taxableAllowances, netAllowances, deductions, advances, payable: 0, regularMinutes, bankedOvertimeValue };
 
   // 1. Bruto
   let gross = 0;
@@ -109,7 +115,7 @@ export function computePayroll(input: PayrollComputationInput): PayrollComputati
   } else if (profile.wage_mode === "monthly") {
     gross = profile.monthly_wage ?? 0;
   } else {
-    gross = (regularMinutes / 60) * hourlyRate;
+    gross = (regularMinutes / 60) * hourlyRate + paidHolidayGross;
   }
   gross = round2(gross);
 

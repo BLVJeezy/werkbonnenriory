@@ -26,6 +26,7 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { normalizeSimulation, simulationFields } from "@/lib/tikklok/payroll-simulation";
+import { PayrollHolidays } from "@/components/tikklok/payroll-holidays";
 import { Calculator, CheckCircle2, Download, FileText, Save, Settings2, UserCog, Wallet } from "lucide-react";
 
 function hm(min: number) {
@@ -60,7 +61,7 @@ function openPayslip(r: PayrollRunRow, company: any, period: string) {
 <button onclick="window.print()">Afdrukken / PDF</button>
 <div class="head"><div><strong>${esc(company?.company_name || "Werkgever")}</strong><br>${esc(company?.street_address)}<br>${esc([company?.postal_code, company?.city].filter(Boolean).join(" "))}<br>${company?.enterprise_number ? "KBO " + esc(company.enterprise_number) : ""}${company?.rsz_number ? "<br>RSZ " + esc(company.rsz_number) : ""}</div>
 <div class="r"><h1>Loonbrief</h1>${esc(monthLabel)}<br><strong>${esc(r.employee_name)}</strong><br>${esc(r.status_label)}${r.job_title ? "<br>" + esc(r.job_title) : ""}${r.job_category ? "<br>Beroepscategorie: " + esc(r.job_category) : ""}</div></div>
-<table>${row("Gewerkte uren", hm(r.worked_minutes))}${row("Loon", rate)}${row("Reguliere uren", hm(r.breakdown?.regularMinutes ?? r.worked_minutes))}${row("Opgespaarde overuren deze maand", hm(r.banked_overtime_minutes))}${row("Brutoloon", eur(r.gross), true)}${row("Basis RSZ", eur(r.breakdown?.rszBasis ?? r.gross))}${row("RSZ werknemer", "− " + eur(r.rsz_employee))}${row("Belastbare vergoedingen", eur(r.breakdown?.taxableAllowances ?? 0))}${row("Belastbaar loon", eur(r.taxable))}${row("Bedrijfsvoorheffing", "− " + eur(r.bv))}${row("Nettovergoedingen", eur(r.breakdown?.netAllowances ?? 0))}${row("Waarvan onderhoud kledij", eur(r.breakdown?.clothingAllowance ?? 0))}${row("8222 Totaal verplaatsing (reeds inbegrepen)", eur(r.breakdown?.commuteTotal ?? 0))}${row("Netto-inhoudingen", "− " + eur(r.breakdown?.deductions ?? 0))}${row("Nettoloon", eur(r.net), true)}${row("Voorschotten", "− " + eur(r.breakdown?.advances ?? 0))}${row("Te betalen", eur(r.payable), true)}</table>
+<table>${row("Gewerkte uren", hm(r.worked_minutes))}${row("Loon", rate)}${row("Reguliere uren", hm(r.breakdown?.regularMinutes ?? r.worked_minutes))}${row("Betaalde feestdaguren", hm(r.breakdown?.paidHolidayMinutes ?? 0))}${row("Feestdagloon bruto", r.wage_mode === "monthly" ? "Inbegrepen in maandloon" : eur(r.breakdown?.paidHolidayGross ?? 0))}${r.paid_holidays.map((h) => row(h.name + " · " + h.date, hm(h.minutes) + (r.wage_mode === "monthly" ? " · inbegrepen" : " · " + eur(h.gross)))).join("")}${row("Opgespaarde overuren deze maand", hm(r.banked_overtime_minutes))}${row("Brutoloon", eur(r.gross), true)}${row("Basis RSZ", eur(r.breakdown?.rszBasis ?? r.gross))}${row("RSZ werknemer", "− " + eur(r.rsz_employee))}${row("Belastbare vergoedingen", eur(r.breakdown?.taxableAllowances ?? 0))}${row("Belastbaar loon", eur(r.taxable))}${row("Bedrijfsvoorheffing", "− " + eur(r.bv))}${row("Nettovergoedingen", eur(r.breakdown?.netAllowances ?? 0))}${row("Waarvan onderhoud kledij", eur(r.breakdown?.clothingAllowance ?? 0))}${row("8222 Totaal verplaatsing (reeds inbegrepen)", eur(r.breakdown?.commuteTotal ?? 0))}${row("Netto-inhoudingen", "− " + eur(r.breakdown?.deductions ?? 0))}${row("Nettoloon", eur(r.net), true)}${row("Voorschotten", "− " + eur(r.breakdown?.advances ?? 0))}${row("Te betalen", eur(r.payable), true)}</table>
 <table>${row("Openstaande overuren", hm(r.overtime_open_minutes))}${row("Opgespaarde overuren: brutowaarde aan 150% (niet uitbetaald)", eur(r.overtime_value))}${row("RSZ werkgever", eur(r.rsz_employer))}${row("Reserve vakantiegeld", eur(r.holiday_pay_reserve))}${row("Reserve eindejaarspremie", eur(r.year_end_bonus_reserve))}${row("Totale werkgeverskost excl. opgespaarde overuren", eur(r.employer_cost))}${row("Status", r.paid_at ? "Betaald op " + new Date(r.paid_at).toLocaleDateString("nl-BE") : "Nog niet betaald")}</table>
 <p class="muted">Indicatieve loonbrief op basis van de ingestelde parameters. De officiële loonfiche wordt opgemaakt door het sociaal secretariaat.</p>
 </body></html>`);
@@ -178,6 +179,7 @@ function PayrollOverview({ period, setPeriod }: { period: string; setPeriod: (v:
   const due = rowsAll.length > 0 && !allPaid && isPayDue(period);
   const totalMinutes = rowsAll.reduce((a, r) => a + r.worked_minutes, 0);
   const totalOvertime = rowsAll.reduce((a, r) => a + r.overtime_open_minutes, 0);
+  const totalHolidayMinutes = rowsAll.reduce((a, r) => a + (r.breakdown?.paidHolidayMinutes ?? 0), 0);
 
   return (
     <div className="space-y-6">
@@ -211,6 +213,7 @@ function PayrollOverview({ period, setPeriod }: { period: string; setPeriod: (v:
             <div><div className="text-muted-foreground">Te betalen netto</div><div className="font-semibold">{eur(totals.net)}</div></div>
             <div><div className="text-muted-foreground">Totale loonkost</div><div className="font-semibold">{eur(totals.cost)}</div></div>
             <div><div className="text-muted-foreground">Openstaande overuren</div><div className="font-semibold">{hm(totalOvertime)} · {eur(rowsAll.reduce((sum, r) => sum + r.overtime_value, 0))} aan 150%</div></div>
+            <div><div className="text-muted-foreground">Betaalde feestdagen</div><div className="font-semibold">{hm(totalHolidayMinutes)} · {eur(rowsAll.reduce((a, r) => a + (r.breakdown?.paidHolidayGross ?? 0), 0))} extra bruto</div></div>
           </div>
         </Card>
       )}
@@ -252,7 +255,7 @@ function PayrollOverview({ period, setPeriod }: { period: string; setPeriod: (v:
               <TableRow key={r.id}>
                 <TableCell className="font-medium">{r.employee_name}</TableCell>
                 <TableCell>{r.status_label}</TableCell>
-                <TableCell className="text-right">{hm(r.worked_minutes)}</TableCell>
+                <TableCell className="text-right"><div>{hm(r.worked_minutes)}</div><div className="text-xs text-muted-foreground">Feestdagen: {hm(r.breakdown?.paidHolidayMinutes ?? 0)} · {r.wage_mode === "monthly" ? "inbegrepen" : eur(r.breakdown?.paidHolidayGross ?? 0)}</div></TableCell>
                 <TableCell className="text-right">{eur(r.gross)}</TableCell>
                 <TableCell className="text-right">{eur(r.rsz_employee)}</TableCell>
                 <TableCell className="text-right">{eur(r.bv)}</TableCell>
@@ -356,6 +359,7 @@ export function ProfileDialog({ profile, onClose }: { profile: PayrollProfileRow
       year_end_bonus_enabled: form.year_end_bonus_enabled,
       fixed_bv_monthly: form.fixed_bv_monthly,
       notes: form.notes,
+      holiday_parameters: form.holiday_parameters,
       simulation_parameters: Object.fromEntries(simulationFields.map(({ key, pct }) => {
         const raw = simulation[key]?.trim() ?? "";
         const value = raw === "" ? null : Number(raw.replace(",", "."));
@@ -455,6 +459,7 @@ export function ProfileDialog({ profile, onClose }: { profile: PayrollProfileRow
             {simulationFields.map(({ key, label }) => <div key={key}><Label htmlFor={`simulation-${key}`}>{label}</Label><Input id={`simulation-${key}`} inputMode="decimal" value={simulation[key] ?? ""} onChange={(e) => setSimulation((s) => ({ ...s, [key]: e.target.value }))} /></div>)}
             <div className="sm:col-span-2 text-sm text-muted-foreground">8222 · Totaal verplaatsing: {eur((parseDecimal(simulation['commute_taxable'] ?? "") ?? 0) + (parseDecimal(simulation['commute_net'] ?? "") ?? 0))}</div>
           </fieldset>
+          {form.status === "employee" && <PayrollHolidays value={form.holiday_parameters} onChange={(holiday_parameters) => setForm((f) => ({ ...f, holiday_parameters }))} />}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Annuleren</Button>

@@ -6,6 +6,15 @@ const settings = { employee_rsz_pct: 0.1307, employer_rsz_pct: 0.2467, student_e
 const profile = { status: "employee" as const, wage_mode: "hourly" as const, monthly_wage: null, hourly_wage: 17.17, bv_scale: "I" as const, dependents: 0, holiday_pay_enabled: false, year_end_bonus_enabled: false, fixed_bv_monthly: null };
 
 describe("loonsecretariaatsimulatie", () => {
+  it("neemt betaalde feestdagen mee in bruto, RSZ en kosten zonder gewerkte uren of overuren te verhogen", () => {
+    const r = computePayroll({ profile, settings, workedMinutes: 40 * 60, workedDays: 5, bankedOvertimeMinutes: 4 * 60, paidHolidayMinutes: 438, paidHolidayGross: 125.34, simulation: normalizeSimulation({ clothing_per_day: 1.7979 }) });
+    expect(r.gross).toBe(743.46);
+    expect(r.rszEmployee).toBe(97.17);
+    expect(r.employerCost).toBe(935.86);
+    expect(r.regularMinutes).toBe(2160);
+    expect(r.bankedOvertimeValue).toBe(103.02);
+    expect(r.clothingAllowance).toBe(8.99);
+  });
   it("reproduceert november: bruto, RSZ-basis, belastbaar, netto en afrekening", () => {
     const r = computePayroll({ profile, settings, workedMinutes: 158.17 * 60, workedDays: 21, advances: 1000, simulation: normalizeSimulation({ rsz_basis_factor: 1.08, employee_rsz_amount: 163.37, fixed_bv: 403.55, commute_taxable: 20.05, commute_net: 41.70, clothing_per_day: 1.7979, special_social_contribution: 18.50 }) });
     expect(r.gross).toBe(2715.78);

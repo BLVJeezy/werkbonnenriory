@@ -18,6 +18,7 @@ import { contractTypeLabel } from "@/lib/tikklok/contract-types";
 import { SignaturePad } from "@/components/tikklok/signature-pad";
 import { MyHrFile, type HrFile } from "@/components/tikklok/my-hr-file";
 import { MyOvertime } from "@/components/tikklok/my-overtime";
+import { ReportSicknessButton } from "@/components/tikklok/report-sickness";
 import rioryLogo from "@/assets/riory-mail-logo.png.asset.json";
 import { ThemeToggle } from "@/components/tikklok/theme-toggle";
 import { getMyCalendarNotices, acknowledgeCalendarNotices, getPublicNotices } from "@/lib/tikklok/calendar.functions";
@@ -595,6 +596,7 @@ function ClockTerminal() {
           >
             <CalendarDays className="h-4 w-4 mr-2" /> Overuren & vakantie
           </Button>
+          <ReportSicknessButton pin={pin} deviceToken={deviceToken} disabled={busy || pin.length < 4} onDone={() => setPin("")} />
         </Card>
 
         <Dialog open={!!calendarNotices} onOpenChange={(open) => { if (!open && !ackBusy) { setCalendarNotices(null); setCalendarReadKeys([]); } }}>

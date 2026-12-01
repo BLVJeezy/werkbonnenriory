@@ -18,6 +18,8 @@ import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
 import { normalizeSimulation, simulationSchema, monthlyOvertimeMinutes } from "@/lib/tikklok/payroll-simulation";
 import { normalizeAdvances } from "@/lib/tikklok/salary-advances";
 import { fetchAll } from '@/lib/fetch-all';
+import { calculatePaidHolidays, holidayParametersSchema, type HolidayParameter, type PaidHolidayLine } from "@/lib/tikklok/paid-holidays";
+import { loadHolidayParameters, loose, schemaMissing } from "@/lib/tikklok/pending-schema.server";
 import { contractMonth, personnelCost, completePersonnelTotal, overlappingPersonnelCategories, personnelCategory } from './personnel-budget';
 
 async function ensureAdmin(client: AuthClient, userId: string) {
@@ -101,6 +103,7 @@ export type PayrollProfileRow = {
   fixed_bv_monthly: number | null;
   notes: string | null;
   simulation_parameters: ReturnType<typeof normalizeSimulation>;
+  holiday_parameters: HolidayParameter[];
 };
 
 export const listPayrollProfiles = createServerFn({ method: "GET" })
@@ -135,6 +138,7 @@ export const listPayrollProfiles = createServerFn({ method: "GET" })
         fixed_bv_monthly: p?.fixed_bv_monthly != null ? Number(p.fixed_bv_monthly) : null,
         notes: p?.notes ?? null,
         simulation_parameters: normalizeSimulation(p?.simulation_parameters),
+        holiday_parameters: holidayParametersSchema.catch([]).parse((p as { holiday_parameters?: unknown } | undefined)?.holiday_parameters ?? []),
       };
     });
   });
@@ -154,6 +158,7 @@ const profileSchema = z.object({
   fixed_bv_monthly: z.number().nonnegative().nullable().optional(),
   notes: z.string().max(500).nullable().optional(),
   simulation_parameters: simulationSchema.optional(),
+  holiday_parameters: holidayParametersSchema.optional(),
 });
 
 export const savePayrollProfile = createServerFn({ method: "POST" })
@@ -166,6 +171,14 @@ export const savePayrollProfile = createServerFn({ method: "POST" })
       .from("tk_payroll_profiles")
       .upsert({ employee_id: data.employee_id, status: data.status, wage_mode: data.wage_mode, bv_scale: data.bv_scale, dependents: data.dependents, holiday_pay_enabled: data.holiday_pay_enabled, year_end_bonus_enabled: data.year_end_bonus_enabled, barema: data.barema ?? null, monthly_wage: data.monthly_wage ?? null, hourly_wage: data.hourly_wage ?? null, weekly_hours: data.weekly_hours ?? null, fixed_bv_monthly: data.fixed_bv_monthly ?? null, notes: data.notes ?? null, simulation_parameters: data.simulation_parameters ?? {} }, { onConflict: "employee_id" });
     if (error) throw new Error("Loonprofiel opslaan mislukt");
+    if (data.holiday_parameters) {
+      // Separate write: the column comes from a pending database file. Until it exists an
+      // empty list changes nothing, and a filled list is refused instead of silently dropped.
+      const { error: holidayError } = await loose(supabaseAdmin).from("tk_payroll_profiles").update({ holiday_parameters: data.holiday_parameters }).eq("employee_id", data.employee_id);
+      if (holidayError && !(schemaMissing(holidayError) && data.holiday_parameters.length === 0)) {
+        throw new Error(schemaMissing(holidayError) ? "Feestdagen kunnen pas bewaard worden na de database-update van de tikklok" : "Feestdagen opslaan mislukt");
+      }
+    }
     return { ok: true };
   });
 
@@ -189,7 +202,7 @@ async function workedMinutesForEmployee(employeeId: string, fromISO: string, toI
     day += split.dayMinutes ?? 0;
     special += split.specialMinutes ?? 0;
   }
-  return { total, day, special, days: days.size };
+  return { total, day, special, days: days.size, dates: [...days] };
 }
 
 async function studentHoursThisYear(employeeId: string, period: string) {
@@ -232,6 +245,15 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
       const bankedMinutes = monthlyOvertimeMinutes(overtime.weeks, data.period);
       const advances = normalizeAdvances(hr?.salary_advances).reduce((sum, a) => sum + a.amount, 0);
       const simulation = normalizeSimulation(p.simulation_parameters);
+      const { data: history, error: historyError } = await supabaseAdmin.from("tk_employee_hours_history").select("effective_from, weekly_hours, daily_schedule").eq("employee_id", e.id).order("effective_from");
+      if (historyError) throw new Error("Urenhistoriek voor feestdagloon kon niet worden geladen");
+      const holidays = calculatePaidHolidays({
+        period: data.period, eligible: p.status === "employee" && !hr?.is_contractor,
+        monthly: p.wage_mode === "monthly", hourlyRate: Number(p.hourly_wage ?? 0),
+        startDate: hr?.employment_start_date ?? null, variable: hr?.overtime_calculation_mode === "weekly",
+        current: { weekly_hours: hr?.weekly_hours ?? null, daily_schedule: hr?.daily_schedule ?? null },
+        history: history ?? [], parameters: holidayParametersSchema.catch([]).parse(await loadHolidayParameters(supabaseAdmin, e.id)), workedDates: worked.dates,
+      });
       const result = computePayroll({
         profile: {
           status: p.status,
@@ -250,6 +272,8 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
         workedDays: worked.days,
         bankedOvertimeMinutes: p.status === "temp" || p.status === "director" ? 0 : bankedMinutes,
         advances, simulation,
+        paidHolidayMinutes: holidays.minutes,
+        paidHolidayGross: holidays.gross,
       });
 
       rows.push({
@@ -268,8 +292,8 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
         holiday_pay_reserve: result.holidayPayReserve,
         year_end_bonus_reserve: result.yearEndBonusReserve,
         employer_cost: result.employerCost,
-        warnings: result.warnings,
-        snapshot: { profile: p, settings, workedMinutes: worked.total, workedDays: worked.days, bankedOvertimeMinutes: bankedMinutes, overtimeOpenMinutes: overtime.balanceMinutes, breakdown: result },
+        warnings: [...result.warnings, ...holidays.warnings],
+        snapshot: { profile: p, settings, workedMinutes: worked.total, workedDays: worked.days, bankedOvertimeMinutes: bankedMinutes, overtimeOpenMinutes: overtime.balanceMinutes, paidHolidays: holidays.lines, breakdown: result },
       });
     }
 
@@ -308,6 +332,7 @@ export type PayrollRunRow = {
   job_category: string | null;
   job_title: string | null;
   breakdown: PayrollComputationResult | null;
+  paid_holidays: PaidHolidayLine[];
   overtime_value: number;
   banked_overtime_minutes: number;
   payable: number;
@@ -343,6 +368,7 @@ async function loadPayrollRunRows(period: string): Promise<PayrollRunRow[]> {
       wage_mode: r.snapshot?.profile?.wage_mode === "hourly" ? "hourly" : "monthly",
       overtime_open_minutes: r.snapshot?.overtimeOpenMinutes ?? overtimeMap.get(r.employee_id) ?? 0,
       breakdown: r.snapshot?.breakdown ?? null,
+      paid_holidays: r.snapshot?.paidHolidays ?? [],
       overtime_value: Math.round((r.snapshot?.overtimeOpenMinutes ?? overtimeMap.get(r.employee_id) ?? 0) / 60 * Number(r.snapshot?.profile?.hourly_wage ?? 0) * 1.5 * 100) / 100,
       banked_overtime_minutes: r.snapshot?.bankedOvertimeMinutes ?? 0,
       payable: r.snapshot?.breakdown?.payable ?? Number(r.net),
@@ -415,10 +441,10 @@ export const exportPayrollCsv = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
     const rows = await loadPayrollRunRows(data.period);
-    const header = ["Periode","Naam","Statuut","Gewerkte uren","Reguliere uren","Bruto","RSZ-basis","RSZ werknemer","RSZ werkgever","Belastbaar","Bedrijfsvoorheffing","Nettovergoedingen","Inhoudingen","Netto","Voorschotten","Te betalen","Loonkost werkgever","Opgespaarde overuren maand","Openstaande overuren","Overurenwaarde 150%"].join(";");
+    const header = ["Periode","Naam","Statuut","Gewerkte uren","Reguliere uren","Betaalde feestdaguren","Feestdagloon bruto (in maandloon inbegrepen)","Bruto","RSZ-basis","RSZ werknemer","RSZ werkgever","Belastbaar","Bedrijfsvoorheffing","Nettovergoedingen","Inhoudingen","Netto","Voorschotten","Te betalen","Loonkost werkgever","Opgespaarde overuren maand","Openstaande overuren","Overurenwaarde 150%"].join(";");
     const n = (v: number) => v.toFixed(2).replace(".", ",");
     const lines = rows.map((r) => [r.period_month, `"${r.employee_name.replace(/"/g, '""')}"`, r.status,
-      n(r.worked_minutes / 60), n((r.breakdown?.regularMinutes ?? r.worked_minutes) / 60), n(r.gross), n(r.breakdown?.rszBasis ?? r.gross), n(r.rsz_employee), n(r.rsz_employer), n(r.taxable), n(r.bv), n(r.breakdown?.netAllowances ?? 0), n(r.breakdown?.deductions ?? 0), n(r.net), n(r.breakdown?.advances ?? 0), n(r.payable), n(r.employer_cost), n(r.banked_overtime_minutes / 60), n(r.overtime_open_minutes / 60), n(r.overtime_value)].join(";"));
+      n(r.worked_minutes / 60), n((r.breakdown?.regularMinutes ?? r.worked_minutes) / 60), n((r.breakdown?.paidHolidayMinutes ?? 0) / 60), n(r.breakdown?.paidHolidayGross ?? 0), n(r.gross), n(r.breakdown?.rszBasis ?? r.gross), n(r.rsz_employee), n(r.rsz_employer), n(r.taxable), n(r.bv), n(r.breakdown?.netAllowances ?? 0), n(r.breakdown?.deductions ?? 0), n(r.net), n(r.breakdown?.advances ?? 0), n(r.payable), n(r.employer_cost), n(r.banked_overtime_minutes / 60), n(r.overtime_open_minutes / 60), n(r.overtime_value)].join(";"));
     return { csv: [header, ...lines].join("\n"), filename: `loonexport-${data.period}.csv` };
   });
 

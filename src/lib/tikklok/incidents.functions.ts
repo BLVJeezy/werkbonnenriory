@@ -38,7 +38,11 @@ export const recordIncident = createServerFn({ method: "POST" })
       const weekday = keys[new Date(`${data.occurred_on}T12:00:00Z`).getUTCDay()] ?? "mon";
       const schedule = (profile?.daily_schedule ?? null) as Record<string, number> | null;
       const dayHours = schedule && typeof schedule[weekday] === "number" ? schedule[weekday] : profile?.weekly_hours != null ? Number(profile.weekly_hours) / 5 : 0;
-      const minutes = Math.round(dayHours * 60);
+      const { paidHolidayDates } = await import("@/lib/tikklok/paid-holidays");
+      const { loadHolidayParameters } = await import("@/lib/tikklok/pending-schema.server");
+      const isHoliday = paidHolidayDates(await loadHolidayParameters(supabaseAdmin, data.employee_id));
+      // No work is expected on a paid holiday, so nothing is deducted.
+      const minutes = isHoliday(data.occurred_on) ? 0 : Math.round(dayHours * 60);
       if (minutes > 0) {
         const monday = new Date(`${data.occurred_on}T12:00:00Z`);
         monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));

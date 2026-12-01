@@ -6,7 +6,8 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FileText, Upload, ExternalLink } from "lucide-react";
+import { FileText, Upload } from "lucide-react";
+import { StaffDocumentDownload } from "@/components/tikklok/staff-document-download";
 import { EMPLOYEE_DOCUMENT_TYPES, uploadMyDocument, signMyContract } from "@/lib/tikklok/hr.functions";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { contractTypeLabel } from "@/lib/tikklok/contract-types";
@@ -49,7 +50,6 @@ export type HrFile = {
     file_size: number;
     expires_on: string | null;
     created_at: string;
-    url: string | null;
   }[];
 };
 
@@ -213,11 +213,7 @@ export function MyHrFile({
               <span className="flex items-center gap-2">
                 <FileText className="h-4 w-4 text-primary" /> {d.title}
               </span>
-              {d.url && (
-                <a href={d.url} target="_blank" rel="noreferrer" className="text-primary inline-flex items-center gap-1 text-xs uppercase">
-                  Bekijken <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
+              <StaffDocumentDownload document={d} pin={pin} deviceToken={deviceToken} />
             </li>
           ))}
         </ul>
@@ -234,11 +230,7 @@ export function MyHrFile({
                 <span className="flex items-center gap-2">
                   <FileText className="h-4 w-4" /> {typeLabel(d.document_type)}
                 </span>
-                {d.url && (
-                  <a href={d.url} target="_blank" rel="noreferrer" className="text-primary inline-flex items-center gap-1 text-xs uppercase">
-                    Bekijken <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
+                <StaffDocumentDownload document={d} pin={pin} deviceToken={deviceToken} />
               </div>
               <div className="text-xs text-muted-foreground">
                 {d.file_name} · {(d.file_size / 1024).toFixed(0)} kB
