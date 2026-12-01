@@ -14,7 +14,7 @@ import {
 type Db = any;
 
 const WO_FIELDS =
-  "id, number, status, customer_name, email, billing_email, scheduled_date, scheduled_from, scheduled_until, description, street, house_number, postal_code, city, use_site_address, site_street, site_house_number, site_postal_code, site_city, project_name, urgent, created_at, signed_at, customer_id, not_needed";
+  "id, number, status, activity_id, customer_name, email, billing_email, scheduled_date, scheduled_from, scheduled_until, description, street, house_number, postal_code, city, use_site_address, site_street, site_house_number, site_postal_code, site_city, project_name, urgent, created_at, signed_at, customer_id, not_needed";
 const INVOICE_FIELDS =
   "id, number, kind, status, issue_date, due_date, total, paid_amount, paid_at, work_order_id, sent_at, customer";
 const QUOTE_FIELDS =
@@ -312,7 +312,7 @@ function randomPassword(): string {
   return `${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}Aa1!`;
 }
 
-async function sendViaRioryMailbox(
+export async function sendViaRioryMailbox(
   db: Db,
   to: string,
   subject: string,
@@ -509,6 +509,7 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
       workOrders: demo.demoWorkOrders(today, demoAddress(demo.DEMO_CUSTOMER)),
       invoices: demo.demoInvoices(today),
       quotes: demo.demoQuotes(today),
+      maintenanceDue: demo.demoMaintenance(today),
     };
   }
   const [{ data: customers }, scope] = await Promise.all([
@@ -571,6 +572,11 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
   );
   const today = new Date();
   const { PORTAL_SERVICES } = await import("./customer-portal");
+  const extras = await import("./customer-portal-extras.server");
+  const [live, maintenanceDue] = await Promise.all([
+    extras.portalLiveStatuses(db, scope.workOrders, today).catch(() => new Map()),
+    extras.portalMaintenanceDue(db, scope.workOrders, today).catch(() => []),
+  ]);
   const demo = await import("./customer-portal-demo");
   const withDemo = demo.portalDemoEnabled(access.email, access.preview);
   const overview = {
@@ -594,6 +600,7 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
           .replace(CANCEL_MARKER_RE, "")
           .trim() || null,
       cancelRequested: String(w.description ?? "").includes(CANCEL_MARKER),
+      liveStatus: (live.get(w.id) ?? null) as string | null,
       projectName: (w.project_name ?? null) as string | null,
       address: portalWorkAddress(w),
       urgent: !!w.urgent,
@@ -639,6 +646,7 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
           optional: !!l.optional,
         })),
     })),
+    maintenanceDue,
   };
   if (!withDemo) return overview;
   // Test account only: in-memory examples of every work-order and invoice state, never stored.
@@ -650,6 +658,7 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
     ],
     invoices: [...demo.demoInvoices(today), ...overview.invoices],
     quotes: [...demo.demoQuotes(today), ...overview.quotes],
+    maintenanceDue: [...demo.demoMaintenance(today), ...overview.maintenanceDue],
   };
 }
 
@@ -769,6 +778,8 @@ export type PortalAppointmentRequest = {
   projectName?: string | undefined;
   customerId?: string | undefined;
   service?: string | undefined;
+  /** Up to 4 JPEG data URLs (compressed in the browser). */
+  photos?: string[] | undefined;
 };
 
 export async function createPortalAppointment(
@@ -840,7 +851,37 @@ export async function createPortalAppointment(
     .single();
   if (insErr || !created)
     throw new Error("Afspraakaanvraag kon niet worden opgeslagen. Probeer opnieuw.");
-  return { id: created.id as string, createdAt: created.created_at as string };
+  const woId = created.id as string;
+  // Customer photos land with the work order, so the crew sees them in the app.
+  let photosSaved = 0;
+  for (const dataUrl of (data.photos ?? []).slice(0, 4)) {
+    try {
+      const b64 = dataUrl.replace(/^data:image\/jpeg;base64,/, "");
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      if (bytes.length < 100 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) continue;
+      const path = `${woId}/klant-${crypto.randomUUID()}.jpg`;
+      const up = await db.storage.from("werkbon-fotos").upload(path, bytes, { contentType: "image/jpeg" });
+      if (up.error) {
+        console.error("portal photo upload", up.error.message);
+        continue;
+      }
+      const { error: rowErr } = await db.from("work_order_photos").insert({ work_order_id: woId, path });
+      if (rowErr) console.error("portal photo row", rowErr.message);
+      else photosSaved++;
+    } catch (e) {
+      console.error("portal photo", e);
+    }
+  }
+  const { logPortalEvent } = await import("./customer-portal-extras.server");
+  await logPortalEvent(db, {
+    kind: "appointment",
+    userId,
+    email: access.email,
+    customerId,
+    workOrderId: woId,
+    meta: { service: data.service ?? null, urgent: !!data.urgent, photos: photosSaved },
+  });
+  return { id: woId, createdAt: created.created_at as string, photos: photosSaved };
 }
 
 /** Admin: give portal access to an address that is not on the customer's records (no mail is sent). */
@@ -1029,6 +1070,7 @@ export async function exchangePortalLoginToken(db: Db, tokenHash: string) {
   }
   if (!userId || !email) return null;
   await resolvePortalAccess(db, userId, email); // throws when this login has no portal access
+  await logLogin(db, userId, email, "link");
   return signPortalToken({ uid: userId, email }, key);
 }
 
@@ -1049,7 +1091,7 @@ export type PortalProfileInput = {
   billing_email?: string | undefined;
 };
 
-const RIORY_INBOX = "info@riory.be";
+export const RIORY_INBOX = "info@riory.be";
 
 /** The customer updates their own contact details; Riory gets a mail with what changed. */
 export async function updatePortalProfile(
@@ -1207,6 +1249,13 @@ export async function reportPortalProblem(
       `Tijdstip: ${new Date(now).toLocaleString("nl-BE", { timeZone: "Europe/Brussels" })}`,
     ].join("\n"),
   );
+  if (sent)
+    await (await import("./customer-portal-extras.server")).logPortalEvent(db, {
+      kind: "problem",
+      userId,
+      email: access.email,
+      meta: { topics: input.topics },
+    });
   if (!sent) throw new Error("Uw melding kon niet verstuurd worden. Mail naar info@riory.be.");
   await db.auth.admin.updateUserById(userId, {
     app_metadata: { ...(u?.user?.app_metadata ?? {}), portal_problem_log: [...log, new Date(now).toISOString()] },
@@ -1277,8 +1326,14 @@ export async function decidePortalQuote(
       db,
       RIORY_INBOX,
       `Klantenportaal — offerte ${q.number} goedgekeurd`,
-      `${who} keurde offerte ${q.number} goed via het klantenportaal (ondertekend door ${input.name.trim()}).`,
+      `${who} keurde offerte ${q.number} goed via het klantenportaal (akkoord door ${input.name.trim()}).`,
     );
+    await (await import("./customer-portal-extras.server")).logPortalEvent(db, {
+      kind: "quote_approved",
+      userId,
+      email: access.email,
+      quoteId: q.id,
+    });
     return { ok: true };
   }
   const { data: updated, error } = await db
@@ -1298,6 +1353,13 @@ export async function decidePortalQuote(
       `Reden: ${input.reason?.trim() || "(geen reden opgegeven)"}`,
     ].join("\n"),
   );
+  await (await import("./customer-portal-extras.server")).logPortalEvent(db, {
+    kind: "quote_declined",
+    userId,
+    email: access.email,
+    quoteId: q.id,
+    meta: { reason: input.reason?.trim() || null },
+  });
   return { ok: true };
 }
 
@@ -1343,6 +1405,12 @@ export async function cancelPortalAppointment(
     ].join("\n"),
   );
   if (!sent) console.error("portal cancel mail failed", w.id);
+  await (await import("./customer-portal-extras.server")).logPortalEvent(db, {
+    kind: "appointment_cancel",
+    userId,
+    email: access.email,
+    workOrderId: w.id,
+  });
   return { ok: true };
 }
 
@@ -1426,6 +1494,7 @@ export async function portalPasswordLogin(db: Db, rawEmail: string, password: st
     });
   }
   await resolvePortalAccess(db, userId, email);
+  await logLogin(db, userId, email, "wachtwoord");
   return signPortalToken({ uid: userId, email }, key);
 }
 
@@ -1461,5 +1530,37 @@ export async function setPortalPassword(db: Db, tokenHash: string, password: str
     app_metadata: { ...(u?.user?.app_metadata ?? {}), portal_pw_fail: [] },
   });
   if (error) throw new Error("Wachtwoord instellen mislukt. Probeer opnieuw.");
+  await logLogin(db, userId, email, "nieuw wachtwoord");
   return signPortalToken({ uid: userId, email }, key);
+}
+
+async function logLogin(db: Db, userId: string, email: string, via: string) {
+  const { logPortalEvent } = await import("./customer-portal-extras.server");
+  await logPortalEvent(db, { kind: "login", userId, email, meta: { via } });
+}
+
+/** Payment data + EPC QR for an open invoice in the customer's scope. */
+export async function portalInvoicePayment(db: Db, userId: string, claimsEmail: unknown, invoiceId: string) {
+  const access = await resolvePortalAccess(db, userId, claimsEmail);
+  const extras = await import("./customer-portal-extras.server");
+  const demo = await import("./customer-portal-demo");
+  if (invoiceId.startsWith(demo.DEMO_PREFIX)) {
+    if (!demo.portalDemoEnabled(access.email, access.preview)) throw new Error("Factuur niet gevonden.");
+    const inv = demo.demoInvoices().find((i) => i.id === invoiceId);
+    if (!inv || inv.openAmount <= 0) throw new Error("Deze factuur is al betaald.");
+    return extras.portalPaymentData(db, { number: inv.number, total: inv.openAmount, paid: 0 });
+  }
+  if (access.demoOnly) throw new Error("Factuur niet gevonden.");
+  const scope = await loadPortalScope(db, access.scopeEmail, access.customerIds);
+  const inv = scope.invoices.find((i: { id: string }) => i.id === invoiceId) as
+    | { id: string; number: string; total: number; paid_amount: number | null; kind: string }
+    | undefined;
+  if (!inv || inv.kind === "creditnota") throw new Error("Factuur niet gevonden.");
+  const data = await extras.portalPaymentData(db, {
+    number: String(inv.number),
+    total: Number(inv.total ?? 0),
+    paid: Number(inv.paid_amount ?? 0),
+  });
+  await extras.logPortalEvent(db, { kind: "payment_viewed", userId, email: access.email, invoiceId: inv.id });
+  return data;
 }

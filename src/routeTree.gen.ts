@@ -65,6 +65,7 @@ import { Route as ApiPublicAttributionInvoicesRouteImport } from './routes/api/p
 import { Route as ApiPublicBookkeepingSalesRouteImport } from './routes/api/public/bookkeeping/sales'
 import { Route as ApiPublicContractsProcessRouteImport } from './routes/api/public/contracts/process'
 import { Route as ApiPublicCronFinanceRouteImport } from './routes/api/public/cron/finance'
+import { Route as ApiPublicCronPortalMailsRouteImport } from './routes/api/public/cron/portal-mails'
 import { Route as ApiPublicCronTaskMailRouteImport } from './routes/api/public/cron/task-mail'
 import { Route as ApiPublicHooksBirthdayEmailsRouteImport } from './routes/api/public/hooks/birthday-emails'
 import { Route as ApiPublicHooksMonthlyTimesheetsRouteImport } from './routes/api/public/hooks/monthly-timesheets'
@@ -382,6 +383,12 @@ const ApiPublicCronFinanceRoute = ApiPublicCronFinanceRouteImport.update({
   path: '/api/public/cron/finance',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicCronPortalMailsRoute =
+  ApiPublicCronPortalMailsRouteImport.update({
+    id: '/api/public/cron/portal-mails',
+    path: '/api/public/cron/portal-mails',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicCronTaskMailRoute = ApiPublicCronTaskMailRouteImport.update({
   id: '/api/public/cron/task-mail',
   path: '/api/public/cron/task-mail',
@@ -501,6 +508,7 @@ export interface FileRoutesByFullPath {
   '/api/public/bookkeeping/sales': typeof ApiPublicBookkeepingSalesRoute
   '/api/public/contracts/process': typeof ApiPublicContractsProcessRoute
   '/api/public/cron/finance': typeof ApiPublicCronFinanceRoute
+  '/api/public/cron/portal-mails': typeof ApiPublicCronPortalMailsRoute
   '/api/public/cron/task-mail': typeof ApiPublicCronTaskMailRoute
   '/api/public/hooks/birthday-emails': typeof ApiPublicHooksBirthdayEmailsRoute
   '/api/public/hooks/monthly-timesheets': typeof ApiPublicHooksMonthlyTimesheetsRoute
@@ -569,6 +577,7 @@ export interface FileRoutesByTo {
   '/api/public/bookkeeping/sales': typeof ApiPublicBookkeepingSalesRoute
   '/api/public/contracts/process': typeof ApiPublicContractsProcessRoute
   '/api/public/cron/finance': typeof ApiPublicCronFinanceRoute
+  '/api/public/cron/portal-mails': typeof ApiPublicCronPortalMailsRoute
   '/api/public/cron/task-mail': typeof ApiPublicCronTaskMailRoute
   '/api/public/hooks/birthday-emails': typeof ApiPublicHooksBirthdayEmailsRoute
   '/api/public/hooks/monthly-timesheets': typeof ApiPublicHooksMonthlyTimesheetsRoute
@@ -639,6 +648,7 @@ export interface FileRoutesById {
   '/api/public/bookkeeping/sales': typeof ApiPublicBookkeepingSalesRoute
   '/api/public/contracts/process': typeof ApiPublicContractsProcessRoute
   '/api/public/cron/finance': typeof ApiPublicCronFinanceRoute
+  '/api/public/cron/portal-mails': typeof ApiPublicCronPortalMailsRoute
   '/api/public/cron/task-mail': typeof ApiPublicCronTaskMailRoute
   '/api/public/hooks/birthday-emails': typeof ApiPublicHooksBirthdayEmailsRoute
   '/api/public/hooks/monthly-timesheets': typeof ApiPublicHooksMonthlyTimesheetsRoute
@@ -709,6 +719,7 @@ export interface FileRouteTypes {
     | '/api/public/bookkeeping/sales'
     | '/api/public/contracts/process'
     | '/api/public/cron/finance'
+    | '/api/public/cron/portal-mails'
     | '/api/public/cron/task-mail'
     | '/api/public/hooks/birthday-emails'
     | '/api/public/hooks/monthly-timesheets'
@@ -777,6 +788,7 @@ export interface FileRouteTypes {
     | '/api/public/bookkeeping/sales'
     | '/api/public/contracts/process'
     | '/api/public/cron/finance'
+    | '/api/public/cron/portal-mails'
     | '/api/public/cron/task-mail'
     | '/api/public/hooks/birthday-emails'
     | '/api/public/hooks/monthly-timesheets'
@@ -846,6 +858,7 @@ export interface FileRouteTypes {
     | '/api/public/bookkeeping/sales'
     | '/api/public/contracts/process'
     | '/api/public/cron/finance'
+    | '/api/public/cron/portal-mails'
     | '/api/public/cron/task-mail'
     | '/api/public/hooks/birthday-emails'
     | '/api/public/hooks/monthly-timesheets'
@@ -883,6 +896,7 @@ export interface RootRouteChildren {
   ApiPublicBookkeepingSalesRoute: typeof ApiPublicBookkeepingSalesRoute
   ApiPublicContractsProcessRoute: typeof ApiPublicContractsProcessRoute
   ApiPublicCronFinanceRoute: typeof ApiPublicCronFinanceRoute
+  ApiPublicCronPortalMailsRoute: typeof ApiPublicCronPortalMailsRoute
   ApiPublicCronTaskMailRoute: typeof ApiPublicCronTaskMailRoute
   ApiPublicHooksBirthdayEmailsRoute: typeof ApiPublicHooksBirthdayEmailsRoute
   ApiPublicHooksMonthlyTimesheetsRoute: typeof ApiPublicHooksMonthlyTimesheetsRoute
@@ -1290,6 +1304,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCronFinanceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/portal-mails': {
+      id: '/api/public/cron/portal-mails'
+      path: '/api/public/cron/portal-mails'
+      fullPath: '/api/public/cron/portal-mails'
+      preLoaderRoute: typeof ApiPublicCronPortalMailsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/task-mail': {
       id: '/api/public/cron/task-mail'
       path: '/api/public/cron/task-mail'
@@ -1470,6 +1491,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicBookkeepingSalesRoute: ApiPublicBookkeepingSalesRoute,
   ApiPublicContractsProcessRoute: ApiPublicContractsProcessRoute,
   ApiPublicCronFinanceRoute: ApiPublicCronFinanceRoute,
+  ApiPublicCronPortalMailsRoute: ApiPublicCronPortalMailsRoute,
   ApiPublicCronTaskMailRoute: ApiPublicCronTaskMailRoute,
   ApiPublicHooksBirthdayEmailsRoute: ApiPublicHooksBirthdayEmailsRoute,
   ApiPublicHooksMonthlyTimesheetsRoute: ApiPublicHooksMonthlyTimesheetsRoute,

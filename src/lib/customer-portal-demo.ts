@@ -238,3 +238,15 @@ export async function demoDocument(
   const label = inv.kind === "creditnota" ? "Creditnota" : "Factuur";
   return { pdf, filename: `Riory-${label}-${inv.number}.pdf` };
 }
+
+/** One maintenance hint, so the portal shows what a returning customer sees. */
+export function demoMaintenance(now = new Date()) {
+  return [
+    {
+      service: "regenput",
+      label: "Reiniging van uw regenput",
+      lastDate: day(-350, now),
+      dueDate: day(15, now),
+    },
+  ];
+}

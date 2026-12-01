@@ -42,6 +42,13 @@ const appointmentInput = z.object({
   projectName: z.string().trim().max(120).optional(),
   customerId: z.string().uuid().optional(),
   service: z.string().max(40).optional(),
+  photos: z
+    .array(z.string().max(2_000_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/))
+    .max(4)
+    .optional(),
+});
+const paymentInput = z.object({
+  invoiceId: z.union([z.string().uuid(), z.string().regex(/^demo-[a-z-]{2,30}$/)]),
 });
 const optText = (max: number) => z.string().trim().max(max).optional();
 const profileInput = z.object({
@@ -116,7 +123,12 @@ export const Route = createFileRoute("/api/public/portal/$action")({
         try {
           const raw = await request.text();
           // A drawn signature (quote approval) is a PNG data URL; everything else is small.
-          const limit = params.action === "quote-decision" ? 450_000 : 8192;
+          const limit =
+            params.action === "appointment"
+              ? 8_500_000 // up to 4 compressed photos
+              : params.action === "quote-decision"
+                ? 450_000
+                : 8192;
           if (raw.length > limit) return reply({ error: "Aanvraag te groot." }, 413);
           body = raw ? JSON.parse(raw) : {};
         } catch {
@@ -194,6 +206,26 @@ export const Route = createFileRoute("/api/public/portal/$action")({
           }
         }
 
+        // Riory admin (www.riory.be/admin): checked against riory.be's own login, never a portal token.
+        if (params.action === "admin-stats" || params.action === "admin-automations") {
+          const { verifyRioryAdmin, portalAdminStats, savePortalAutomations } = await import(
+            "@/lib/customer-portal-extras.server"
+          );
+          const adminToken = request.headers.get("Authorization")?.match(/^Bearer (\S{20,4096})$/)?.[1];
+          if (!adminToken || adminToken.startsWith("rp1.") || !(await verifyRioryAdmin(adminToken)))
+            return reply({ error: "Alleen voor beheerders." }, 403);
+          if (params.action === "admin-stats") return reply(await portalAdminStats(supabaseAdmin));
+          const parsed = z
+            .object({
+              appointment_reminder: z.boolean(),
+              review_request: z.boolean(),
+              maintenance_reminder: z.boolean(),
+            })
+            .safeParse(body);
+          if (!parsed.success) return reply({ error: "Ongeldige instelling." }, 400);
+          return reply(await savePortalAutomations(supabaseAdmin, parsed.data));
+        }
+
         // Data actions only accept a portal token, never a Supabase session.
         const token = request.headers
           .get("Authorization")
@@ -248,6 +280,11 @@ export const Route = createFileRoute("/api/public/portal/$action")({
             return reply(
               await portal.updatePortalProfile(supabaseAdmin, userId, email, parsed.data),
             );
+          }
+          if (params.action === "payment") {
+            const parsed = paymentInput.safeParse(body);
+            if (!parsed.success) return reply({ error: "Ongeldige factuur." }, 400);
+            return reply(await portal.portalInvoicePayment(supabaseAdmin, userId, email, parsed.data.invoiceId));
           }
           if (params.action === "quote-decision") {
             const parsed = quoteDecisionInput.safeParse(body);
