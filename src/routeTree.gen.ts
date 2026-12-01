@@ -33,6 +33,7 @@ import { Route as AuthenticatedKalenderRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedKlantenRouteImport } from './routes/_authenticated/klanten'
 import { Route as AuthenticatedLeveranciersRouteImport } from './routes/_authenticated/leveranciers'
 import { Route as AuthenticatedLoonbetalingenRouteImport } from './routes/_authenticated/loonbetalingen'
+import { Route as AuthenticatedLoonfacturenRouteImport } from './routes/_authenticated/loonfacturen'
 import { Route as AuthenticatedMedewerkersRouteImport } from './routes/_authenticated/medewerkers'
 import { Route as AuthenticatedMeldingenRouteImport } from './routes/_authenticated/meldingen'
 import { Route as AuthenticatedMijnDocumentenRouteImport } from './routes/_authenticated/mijn-documenten'
@@ -203,6 +204,12 @@ const AuthenticatedLoonbetalingenRoute =
   AuthenticatedLoonbetalingenRouteImport.update({
     id: '/loonbetalingen',
     path: '/loonbetalingen',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedLoonfacturenRoute =
+  AuthenticatedLoonfacturenRouteImport.update({
+    id: '/loonfacturen',
+    path: '/loonfacturen',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedMedewerkersRoute =
@@ -476,6 +483,7 @@ export interface FileRoutesByFullPath {
   '/klanten': typeof AuthenticatedKlantenRoute
   '/leveranciers': typeof AuthenticatedLeveranciersRoute
   '/loonbetalingen': typeof AuthenticatedLoonbetalingenRoute
+  '/loonfacturen': typeof AuthenticatedLoonfacturenRoute
   '/medewerkers': typeof AuthenticatedMedewerkersRoute
   '/meldingen': typeof AuthenticatedMeldingenRoute
   '/mijn-documenten': typeof AuthenticatedMijnDocumentenRoute
@@ -545,6 +553,7 @@ export interface FileRoutesByTo {
   '/klanten': typeof AuthenticatedKlantenRoute
   '/leveranciers': typeof AuthenticatedLeveranciersRoute
   '/loonbetalingen': typeof AuthenticatedLoonbetalingenRoute
+  '/loonfacturen': typeof AuthenticatedLoonfacturenRoute
   '/medewerkers': typeof AuthenticatedMedewerkersRoute
   '/meldingen': typeof AuthenticatedMeldingenRoute
   '/mijn-documenten': typeof AuthenticatedMijnDocumentenRoute
@@ -616,6 +625,7 @@ export interface FileRoutesById {
   '/_authenticated/klanten': typeof AuthenticatedKlantenRoute
   '/_authenticated/leveranciers': typeof AuthenticatedLeveranciersRoute
   '/_authenticated/loonbetalingen': typeof AuthenticatedLoonbetalingenRoute
+  '/_authenticated/loonfacturen': typeof AuthenticatedLoonfacturenRoute
   '/_authenticated/medewerkers': typeof AuthenticatedMedewerkersRoute
   '/_authenticated/meldingen': typeof AuthenticatedMeldingenRoute
   '/_authenticated/mijn-documenten': typeof AuthenticatedMijnDocumentenRoute
@@ -687,6 +697,7 @@ export interface FileRouteTypes {
     | '/klanten'
     | '/leveranciers'
     | '/loonbetalingen'
+    | '/loonfacturen'
     | '/medewerkers'
     | '/meldingen'
     | '/mijn-documenten'
@@ -756,6 +767,7 @@ export interface FileRouteTypes {
     | '/klanten'
     | '/leveranciers'
     | '/loonbetalingen'
+    | '/loonfacturen'
     | '/medewerkers'
     | '/meldingen'
     | '/mijn-documenten'
@@ -826,6 +838,7 @@ export interface FileRouteTypes {
     | '/_authenticated/klanten'
     | '/_authenticated/leveranciers'
     | '/_authenticated/loonbetalingen'
+    | '/_authenticated/loonfacturen'
     | '/_authenticated/medewerkers'
     | '/_authenticated/meldingen'
     | '/_authenticated/mijn-documenten'
@@ -1078,6 +1091,13 @@ declare module '@tanstack/react-router' {
       path: '/loonbetalingen'
       fullPath: '/loonbetalingen'
       preLoaderRoute: typeof AuthenticatedLoonbetalingenRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/loonfacturen': {
+      id: '/_authenticated/loonfacturen'
+      path: '/loonfacturen'
+      fullPath: '/loonfacturen'
+      preLoaderRoute: typeof AuthenticatedLoonfacturenRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/medewerkers': {
@@ -1408,6 +1428,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedKlantenRoute: typeof AuthenticatedKlantenRoute
   AuthenticatedLeveranciersRoute: typeof AuthenticatedLeveranciersRoute
   AuthenticatedLoonbetalingenRoute: typeof AuthenticatedLoonbetalingenRoute
+  AuthenticatedLoonfacturenRoute: typeof AuthenticatedLoonfacturenRoute
   AuthenticatedMedewerkersRoute: typeof AuthenticatedMedewerkersRoute
   AuthenticatedMeldingenRoute: typeof AuthenticatedMeldingenRoute
   AuthenticatedMijnDocumentenRoute: typeof AuthenticatedMijnDocumentenRoute
@@ -1445,6 +1466,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedKlantenRoute: AuthenticatedKlantenRoute,
   AuthenticatedLeveranciersRoute: AuthenticatedLeveranciersRoute,
   AuthenticatedLoonbetalingenRoute: AuthenticatedLoonbetalingenRoute,
+  AuthenticatedLoonfacturenRoute: AuthenticatedLoonfacturenRoute,
   AuthenticatedMedewerkersRoute: AuthenticatedMedewerkersRoute,
   AuthenticatedMeldingenRoute: AuthenticatedMeldingenRoute,
   AuthenticatedMijnDocumentenRoute: AuthenticatedMijnDocumentenRoute,

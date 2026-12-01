@@ -100,6 +100,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/facturen", group: "Facturatie & Boekhouding", label: "Facturen" },
   { prefix: "/aankoopfacturen", group: "Facturatie & Boekhouding", label: "Aankoopfacturen" },
   { prefix: "/loonbetalingen", group: "Facturatie & Boekhouding", label: "Loonbetalingen" },
+  { prefix: "/loonfacturen", group: "Facturatie & Boekhouding", label: "Loonfacturen boeken" },
   { prefix: "/boekhouding", group: "Facturatie & Boekhouding", label: "Boekhouding" },
   { prefix: "/finance", group: "Facturatie & Boekhouding", label: "Finance" },
   { prefix: "/leveranciers", group: "Facturatie & Boekhouding", label: "Leveranciers" },
@@ -284,6 +285,10 @@ function Layout() {
               <Link to="/loonbetalingen" className={navCls} activeProps={active} title="Loonbetalingen">
                 <Landmark className="h-4 w-4 shrink-0" />
                 {navLabel("Loonbetalingen", isMobile)}
+              </Link>
+              <Link to="/loonfacturen" className={navCls} activeProps={active} title="Loonfacturen boeken">
+                <Landmark className="h-4 w-4 shrink-0" />
+                {navLabel("Loonfacturen boeken", isMobile)}
               </Link>
               <Link to="/boekhouding" search={{ tab: "rekeningen" }} className={navCls} activeProps={active} title="Boekhouding">
                 <Calculator className="h-4 w-4 shrink-0" />
