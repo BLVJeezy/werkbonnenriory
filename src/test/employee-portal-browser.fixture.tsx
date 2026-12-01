@@ -13,6 +13,8 @@ import { Route as Notices } from "../routes/_authenticated/meldingen";
 import { ClockAccess, ClockCutover } from "../components/employee-portal/ClockAccess";
 import { NoticeCenter } from "../components/employee-portal/Notices";
 import { fixtureReadCount } from "./clock-notices-browser.fixture";
+import { Route as Payroll } from "../routes/_authenticated/loonbetalingen";
+import { fixturePayslipIds, fixtureTryPayslip } from "./payroll-browser.fixture";
 import { supabase, fixtureIsAdmin } from "./employee-portal-browser.fixture";
 import { fixtureExpireGrants } from "./role-grants-browser.fixture";
 import { ids, pids } from "./role-grants-db";
@@ -26,6 +28,8 @@ const work = Work.update({ getParentRoute: () => signed, path: "/mijn-werk" });
 const hours = Hours.update({ getParentRoute: () => signed, path: "/mijn-uren" });
 const documents = Documents.update({ getParentRoute: () => signed, path: "/mijn-documenten" });
 const notices = Notices.update({ getParentRoute: () => signed, path: "/meldingen" });
+// Deliberately not guarded here: the test shows that the server refuses a non-admin on this page.
+const payroll = Payroll.update({ getParentRoute: () => signed, path: "/loonbetalingen" });
 const planning = Planning.update({ getParentRoute: () => signed, path: "/planning" });
 // Fixture-only stand-in for the admin's employee list: the real RoleGrants control for one fictional employee.
 const beheer = createRoute({ getParentRoute: () => signed, path: "/fixture-beheer", beforeLoad: () => { if (!fixtureIsAdmin()) throw redirect({ to: "/mijn-werk" }); },
@@ -38,9 +42,9 @@ const beheer = createRoute({ getParentRoute: () => signed, path: "/fixture-behee
 const dashboard = createRoute({ getParentRoute: () => signed, path: "/dashboard", beforeLoad: () => { throw redirect({ to: fixtureIsAdmin() ? "/fixture-beheer" : "/mijn-werk" }); } });
 (window as unknown as { fixtureExpireGrants: typeof fixtureExpireGrants }).fixtureExpireGrants = fixtureExpireGrants;
 (window as unknown as { fixtureReadCount: typeof fixtureReadCount }).fixtureReadCount = fixtureReadCount;
-const tree = root.addChildren([auth, signed.addChildren([work, notices, hours, documents, planning, beheer, dashboard])]);
+const tree = root.addChildren([auth, signed.addChildren([work, payroll, notices, hours, documents, planning, beheer, dashboard])]);
 const router = createRouter({ routeTree: tree, context: { queryClient: qc } });
 // Fixture-only helpers: one page session holds the in-memory database, so the test navigates and switches person without a reload.
-Object.assign(window, { fixtureGo: (to: string) => router.navigate({ to }), fixtureSignOut: async () => { await supabase.auth.signOut(); qc.clear(); await router.navigate({ to: "/auth" }); } });
+Object.assign(window, { fixturePayslipIds, fixtureTryPayslip, fixtureGo: (to: string) => router.navigate({ to }), fixtureSignOut: async () => { await supabase.auth.signOut(); qc.clear(); await router.navigate({ to: "/auth" }); } });
 const element = document.getElementById("fixture-root");
 if (element) createRoot(element).render(<RouterProvider router={router} />);

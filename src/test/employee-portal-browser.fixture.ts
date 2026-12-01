@@ -2,11 +2,12 @@
 import { ids, pids, roleGrantSeed } from "./role-grants-db";
 import { createPortalDb } from "./employee-portal-db";
 import { timekeeperParts, tids } from "./timekeeper-db";
+import { payrollMigration } from "./payroll-db";
 import { loadMyWork, clockMe, loadMyHours, loadMyFiles, myDocumentUrl, myContractText, type PortalClient } from "../lib/employee-portal.server";
 const FIXTURE_ADMIN = "beheerder@fixture.test";
 // Taken krijgen een dag vlak na vandaag, zodat ze in het planningsvenster van de browsertest vallen.
 // Alle klaargezette databasebestanden samen, met de verzonnen personen van beide testsets.
-const dbReady = createPortalDb({ ...timekeeperParts, seed: `${timekeeperParts.seed}\nUPDATE public.work_orders SET sort_order = 0 WHERE sort_order IS NULL;\n${roleGrantSeed}` }).then(async (p) => {
+const dbReady = createPortalDb({ ...timekeeperParts, migration: `${timekeeperParts.migration}\n${payrollMigration}`, seed: `${timekeeperParts.seed}\nUPDATE public.work_orders SET sort_order = 0 WHERE sort_order IS NULL;\n${roleGrantSeed}` }).then(async (p) => {
   // Agenda: een item voor iedereen over twee dagen (herinnering 2 dagen vooraf) en een persoonlijk item van vandaag.
   await p.server(`UPDATE public.tk_calendar_events SET event_date = (now() AT TIME ZONE 'Europe/Brussels')::date + 2 WHERE id = '${tids.event}'`);
   await p.server(`UPDATE public.tk_calendar_events SET event_date = (now() AT TIME ZONE 'Europe/Brussels')::date WHERE id = '${tids.eventPersonal}'`);

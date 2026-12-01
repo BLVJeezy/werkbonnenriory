@@ -8,3 +8,14 @@ Open, waiting on the owner (nothing here may be done without explicit approval):
 - [ ] Build and review the real (writing) import after a clean dry run — waits on the dry-run result.
 - [ ] Decide per existing employee whether weekly overtime replaces daily — waits on the owner's balance check.
 - [ ] Staging check with test logins, then cutover of the old clock — waits on a staging environment.
+
+# Loonbetalingen — source-only
+
+Done in source (docs/payroll-intake.md): admin page, order-list reader, versions/duplicates, pain.001.001.09 per list, own payslips, mail intake rules (off).
+
+Open, waiting on the owner:
+- [ ] Staging: apply payroll_intake.sql and create the private bucket — waits on release approval.
+- [ ] First real order lists and payslips reviewed by hand — waits on the owner's files.
+- [ ] Worker-number links and the confirmed paying account — waits on the owner.
+- [ ] Read-only connection of info@riory.be, then switching the intake on and adding a scheduler — waits on the connection and approval.
+- [ ] Confirm with a real BNP statement how the transfers are shown — waits on the first real upload by the owner.

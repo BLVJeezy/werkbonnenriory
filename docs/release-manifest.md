@@ -11,5 +11,6 @@ Publiceren vanuit de editor neemt **alles** hieronder mee. Voor een afzonderlijk
 | Medewerkersportaal 'Mijn werk' | `9274f78`, `ff98ea5` | `drizzle/pending/employee_portal.sql` (niet toegepast) | ja, basis voor de twee volgende |
 | Tijdelijke Planning-rol | `044d8ed`, `3cf10ae` | `drizzle/pending/employee_role_grants.sql` (niet toegepast) | alleen samen met het portaal |
 | Time Keeper Pro: pariteit, tikrecht, agendameldingen, proefrun | `1c3d0e1`, `55e6bae` en de afsluitende commit van deze opdracht | `timekeeper_parity.sql`, `employee_clock_access.sql`, `employee_agenda_reminders.sql`, `timekeeper_weekly_overtime_switch.sql` (geen toegepast) | alleen samen met portaal en Planning-rol |
+| Loonbetalingen: opdrachtenlijsten, SEPA per lijst, eigen loonbrieven | `47cd789` en de afsluitende commit van die opdracht (`git diff 10221be..HEAD`) | `drizzle/pending/payroll_intake.sql` + private bucket `payroll-private` (geen van beide toegepast) | alleen samen met het portaal; zie `docs/payroll-intake.md` |
 
 Het laatste blok is `git diff 3cf10ae..HEAD`. Details, volgorde en voorwaarden: `docs/time-keeper-integration.md` en `docs/employee-portal-release.md`.
