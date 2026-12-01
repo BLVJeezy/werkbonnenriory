@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   EMPLOYEE_DOCUMENT_BUCKET,
+  employeePathAllowed,
+  brusselsMidnight,
+  currentPortalWeek,
   PORTAL_NOT_READY,
   clockActionSchema,
   clockErrorMessage,
@@ -13,7 +16,7 @@ import {
   shiftMonth,
   summarizeHours,
 } from "./employee-portal";
-import { clockMe, loadMyWork, myDocumentUrl, setDocumentShared, setEmployeeMarketing, type LooseClient, type PortalClient } from "./employee-portal.server";
+import { clockMe, loadMyWork, myDocumentUrl, myContractText, setContractShared, assertPortalAdmin, setDocumentShared, setEmployeeMarketing, type LooseClient, type PortalClient } from "./employee-portal.server";
 import { clockEmployee } from "./tikklok/clock.server";
 
 const DOC = "00000000-0000-4000-8000-0000000000d1";
@@ -184,30 +187,38 @@ describe("beheerder: delen en marketing", () => {
     await expect(setDocumentShared(client, "admin-1", { documentId: DOC, shared: true })).rejects.toThrow("Document niet gevonden");
   });
 
-  const marketingClient = (emp: unknown) => {
-    const employees = table({ data: emp });
-    const roles = table();
-    return { client: { from: (name: string) => (name === "tk_employees" ? employees.q : roles.q), rpc: vi.fn() } as unknown as LooseClient, roles };
-  };
-
-  it("zet marketing alleen aan op de login van die medewerker en voegt geen andere rol toe", async () => {
-    const { client, roles } = marketingClient({ id: "e1", user_id: "u1", active: true });
-    await setEmployeeMarketing(client, { employeeId: "e1", enabled: true });
-    expect(roles.calls).toEqual([{ method: "upsert", args: [{ user_id: "u1", role: "marketing" }, { onConflict: "user_id,role", ignoreDuplicates: true }] }]);
+  it("zet marketing via een atomair admin-RPC, niet via losse rolwijzigingen", async () => {
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+    const from = vi.fn();
+    await setEmployeeMarketing({ rpc, from }, { employeeId: DOC, enabled: true });
+    expect(rpc).toHaveBeenCalledWith("tk_set_employee_marketing", { p_employee_id: DOC, p_enabled: true });
+    expect(from).not.toHaveBeenCalled();
+    await setEmployeeMarketing({ rpc, from }, { employeeId: DOC, enabled: false });
+    expect(rpc).toHaveBeenLastCalledWith("tk_set_employee_marketing", { p_employee_id: DOC, p_enabled: false });
   });
 
-  it("zet marketing uit zonder de andere rollen van die login te verwijderen", async () => {
-    const { client, roles } = marketingClient({ id: "e1", user_id: "u1", active: true });
-    await setEmployeeMarketing(client, { employeeId: "e1", enabled: false });
-    expect(roles.calls).toEqual([{ method: "delete", args: [] }, { method: "eq", args: ["user_id", "u1"] }, { method: "eq", args: ["role", "marketing"] }]);
+  it("weigert marketing bij een ontbrekende migratie of ongeldige medewerker", async () => {
+    await expect(setEmployeeMarketing({ rpc: async () => ({ data: null, error: { code: "PGRST202" } }), from: vi.fn() }, { employeeId: DOC, enabled: true })).rejects.toThrow(PORTAL_NOT_READY);
+    await expect(setEmployeeMarketing({ rpc: async () => ({ data: null, error: { message: "Medewerker is niet actief" } }), from: vi.fn() }, { employeeId: DOC, enabled: true })).rejects.toThrow(/actief/);
   });
 
-  it("weigert marketing voor een medewerker zonder login of die inactief is", async () => {
-    await expect(setEmployeeMarketing(marketingClient({ id: "e1", user_id: null, active: true }).client, { employeeId: "e1", enabled: true })).rejects.toThrow(/eerst een persoonlijke login/);
-    const inactive = marketingClient({ id: "e1", user_id: "u1", active: false });
-    await expect(setEmployeeMarketing(inactive.client, { employeeId: "e1", enabled: true })).rejects.toThrow(/niet actief/);
-    expect(inactive.roles.calls).toHaveLength(0);
+  it("de admincheck accepteert uitsluitend een geverifieerd true-resultaat", async () => {
+    for (const data of [false, null, "true"]) {
+      await expect(assertPortalAdmin({ rpc: async () => ({ data, error: null }), from: vi.fn() }, "u1")).rejects.toThrow(/Alleen de beheerder/);
+    }
+    await expect(assertPortalAdmin({ rpc: async () => ({ data: true, error: null }), from: vi.fn() }, "u1")).resolves.toBeUndefined();
   });
+
+  it("deelt uitsluitend een aangeboden/getekend contract, nooit een concept", async () => {
+    const docs = table({ data: { id: DOC, status: "signed" } });
+    const shares = table();
+    const client = { from: (name: string) => (name === "tk_employment_contracts" ? docs.q : shares.q), rpc: vi.fn() } as unknown as LooseClient;
+    await setContractShared(client, "admin", { contractId: DOC, shared: true });
+    expect(shares.calls[0]?.args[0]).toEqual({ contract_id: DOC, shared_by: "admin" });
+    const draft = table({ data: { id: DOC, status: "draft" } });
+    await expect(setContractShared({ ...client, from: () => draft.q }, "admin", { contractId: DOC, shared: true })).rejects.toThrow(/ter ondertekening/);
+  });
+
 });
 
 describe("PIN-tikklok naast de persoonlijke login", () => {
@@ -238,5 +249,27 @@ describe("PIN-tikklok naast de persoonlijke login", () => {
     const out = await clockEmployee({ rpc, from: () => already.q }, employee, "out");
     expect(out.action).toBe("out");
     await expect(clockEmployee({ rpc, from: () => table({ data: null }).q }, employee, "out")).rejects.toThrow("Testpersoon is niet ingetikt");
+  });
+});
+
+describe("contracttekst en toegestane pagina's", () => {
+  it("weigert contract-ID substitutie of een ingetrokken contract bij downloaden", async () => {
+    const client = portalClient(async () => ({ data: [], error: null })).client;
+    await expect(myContractText(client, DOC)).rejects.toThrow("Contract niet gevonden");
+  });
+  it("laat alleen toegewezen marketing en eigen pagina's toe, geen HR-beheer of facturatie", () => {
+    const own = { personal: true, tasks: false, marketing: false };
+    expect(employeePathAllowed("/mijn-documenten", own, false)).toBe(true);
+    for (const path of ["/tikklok-beheer", "/medewerkers", "/facturen", "/kalender", "/nieuwsbrieven", "/fotos", "/klanten"]) expect(employeePathAllowed(path, own, false)).toBe(false);
+    expect(employeePathAllowed("/nieuwsbrieven", { ...own, marketing: true }, false)).toBe(true);
+    expect(employeePathAllowed("/werkbonnen/id", { ...own, tasks: true }, false)).toBe(true);
+    expect(employeePathAllowed("/afgewerkte-werkbonnen", { ...own, tasks: true }, false)).toBe(false);
+    expect(employeePathAllowed("/afgewerkte-werkbonnen", { ...own, tasks: true }, true)).toBe(true);
+  });
+  it("maand- en weekgrenzen volgen Brussel, ook over de zomertijdwissel", () => {
+    expect(brusselsMidnight("2026-03-29")).toBe("2026-03-28T23:00:00.000Z");
+    expect(brusselsMidnight("2026-03-30")).toBe("2026-03-29T22:00:00.000Z");
+    expect(monthWindow("2026-03")).toEqual({ from: "2026-02-28T23:00:00.000Z", to: "2026-03-31T22:00:00.000Z" });
+    expect(currentPortalWeek(new Date("2026-03-29T23:30:00Z"))).toEqual({ from: "2026-03-29T22:00:00.000Z", to: "2026-04-05T22:00:00.000Z" });
   });
 });

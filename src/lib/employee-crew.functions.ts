@@ -232,46 +232,11 @@ export const switchMyActiveCrew = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ technicianId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: emp, error: empErr } = await supabaseAdmin
-      .from("tk_employees")
-      .select("id, current_technician_id, active")
-      .eq("user_id", context.userId)
-      .eq("active", true)
-      .maybeSingle();
-    if (empErr || !emp) throw new Error("Geen actieve medewerker gevonden voor deze login");
-
-    const { data: allowed } = await supabaseAdmin
-      .from("tk_employee_crews")
-      .select("technician_id")
-      .eq("employee_id", emp.id)
-      .eq("technician_id", data.technicianId)
-      .maybeSingle();
-    if (!allowed) throw new Error("Je hebt geen toegang tot deze ploeg");
-
-    if (emp.current_technician_id === data.technicianId) return { ok: true, changed: false };
-
-    const now = new Date().toISOString();
-    const { error: closeErr } = await supabaseAdmin
-      .from("tk_employee_crew_assignments")
-      .update({ ended_at: now })
-      .eq("employee_id", emp.id)
-      .is("ended_at", null);
-    if (closeErr) throw new Error(closeErr.message);
-
-    const { error: insErr } = await supabaseAdmin.from("tk_employee_crew_assignments").insert({
-      employee_id: emp.id,
-      technician_id: data.technicianId,
-      started_at: now,
-      assigned_by: context.userId,
-    });
-    if (insErr) throw new Error(insErr.message);
-
-    const { error: updErr } = await supabaseAdmin
-      .from("tk_employees")
-      .update({ current_technician_id: data.technicianId })
-      .eq("id", emp.id);
-    if (updErr) throw new Error(updErr.message);
-
-    return { ok: true, changed: true };
+    // One transaction derives the employee from the verified session and rechecks approved crews.
+    // No privileged fallback: before the prepared migration is installed this action fails closed.
+    const { error, data: changed } = await (context.supabase as unknown as {
+      rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>;
+    }).rpc("tk_my_switch_crew", { p_technician_id: data.technicianId });
+    if (error) throw new Error(error.code === "PGRST202" ? "Het medewerkersportaal is nog niet geactiveerd" : "Ploeg wisselen mislukt. Controleer je toegewezen ploegen.");
+    return { ok: true, changed: changed === true };
   });

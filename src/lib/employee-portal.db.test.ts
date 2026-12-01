@@ -14,9 +14,13 @@ const count = async (userId: string, table: string) =>
 
 describe("Medewerkersportaal — standaard geen toegang", () => {
   it("geeft een medewerker geen rechtstreekse leesrechten op uren, documenten, contracten of deelregels", async () => {
-    for (const table of ["public.tk_time_entries", "public.tk_employee_documents", "public.tk_employment_contracts", "public.tk_employee_document_shares"]) {
+    for (const table of ["public.tk_time_entries", "public.tk_employee_documents", "public.tk_employment_contracts", "public.tk_employee_document_shares", "public.tk_employee_contract_shares"]) {
       expect(await count(ids.userA, table)).toBe(0);
     }
+  });
+
+  it("de eigen medewerkerkoppeling verleent geen PIN-leesrecht", async () => {
+    await expect(p.as(ids.userA, "SELECT pin FROM public.tk_employees")).rejects.toThrow(/permission denied/);
   });
 
   it("laat een medewerker geen document met zichzelf delen", async () => {
@@ -139,6 +143,14 @@ describe("Medewerkersportaal — documenten en contracten", () => {
     expect(await count(ids.admin, "public.tk_employee_documents")).toBe(4);
   });
 
+  it("contracten vragen expliciete toestemming; intrekken en vreemd ID blijven veilig", async () => {
+    await p.as(ids.admin, `DELETE FROM public.tk_employee_contract_shares WHERE contract_id='${ids.contractA}'`);
+    expect((await p.as<{ id: string }>(ids.userA, "SELECT id FROM public.tk_my_contracts()")).some(c=>c.id===ids.contractA)).toBe(false);
+    expect(await p.as(ids.userB, `SELECT id FROM public.tk_my_contracts() WHERE id='${ids.contractA}'`)).toHaveLength(0);
+    await expect(p.as(ids.userA, `INSERT INTO public.tk_employee_contract_shares(contract_id) VALUES('${ids.contractA}')`)).rejects.toThrow(/row-level security/);
+    await p.as(ids.admin, `INSERT INTO public.tk_employee_contract_shares(contract_id) VALUES('${ids.contractA}')`);
+  });
+
   it("toont alleen eigen contracten die ter ondertekening staan of getekend zijn, zonder loonveld", async () => {
     const rows = await p.as<Record<string, unknown>>(ids.userA, "SELECT * FROM public.tk_my_contracts()");
     expect(rows.map((r) => r["job_title"]).sort()).toEqual(["Getekend A", "Te tekenen A"]);
@@ -154,8 +166,8 @@ describe("Medewerkersportaal — taken alleen uitvoeren", () => {
   });
 
   it("weigert administratieve velden: planning, omschrijving, klant, dringend en toewijzing", async () => {
-    for (const set of ["scheduled_date = '2030-02-01'", "description = 'Iets anders'", "customer_name = 'Andere klant'", "urgent = true", "sort_order = 1", "not_needed = true", `technician_id = '${ids.crew2}'`, "technician_id = NULL"]) {
-      await expect(p.as(ids.userA, `UPDATE public.work_orders SET ${set} WHERE id = '${ids.woCrew1}'`)).rejects.toThrow(/alleen de uitvoering|row-level security/);
+    for (const set of ["scheduled_date = '2030-02-01'", "description = 'Iets anders'", "customer_name = 'Andere klant'", "urgent = true", "sort_order = 1", "not_needed = true", "number = 12", "distance_km = 99", "status = 'offerte'", `technician_id = '${ids.crew2}'`, "technician_id = NULL"]) {
+      await expect(p.as(ids.userA, `UPDATE public.work_orders SET ${set} WHERE id = '${ids.woCrew1}'`)).rejects.toThrow(/alleen de uitvoering|row-level security|Ongeldige uitvoeringsstatus/);
     }
     // Ook niet verstopt tussen een toegelaten wijziging.
     await expect(p.as(ids.userA, `UPDATE public.work_orders SET work_notes = 'ok', scheduled_date = NULL WHERE id = '${ids.woCrew1}'`)).rejects.toThrow(/alleen de uitvoering/);
@@ -190,6 +202,42 @@ describe("Medewerkersportaal — taken alleen uitvoeren", () => {
     await p.server(`UPDATE public.technicians SET show_signed = false WHERE id = '${ids.crew1}'`);
   });
 
+  it("bewaakt de bestaande heropenings-RPC: alleen zichtbaar, eigen, onbetaald en niet gefactureerd", async () => {
+    await expect(p.as(ids.userA, `SELECT public.tech_reopen_work_order('${ids.woCrew1}')`)).rejects.toThrow(/Afgetekende werkbon/);
+    await p.server(`UPDATE public.technicians SET show_signed = true WHERE id = '${ids.crew1}'`);
+    await p.as(ids.userA, `SELECT public.tech_reopen_work_order('${ids.woCrew1}')`);
+    expect((await p.server<{ status: string }>(`SELECT status FROM public.work_orders WHERE id = '${ids.woCrew1}'`))[0]?.status).toBe("toegewezen");
+    await p.as(ids.userA, `UPDATE public.work_orders SET status='afgetekend' WHERE id='${ids.woCrew1}'`);
+    await p.server(`INSERT INTO public.invoices(work_order_id) VALUES ('${ids.woCrew1}')`);
+    await expect(p.as(ids.userA, `SELECT public.tech_reopen_work_order('${ids.woCrew1}')`)).rejects.toThrow(/factuur/);
+    await expect(p.as(ids.userB, `SELECT public.tech_reopen_work_order('${ids.woCrew1}')`)).rejects.toThrow(/Geen toegang/);
+    await p.server(`DELETE FROM public.invoices WHERE work_order_id='${ids.woCrew1}'`);
+    await p.server(`UPDATE public.work_orders SET paid_at=now() WHERE id='${ids.woCrew1}'`);
+    await expect(p.as(ids.userA, `SELECT public.tech_reopen_work_order('${ids.woCrew1}')`)).rejects.toThrow(/Afgerekende/);
+    await p.server(`UPDATE public.technicians SET show_signed = false WHERE id='${ids.crew1}'`);
+  });
+
+  it("weigert betaling wanneer de actieve ploeg niet mag afrekenen", async () => {
+    await expect(p.as(ids.userB, `UPDATE public.work_orders SET paid_amount=80, paid_method='cash', paid_at=now(), status='afgetekend' WHERE id='${ids.woCrew2}'`)).rejects.toThrow(/mag niet afrekenen/);
+  });
+
+  it("bewijst actieve én goedgekeurde ploeg, inclusief de wissel-RPC", async () => {
+    await expect(p.as(ids.userA, `SELECT public.tk_my_switch_crew('${ids.crew2}')`)).rejects.toThrow(/geen toegang/);
+    await expect(p.as(ids.userInactive, `SELECT public.tk_my_switch_crew('${ids.crew1}')`)).rejects.toThrow(/Geen actieve medewerker/);
+    await p.server(`INSERT INTO public.tk_employee_crews VALUES ('${ids.empA}','${ids.crew2}')`);
+    expect((await p.as<{ changed: boolean }>(ids.userA, `SELECT public.tk_my_switch_crew('${ids.crew2}') AS changed`))[0]?.changed).toBe(true);
+    expect((await p.as<{ changed: boolean }>(ids.userA, `SELECT public.tk_my_switch_crew('${ids.crew2}') AS changed`))[0]?.changed).toBe(false);
+    expect((await p.as<{ id: string }>(ids.userA, "SELECT id FROM public.work_orders")).map(r=>r.id)).toEqual([ids.woCrew2]);
+    await p.server(`DELETE FROM public.tk_employee_crews WHERE employee_id='${ids.empA}' AND technician_id='${ids.crew2}'`);
+    expect(await p.as(ids.userA, "SELECT id FROM public.work_orders")).toHaveLength(0);
+    await p.server(`INSERT INTO public.tk_employee_crews VALUES ('${ids.empA}','${ids.crew2}')`);
+    await p.server(`UPDATE public.technicians SET external_planning=true WHERE id='${ids.crew2}'`);
+    expect(await p.as(ids.userA, "SELECT id FROM public.work_orders")).toHaveLength(0);
+    await expect(p.as(ids.userA, `SELECT public.tk_my_switch_crew('${ids.crew2}')`)).rejects.toThrow(/geen toegang/);
+    await p.server(`UPDATE public.technicians SET external_planning=false WHERE id='${ids.crew2}'`);
+    await p.as(ids.userA, `SELECT public.tk_my_switch_crew('${ids.crew1}')`);
+  });
+
   it("geeft een inactieve of ploegloze medewerker geen taken", async () => {
     expect(await count(ids.userInactive, "public.work_orders")).toBe(0);
     expect(await count(ids.userMarketingEmployee, "public.work_orders")).toBe(0);
@@ -209,6 +257,23 @@ describe("Medewerkersportaal — taken alleen uitvoeren", () => {
 describe("Medewerkersportaal — marketing per medewerker", () => {
   const has = async (user: string) => (await p.server<{ ok: boolean }>(`SELECT public.has_role('${user}', 'marketing') AS ok`))[0]?.ok;
 
+  it("de rolcontrole weigert een al inactieve medewerker met een oude marketingrol", async () => {
+    await p.server(`INSERT INTO public.user_roles(user_id,role) VALUES('${ids.userInactive}','marketing')`);
+    expect(await has(ids.userInactive)).toBe(false);
+    await p.server(`DELETE FROM public.user_roles WHERE user_id='${ids.userInactive}' AND role='marketing'`);
+  });
+
+  it("alleen admin mag marketing atomair toekennen, nooit een medewerker of marketingaccount", async () => {
+    for (const user of [ids.userA, ids.userMarketingEmployee, ids.userMarketingOnly]) {
+      await expect(p.as(user, `SELECT public.tk_set_employee_marketing('${ids.empB}',true)`)).rejects.toThrow(/Alleen de beheerder/);
+    }
+    await p.as(ids.admin, `SELECT public.tk_set_employee_marketing('${ids.empB}',true)`);
+    expect(await has(ids.userB)).toBe(true);
+    await p.as(ids.admin, `SELECT public.tk_set_employee_marketing('${ids.empB}',false)`);
+    expect(await has(ids.userB)).toBe(false);
+    await expect(p.as(ids.admin, `SELECT public.tk_set_employee_marketing('${ids.empInactive}',true)`)).rejects.toThrow(/niet actief/);
+  });
+
   it("kent marketing alleen toe waar de beheerder dat deed", async () => {
     expect(await has(ids.userMarketingEmployee)).toBe(true);
     expect(await has(ids.userA)).toBe(false);
@@ -218,7 +283,7 @@ describe("Medewerkersportaal — marketing per medewerker", () => {
 
   it("geeft geen beheerders- of HR-toegang mee met marketing", async () => {
     expect((await p.server<{ ok: boolean }>(`SELECT public.has_role('${ids.userMarketingEmployee}', 'admin') AS ok`))[0]?.ok).toBe(false);
-    for (const table of ["public.tk_employee_documents", "public.tk_employment_contracts", "public.tk_time_entries", "public.tk_employee_document_shares"]) {
+    for (const table of ["public.tk_employee_documents", "public.tk_employment_contracts", "public.tk_time_entries", "public.tk_employee_document_shares", "public.tk_employee_contract_shares"]) {
       expect(await count(ids.userMarketingEmployee, table)).toBe(0);
     }
   });
@@ -236,5 +301,37 @@ describe("Medewerkersportaal — marketing per medewerker", () => {
     expect(await has(ids.userMarketingEmployee)).toBe(true);
     await p.server(`UPDATE public.tk_employees SET user_id = NULL WHERE id = '${ids.empMarketing}'`);
     expect(await has(ids.userMarketingEmployee)).toBe(false);
+  });
+});
+
+describe("RPC-grenzen naast de UI", () => {
+  it("weigert ook rechtstreeks een omgekeerde of te lange urenperiode", async () => {
+    await expect(p.as(ids.userA, "SELECT * FROM public.tk_my_hours(now(), now()-interval '1 day')")).rejects.toThrow(/Ongeldige urenperiode/);
+    await expect(p.as(ids.userA, "SELECT * FROM public.tk_my_hours(now()-interval '401 days', now())")).rejects.toThrow(/Ongeldige urenperiode/);
+  });
+});
+
+describe("historische klokregistraties behouden", () => {
+  it("verwijdert nooit oude dubbele open registraties en meldt dat de beheerder moet nakijken", async () => {
+    // In this isolated fixture only, reproduce rows that existed before the additive trigger.
+    await p.db.exec(`ALTER TABLE public.tk_time_entries DISABLE TRIGGER tk_guard_open_entry;
+      INSERT INTO public.tk_time_entries(employee_id,clock_in) VALUES ('${ids.empB}',now()-interval '2 hours'),('${ids.empB}',now()-interval '1 hour');
+      ALTER TABLE public.tk_time_entries ENABLE TRIGGER tk_guard_open_entry;`);
+    await expect(p.as(ids.userB, "SELECT public.tk_my_clock('out')")).rejects.toThrow("TK_MULTIPLE_OPEN");
+    expect(Number((await p.server<{ n: string }>(`SELECT count(*)::text AS n FROM public.tk_time_entries WHERE employee_id='${ids.empB}' AND clock_out IS NULL`))[0]?.n)).toBe(2);
+  });
+});
+
+describe("afronden zonder toegang tot afgetekende inhoud", () => {
+  it("kan een eigen open taak aftekenen zonder show_signed te verbreden", async () => {
+    await p.server(`UPDATE public.work_orders SET status='toegewezen',paid_at=NULL WHERE id='${ids.woCrew1}'`);
+    await p.as(ids.userA, `SELECT public.tk_my_execute_work_order('${ids.woCrew1}','{"status":"afgetekend","signed_name":"Fictieve klant"}'::jsonb)`);
+    expect((await p.server<{ status: string }>(`SELECT status FROM public.work_orders WHERE id='${ids.woCrew1}'`))[0]?.status).toBe("afgetekend");
+    expect(await p.as(ids.userA, `SELECT id FROM public.work_orders WHERE id='${ids.woCrew1}'`)).toHaveLength(0);
+    await expect(p.as(ids.userA, `SELECT public.tk_my_execute_work_order('${ids.woCrew1}','{"work_notes":"na afloop"}'::jsonb)`)).rejects.toThrow(/Geen uitvoerbare taak/);
+  });
+  it("weigert andere ploeg en administratieve patch ook via RPC", async () => {
+    await expect(p.as(ids.userB, `SELECT public.tk_my_execute_work_order('${ids.woCrew1}','{"work_notes":"x"}'::jsonb)`)).rejects.toThrow(/Geen uitvoerbare taak/);
+    await expect(p.as(ids.userA, `SELECT public.tk_my_execute_work_order('${ids.woCrew1}','{"scheduled_date":null}'::jsonb)`)).rejects.toThrow(/Alleen uitvoeringsvelden/);
   });
 });

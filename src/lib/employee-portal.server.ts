@@ -149,16 +149,61 @@ export async function listMarketingEmployees(serviceClient: LooseClient): Promis
  * Switches marketing on or off for one employee's personal login. It only ever touches the
  * marketing role of the login linked to that employee: no admin or HR right comes with it.
  */
-export async function setEmployeeMarketing(serviceClient: LooseClient, input: { employeeId: string; enabled: boolean }) {
-  const { data: emp, error } = await serviceClient.from("tk_employees").select("id, user_id, active").eq("id", input.employeeId).maybeSingle();
-  if (error || !emp) throw new Error("Medewerker niet gevonden");
-  const employee = emp as { id: string; user_id: string | null; active: boolean };
-  if (!employee.user_id) throw new Error("Maak eerst een persoonlijke login aan voor deze medewerker");
-  if (input.enabled && !employee.active) throw new Error("Deze medewerker is niet actief");
-  const roles = serviceClient.from("user_roles");
-  const { error: roleError } = input.enabled
-    ? await roles.upsert({ user_id: employee.user_id, role: "marketing" }, { onConflict: "user_id,role", ignoreDuplicates: true })
-    : await roles.delete().eq("user_id", employee.user_id).eq("role", "marketing");
-  if (roleError) throw new Error("Marketingtoegang aanpassen mislukt");
+export async function setEmployeeMarketing(adminClient: LooseClient, input: { employeeId: string; enabled: boolean }) {
+  const { error } = await adminClient.rpc("tk_set_employee_marketing", { p_employee_id: input.employeeId, p_enabled: input.enabled });
+  if (error) fail(error, "Marketingtoegang aanpassen mislukt. Controleer of de medewerker actief is en een persoonlijke login heeft.");
   return { ok: true as const, enabled: input.enabled };
+}
+
+/** Only titles/IDs/status: no HR contents are loaded for the admin sharing control. */
+export async function loadSharingOptions(adminClient: LooseClient, employeeId: string) {
+  const [docs, contracts] = await Promise.all([
+    adminClient.from("tk_employee_documents").select("id,title,file_size").eq("employee_id", employeeId).order("created_at", { ascending: false }),
+    adminClient.from("tk_employment_contracts").select("id,job_title,status").eq("employee_id", employeeId).order("created_at", { ascending: false }),
+  ]);
+  if (docs.error || contracts.error) throw new Error("Deelbare items konden niet worden geladen");
+  return {
+    documents: (docs.data ?? []) as { id: string; title: string; file_size: number }[],
+    contracts: (contracts.data ?? []) as { id: string; job_title: string | null; status: string }[],
+  };
+}
+
+export async function listContractShares(adminClient: LooseClient, employeeId: string): Promise<{ ready: boolean; contractIds: string[] }> {
+  const { data: contracts, error: readError } = await adminClient.from("tk_employment_contracts").select("id").eq("employee_id", employeeId);
+  if (readError) throw new Error("Contracten konden niet worden geladen");
+  const ids = ((contracts as { id: string }[] | null) ?? []).map((c) => c.id);
+  if (!ids.length) return { ready: true, contractIds: [] };
+  const { data, error } = await adminClient.from("tk_employee_contract_shares").select("contract_id").in("contract_id", ids);
+  if (error) {
+    if (isMissingPortalFunction(error)) return { ready: false, contractIds: [] };
+    throw new Error("Deelinstellingen konden niet worden geladen");
+  }
+  return { ready: true, contractIds: ((data as { contract_id: string }[] | null) ?? []).map((r) => r.contract_id) };
+}
+
+export async function setContractShared(adminClient: LooseClient, adminUserId: string, input: { contractId: string; shared: boolean }) {
+  const { data: contract, error: readError } = await adminClient.from("tk_employment_contracts").select("id,status").eq("id", input.contractId).maybeSingle();
+  if (readError || !contract) throw new Error("Contract niet gevonden");
+  if (input.shared && !["awaiting_signature", "signed"].includes(contract.status)) throw new Error("Alleen een ter ondertekening aangeboden of ondertekend contract kan gedeeld worden");
+  const shares = adminClient.from("tk_employee_contract_shares");
+  const { error } = input.shared
+    ? await shares.upsert({ contract_id: input.contractId, shared_by: adminUserId }, { onConflict: "contract_id", ignoreDuplicates: true })
+    : await shares.delete().eq("contract_id", input.contractId);
+  if (error) fail(error, "Delen aanpassen mislukt");
+  return { ok: true as const, shared: input.shared };
+}
+
+/** Re-checks the explicit share at download time. The plain text copy is not a signed PDF snapshot. */
+export async function myContractText(client: PortalClient, contractId: string): Promise<{ filename: string; text: string }> {
+  const { data, error } = await client.rpc("tk_my_contracts");
+  if (error) fail(error, "Contract kon niet worden geopend");
+  const contract = ((data as MyContract[] | null) ?? []).find(c => c.id === contractId);
+  if (!contract) throw new Error("Contract niet gevonden");
+  return {
+    filename: `arbeidsovereenkomst-${contractId}.txt`,
+    text: [contract.job_title ?? "Arbeidsovereenkomst", contract.body,
+      contract.employer_signed_at ? `Werkgever: ${contract.employer_signed_name ?? ""} — ${contract.employer_signed_at}` : "Nog niet ondertekend door werkgever",
+      contract.employee_signed_at ? `Medewerker: ${contract.employee_signed_name ?? ""} — ${contract.employee_signed_at}` : "Nog niet ondertekend door medewerker",
+    ].join("\n\n"),
+  };
 }

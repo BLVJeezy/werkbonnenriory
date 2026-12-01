@@ -77,8 +77,13 @@ export const computeDistance = createServerFn({ method: "POST" })
     if (!destination || !wo) return { km: null, branch: null };
     const cust = (wo as any).customers as { branch_id: string | null; branch_manual: boolean } | null;
     const o = await nearestOrigin(context.supabase, destination, cust?.branch_manual ? cust.branch_id : null);
-    if (o.km != null) await context.supabase.from("work_orders").update({ distance_km: o.km, branch_id: o.branchId }).eq("id", data.id);
-    if (o.branchId && wo.customer_id && !cust?.branch_manual) await context.supabase.from("customers").update({ branch_id: o.branchId }).eq("id", wo.customer_id);
+    // Personal employees cannot set administrative distance/branch fields, even through a calculation.
+    // They receive the computed value; admin and legacy crew caching keep their existing behaviour.
+    const { data: personalEmployee } = await context.supabase.from("tk_employees").select("id").eq("user_id", context.userId).maybeSingle();
+    const { data: admin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
+    const canCache = admin === true || !personalEmployee;
+    if (canCache && o.km != null) await context.supabase.from("work_orders").update({ distance_km: o.km, branch_id: o.branchId }).eq("id", data.id);
+    if (canCache && o.branchId && wo.customer_id && !cust?.branch_manual) await context.supabase.from("customers").update({ branch_id: o.branchId }).eq("id", wo.customer_id);
     return { km: o.km, branch: o.branchName };
   });
 

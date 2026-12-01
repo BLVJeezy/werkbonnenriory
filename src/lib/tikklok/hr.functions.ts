@@ -70,11 +70,18 @@ export const getMyHrFile = createServerFn({ method: "POST" })
       .order("created_at", { ascending: false });
     if (error) throw new Error("Kon documenten niet ophalen");
 
+    // A PIN must not become a backdoor to internal HR files: the same explicit document shares
+    // apply on a shared approved device. No contents or long-lived URLs for internal items.
+    const { data: shares, error: shareError } = await (supabaseAdmin as unknown as {
+      from: (name: string) => { select: (columns: string) => { in: (column: string, ids: string[]) => PromiseLike<{ data: { document_id: string }[] | null; error: unknown }> } };
+    }).from("tk_employee_document_shares").select("document_id").in("document_id", (docs ?? []).map(doc => doc.id));
+    if (shareError) throw new Error("Delen van personeelsdocumenten is nog niet geactiveerd");
+    const sharedIds = new Set((shares ?? []).map(s => s.document_id));
     const documents = await Promise.all(
-      (docs ?? []).map(async (doc) => {
+      (docs ?? []).filter(doc => sharedIds.has(doc.id)).map(async (doc) => {
         const { data: signed } = await supabaseAdmin.storage
           .from("tikklok-documents")
-          .createSignedUrl(doc.storage_path, 300);
+          .createSignedUrl(doc.storage_path, 60);
         const { storage_path: _omit, ...rest } = doc;
         return { ...rest, url: signed?.signedUrl ?? null };
       }),

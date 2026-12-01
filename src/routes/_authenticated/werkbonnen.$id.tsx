@@ -15,7 +15,7 @@ import { formatDuration, totalSeconds } from "@/lib/time";
 import { clearAppEntry, isRestoredWorkOrder } from "@/lib/cold-entry";
 import { SiteAddressFields } from "@/components/SiteAddressFields";
 import { destinationAddress, destinationLabel, destinationLines, formatAddress, type AddressParts, type SiteAddressParts } from "@/lib/address";
-import { usePerms, useRole } from "@/lib/use-role";
+import { useIsEmployee, usePerms, useRole } from "@/lib/use-role";
 import { billableHours, computeTotals, euro, VAT_RATES } from "@/lib/billing";
 import { noInterventionFee } from "@/lib/invoice";
 import { computeDistance } from "@/lib/distance.functions";
@@ -96,6 +96,7 @@ function Detail() {
   }, []);
 
   const role = useRole();
+  const personalEmployee = useIsEmployee();
   const [signing, setSigning] = useState(false);
   const basePerms = usePerms() ?? { showPrices: false, showContact: false, canPayment: false, showSigned: false };
   const perms = signing ? { ...basePerms, showPrices: false, canPayment: false } : basePerms;
@@ -160,7 +161,10 @@ function Detail() {
   });
 
   async function update(patch: Database["public"]["Tables"]["work_orders"]["Update"]) {
-    const { error } = await supabase.from("work_orders").update(patch).eq("id", id);
+    const { error } = personalEmployee
+      ? await (supabase as unknown as { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ error: { message: string } | null }> })
+          .rpc("tk_my_execute_work_order", { p_work_order_id: id, p_patch: patch })
+      : await supabase.from("work_orders").update(patch).eq("id", id);
     if (error) toast.error(error.message);
     refresh();
     // Een nieuw ingetypt project werd bij de klant bewaard: laat de projectenlijst meeverversen.

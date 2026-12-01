@@ -5,7 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CONTRACT_STATUS_LABEL } from "@/lib/employee-portal";
-import { getMyDocumentUrl, getMyFiles, getMyWork } from "@/lib/employee-portal.functions";
+import { getMyContractText, getMyDocumentUrl, getMyFiles, getMyWork } from "@/lib/employee-portal.functions";
 import { PortalNotice, PortalShell, dateOf, errorText, portalKeys } from "./shared";
 
 const size = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} kB`);
@@ -14,6 +14,7 @@ export function MyDocuments() {
   const fetchWork = useServerFn(getMyWork);
   const fetchFiles = useServerFn(getMyFiles);
   const fetchUrl = useServerFn(getMyDocumentUrl);
+  const fetchContract = useServerFn(getMyContractText);
   const [opening, setOpening] = useState<string | null>(null);
 
   const work = useQuery({ queryKey: portalKeys.work, queryFn: () => fetchWork() });
@@ -36,6 +37,19 @@ export function MyDocuments() {
     }
   }
 
+  async function downloadContract(contractId: string) {
+    setOpening(contractId);
+    try {
+      const { filename, text } = await fetchContract({ data: { contractId } });
+      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      const anchor = document.createElement("a");
+      anchor.href = url; anchor.download = filename; anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast.error(errorText(error, "Contract kon niet worden geopend"));
+    } finally { setOpening(null); }
+  }
+
   return (
     <PortalShell title="Mijn documenten" intro="Alleen jij en de beheerder zien deze documenten. Je kan ze bekijken en downloaden." back>
       {files.isPending && <PortalNotice kind="loading" />}
@@ -51,7 +65,7 @@ export function MyDocuments() {
                 {files.data.contracts.map((c) => (
                   <li key={c.id} className="rounded-lg border bg-card">
                     <details>
-                      <summary className="grid min-h-14 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4">
+                      <summary className="grid min-h-14 cursor-pointer gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-3">
                         <span className="min-w-0">
                           <span className="block truncate font-bold">{c.job_title || "Arbeidsovereenkomst"}</span>
                           <span className="block text-sm text-muted-foreground">
@@ -64,6 +78,9 @@ export function MyDocuments() {
                         </span>
                       </summary>
                       <div className="space-y-3 border-t p-4 text-sm">
+                        <Button type="button" variant="outline" className="h-11" disabled={opening === c.id} onClick={() => downloadContract(c.id)}>
+                          <Download className="size-4" />Contracttekst downloaden
+                        </Button>
                         <p className="whitespace-pre-wrap break-words">{c.body}</p>
                         <p className="text-muted-foreground">
                           {c.employer_signed_at ? `Werkgever: ${c.employer_signed_name ?? ""} op ${dateOf(c.employer_signed_at)}` : "Nog niet ondertekend door de werkgever"}

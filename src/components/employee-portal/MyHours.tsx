@@ -3,11 +3,10 @@ import { useServerFn } from "@tanstack/react-start";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { formatWorked, monthWindow, shiftMonth, summarizeHours } from "@/lib/employee-portal";
+import { currentPortalMonth, formatWorked, monthWindow, shiftMonth, summarizeHours } from "@/lib/employee-portal";
 import { getMyHoursWindow, getMyWork } from "@/lib/employee-portal.functions";
-import { PortalNotice, PortalShell, portalKeys, timeOf } from "./shared";
+import { PortalNotice, PortalShell, portalKeys, timeOf, usePortalNow } from "./shared";
 
-const currentMonth = () => shiftMonth(`${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`, 0);
 const monthLabel = (key: string) => {
   const [y, m] = key.split("-").map(Number);
   return new Date(y ?? 1970, (m ?? 1) - 1, 1).toLocaleDateString("nl-BE", { month: "long", year: "numeric" });
@@ -17,7 +16,8 @@ const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString
 export function MyHours() {
   const fetchWork = useServerFn(getMyWork);
   const fetchHours = useServerFn(getMyHoursWindow);
-  const [month, setMonth] = useState(currentMonth);
+  const [month, setMonth] = useState(currentPortalMonth);
+  const now = usePortalNow();
   const window = monthWindow(month);
 
   const work = useQuery({ queryKey: portalKeys.work, queryFn: () => fetchWork() });
@@ -25,14 +25,15 @@ export function MyHours() {
     queryKey: portalKeys.hours(window.from, window.to),
     queryFn: () => fetchHours({ data: window }),
     enabled: work.data?.status === "ok",
+    refetchInterval: 10_000,
   });
 
   if (work.isPending) return <PortalShell title="Mijn uren" back><PortalNotice kind="loading" /></PortalShell>;
   if (work.isError) return <PortalShell title="Mijn uren" back><PortalNotice kind="error" /></PortalShell>;
   if (work.data.status !== "ok") return <PortalShell title="Mijn uren" back><PortalNotice kind={work.data.status} /></PortalShell>;
 
-  const summary = hours.data ? summarizeHours(hours.data, Date.now()) : null;
-  const isCurrent = month === currentMonth();
+  const summary = hours.data ? summarizeHours(hours.data, now) : null;
+  const isCurrent = month === currentPortalMonth(new Date(now));
 
   return (
     <PortalShell title="Mijn uren" intro="Je geregistreerde in- en uittikken. Klopt er iets niet, meld het aan de beheerder." back>

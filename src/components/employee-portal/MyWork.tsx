@@ -5,17 +5,10 @@ import { CalendarDays, Camera, ChevronRight, Clock, FolderOpen, Mail, Timer, Use
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { formatWorked, summarizeHours } from "@/lib/employee-portal";
+import { currentPortalWeek, formatWorked, summarizeHours } from "@/lib/employee-portal";
 import { clockMyself, getMyHoursWindow, getMyWork } from "@/lib/employee-portal.functions";
 import { useEmployeeCrews, usePortalSections } from "@/lib/use-role";
-import { PortalNotice, PortalShell, errorText, portalKeys, timeOf } from "./shared";
-
-/** Monday 00:00 of this week up to next Monday, in device time. */
-function thisWeek(now: Date) {
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
-  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7);
-  return { from: start.toISOString(), to: end.toISOString() };
-}
+import { PortalNotice, PortalShell, errorText, portalKeys, timeOf, usePortalNow } from "./shared";
 
 function Tile({ to, icon, title, text }: { to: "/kalender" | "/mijn-uren" | "/mijn-documenten" | "/nieuwsbrieven" | "/klanten" | "/fotos"; icon: ReactNode; title: string; text: string }) {
   return (
@@ -37,15 +30,16 @@ export function MyWork() {
   const clock = useServerFn(clockMyself);
   const sections = usePortalSections();
   const { activeCrewId, allowedCrews } = useEmployeeCrews();
-  const week = thisWeek(new Date());
+  const now = usePortalNow();
+  const week = currentPortalWeek(new Date(now));
 
-  const work = useQuery({ queryKey: portalKeys.work, queryFn: () => fetchWork(), refetchInterval: 60_000 });
+  const work = useQuery({ queryKey: portalKeys.work, queryFn: () => fetchWork(), refetchInterval: 10_000 });
   const ready = work.data?.status === "ok";
   const hours = useQuery({
     queryKey: portalKeys.hours(week.from, week.to),
     queryFn: () => fetchHours({ data: week }),
     enabled: ready,
-    refetchInterval: 60_000,
+    refetchInterval: 10_000,
   });
 
   const tik = useMutation({
@@ -64,7 +58,7 @@ export function MyWork() {
 
   const { name, openClockIn } = work.data;
   const clockedIn = openClockIn !== null;
-  const weekTotal = hours.data ? summarizeHours(hours.data, Date.now()).totalMs : null;
+  const weekTotal = hours.data ? summarizeHours(hours.data, now).totalMs : null;
   const activeCrew = allowedCrews.find((c) => c.id === activeCrewId);
 
   return (

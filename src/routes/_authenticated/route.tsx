@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useRole, useRoleError, useLargeText, usePerms, useEmployeeCrews, usePortalSections } from "@/lib/use-role";
+import { employeePathAllowed } from "@/lib/employee-portal";
 import { switchMyActiveCrew } from "@/lib/employee-crew.functions";
 import { largeTextOn, textSizeStatus, readDeviceChoice, writeDeviceChoice, type DeviceChoice } from "@/lib/text-size";
 import {
@@ -120,6 +121,7 @@ function Layout() {
   const { pathname } = useLocation();
   const fullScreen = pathname === '/medewerkers';
   const currentMeta = PAGE_META.find((m) => pathname.startsWith(m.prefix));
+  const personalAllowed = employeePathAllowed(pathname, sections, !!perms?.showSigned);
   const marketingAllowed = ["/nieuwsbrieven", "/fotos", "/klanten"].some((p) => pathname.startsWith(p));
   useEffect(() => {
     if (role === "marketing" && !marketingAllowed) navigate({ to: "/nieuwsbrieven", replace: true });
@@ -448,8 +450,8 @@ function Layout() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <GlobalSearch />
-              {role === "technician" && allowedCrews.length > 1 && (
+              {!sections.personal && <GlobalSearch />}
+              {role === "technician" && (allowedCrews.length > 1 || (!activeCrewId && allowedCrews.length > 0)) && (
                 <label className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   <span className="hidden sm:inline">Actieve ploeg:</span>
                   <select
@@ -525,6 +527,11 @@ function Layout() {
           </main>
         ) : role === null ? (
           <main className="mx-auto max-w-xl px-4 py-12 text-center text-sm text-muted-foreground">Laden…</main>
+        ) : !personalAllowed ? (
+          <main className="mx-auto max-w-xl px-4 py-12 text-center">
+            <p role="alert">Deze pagina is niet aan jou toegewezen.</p>
+            <Button asChild variant="outline" className="mt-4"><Link to="/mijn-werk">Naar mijn werk</Link></Button>
+          </main>
         ) : role === "marketing" && !marketingAllowed ? (
           <main className="mx-auto max-w-xl px-4 py-12 text-center">
             <p className="font-semibold">Deze pagina is niet beschikbaar voor jouw account.</p>

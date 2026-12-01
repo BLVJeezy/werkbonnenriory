@@ -19,13 +19,14 @@ function useMe() {
       if (roles?.some((r) => r.role === "admin")) return { role: "admin" as const, perms: ALL, largeText: false, ...emptyCrews };
       const hasMarketing = !!roles?.some((r) => r.role === "marketing");
       // A personal employee login keeps its own pages; marketing is then an extra, not a separate account.
-      const { data: emp } = await supabase
+      const { data: emp, error: employeeError } = await supabase
         .from("tk_employees")
         .select("id, current_technician_id, active")
         .eq("user_id", u.user.id)
         .maybeSingle();
+      if (employeeError) throw employeeError;
       const employee = emp?.active ? emp : null;
-      if (hasMarketing && !employee) return { role: "marketing" as const, perms: { showPrices: false, showContact: true, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
+      if (hasMarketing && !emp) return { role: "marketing" as const, perms: { showPrices: false, showContact: true, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
       if (!employee && roles?.some((r) => r.role === "customer")) return { role: "customer" as const, perms: { showPrices: false, showContact: false, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
       const { data: t } = await supabase
         .from("technicians")
@@ -41,15 +42,17 @@ function useMe() {
           .from("tk_employee_crews")
           .select("technician_id")
           .eq("employee_id", employee.id);
-        const ids = [...new Set([...(links ?? []).map((l) => l.technician_id), ...(employee.current_technician_id ? [employee.current_technician_id] : [])])];
+        const ids = [...new Set((links ?? []).map((l) => l.technician_id))];
         if (ids.length > 0) {
           const { data: list } = await supabase
             .from("technicians")
             .select("id, name, color, show_prices, show_contact, can_payment, show_signed, large_text")
             .in("id", ids)
+            .eq("external_planning", false)
             .order("name");
           allowedCrews = (list ?? []).map((c) => ({ id: c.id, name: c.name, color: c.color }));
           crew = (list ?? []).find((c) => c.id === employee.current_technician_id) ?? null;
+          if (!crew) activeCrewId = null;
         }
       }
       return {
@@ -63,8 +66,8 @@ function useMe() {
         largeText: !!crew?.large_text,
         activeCrewId,
         allowedCrews,
-        isEmployee: !!employee,
-        marketing: !!employee && hasMarketing,
+        isEmployee: !!employee && !t,
+        marketing: !!employee && !t && hasMarketing,
       };
     },
   });

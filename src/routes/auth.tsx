@@ -11,9 +11,9 @@ export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
       { title: "Inloggen — Riory Werkbonnen" },
-      { name: "description", content: "Log in om werkbonnen te beheren." },
+      { name: "description", content: "Persoonlijk aanmelden bij Riory Werkbonnen voor je werk, uren en gedeelde documenten." },
       { property: "og:title", content: "Inloggen — Riory Werkbonnen" },
-      { property: "og:description", content: "Log in om werkbonnen te beheren." },
+      { property: "og:description", content: "Persoonlijk aanmelden bij Riory Werkbonnen voor je werk, uren en gedeelde documenten." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -62,6 +62,14 @@ function AuthPage() {
           window.location.assign("https://www.riory.be/klantportaal");
           return;
         }
+        if (!roles?.some((r) => r.role === "admin")) {
+          const { data: employee, error: employeeError } = await supabase.from("tk_employees").select("id,active").eq("user_id", me.user.id).maybeSingle();
+          const { data: crewLogin } = await supabase.from("technicians").select("id").eq("user_id", me.user.id).maybeSingle();
+          if (!employeeError && employee?.active && !crewLogin) {
+            navigate({ to: "/mijn-werk" });
+            return;
+          }
+        }
       }
       navigate({ to: "/dashboard" });
     } else {
@@ -85,11 +93,11 @@ function AuthPage() {
             Riory <span className="text-primary">Werkbonnen</span>
           </h1>
           <p className="text-sm text-muted-foreground">
-            {mode === "in" ? "Meld je aan met je ploegnaam of e-mailadres." : mode === "reset" ? "Vraag een herstelmail aan voor je wachtwoord." : "Kies een nieuw wachtwoord voor je account."}
+            {mode === "in" ? "Meld je aan met je persoonlijke naam, ploegnaam of e-mailadres." : mode === "reset" ? "Vraag een herstelmail aan voor je wachtwoord." : "Kies een nieuw wachtwoord voor je account."}
           </p>
         </div>
         {mode !== "new" && <div className="space-y-1.5">
-          <Label htmlFor="email">Naam ploeg of e-mail</Label>
+          <Label htmlFor="email">Naam of e-mail</Label>
           <Input id="email" type="text" className="h-10" autoCapitalize="none" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>}
         {mode !== "reset" && <div className="space-y-1.5">

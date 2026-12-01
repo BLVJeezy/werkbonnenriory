@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Verzonnen gegevens: de serverfuncties en de rol worden hier nagebootst, er is geen echte login of database.
 const api = vi.hoisted(() => ({
-  getMyWork: vi.fn(), clockMyself: vi.fn(), getMyHoursWindow: vi.fn(), getMyFiles: vi.fn(), getMyDocumentUrl: vi.fn(),
+  getMyWork: vi.fn(), clockMyself: vi.fn(), getMyHoursWindow: vi.fn(), getMyFiles: vi.fn(), getMyDocumentUrl: vi.fn(), getMyContractText: vi.fn(),
   sections: { personal: true, tasks: true, marketing: false },
   crews: { activeCrewId: "c1" as string | null, allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] },
 }));
@@ -31,6 +31,7 @@ beforeEach(() => {
   api.clockMyself.mockReset().mockResolvedValue({ action: "in", clockIn: "2026-11-30T07:00:00Z", clockOut: null });
   api.getMyFiles.mockReset().mockResolvedValue({ documents: [], contracts: [] });
   api.getMyDocumentUrl.mockReset();
+  api.getMyContractText.mockReset();
 });
 afterEach(cleanup);
 

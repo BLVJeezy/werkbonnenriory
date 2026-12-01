@@ -26,13 +26,15 @@ export const ids = {
   docA2: "00000000-0000-4000-8000-0000000000d2",
   docB1: "00000000-0000-4000-8000-0000000000d3",
   docInactive: "00000000-0000-4000-8000-0000000000d4",
+  contractA: "00000000-0000-4000-8000-0000000000b1",
+  contractB: "00000000-0000-4000-8000-0000000000b2",
   woCrew1: "00000000-0000-4000-8000-0000000000f1",
   woCrew2: "00000000-0000-4000-8000-0000000000f2",
   woCrew1Signed: "00000000-0000-4000-8000-0000000000f3",
   woCrewAccount: "00000000-0000-4000-8000-0000000000f4",
 } as const;
 
-const baseSchema = `
+export const fixtureSchema = `
 CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE SCHEMA auth; CREATE SCHEMA storage;
 GRANT USAGE ON SCHEMA public, auth, storage TO anon, authenticated, service_role;
@@ -47,11 +49,12 @@ CREATE FUNCTION public.has_role(_user_id uuid, _role public.app_role) RETURNS bo
   SELECT EXISTS (SELECT 1 FROM public.user_roles WHERE user_id = _user_id AND role = _role) $$;
 CREATE POLICY "own roles readable" ON public.user_roles FOR SELECT TO authenticated USING (user_id = auth.uid());
 
-CREATE TABLE public.technicians (id uuid PRIMARY KEY, name text NOT NULL, user_id uuid, show_signed boolean NOT NULL DEFAULT false);
+CREATE TABLE public.technicians (id uuid PRIMARY KEY, name text NOT NULL, user_id uuid, show_signed boolean NOT NULL DEFAULT false, external_planning boolean NOT NULL DEFAULT false, can_payment boolean NOT NULL DEFAULT false,
+  color text, show_prices boolean NOT NULL DEFAULT false, show_contact boolean NOT NULL DEFAULT false, large_text boolean NOT NULL DEFAULT false);
 GRANT SELECT ON public.technicians TO authenticated; GRANT ALL ON public.technicians TO service_role;
 CREATE TABLE public.tk_employees (id uuid PRIMARY KEY, name text NOT NULL, pin text NOT NULL DEFAULT 'x', active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(), user_id uuid UNIQUE, current_technician_id uuid REFERENCES public.technicians(id) ON DELETE SET NULL);
-GRANT SELECT ON public.tk_employees TO authenticated; GRANT ALL ON public.tk_employees TO service_role;
+GRANT SELECT(id,name,active,created_at,user_id,current_technician_id) ON public.tk_employees TO authenticated; GRANT ALL ON public.tk_employees TO service_role;
 ALTER TABLE public.tk_employees ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tk_admin_read ON public.tk_employees FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'));
 CREATE POLICY "employee read own record" ON public.tk_employees FOR SELECT TO authenticated USING (user_id = auth.uid());
@@ -81,6 +84,17 @@ CREATE TABLE public.tk_employee_crew_assignments (id uuid PRIMARY KEY DEFAULT ge
   technician_id uuid NOT NULL REFERENCES public.technicians(id) ON DELETE CASCADE, started_at timestamptz NOT NULL DEFAULT now(), ended_at timestamptz, assigned_by uuid, note text);
 GRANT ALL ON public.tk_employee_crews, public.tk_employee_crew_assignments TO service_role;
 ALTER TABLE public.tk_employee_crews ENABLE ROW LEVEL SECURITY; ALTER TABLE public.tk_employee_crew_assignments ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ON public.tk_employee_crews TO authenticated;
+CREATE POLICY "employee read own allowed crews" ON public.tk_employee_crews FOR SELECT TO authenticated USING (
+  EXISTS(SELECT 1 FROM public.tk_employees e WHERE e.id=tk_employee_crews.employee_id AND e.user_id=auth.uid())
+);
+ALTER TABLE public.technicians ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "tech own" ON public.technicians FOR SELECT TO authenticated USING(user_id=auth.uid());
+CREATE POLICY "admin technician read" ON public.technicians FOR SELECT TO authenticated USING(public.has_role(auth.uid(),'admin'));
+CREATE POLICY "employee read allowed technicians" ON public.technicians FOR SELECT TO authenticated USING(
+  EXISTS(SELECT 1 FROM public.tk_employee_crews ec JOIN public.tk_employees e ON e.id=ec.employee_id
+    WHERE ec.technician_id=technicians.id AND e.user_id=auth.uid() AND e.active)
+);
 
 CREATE FUNCTION public.my_technician_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT COALESCE((SELECT id FROM public.technicians WHERE user_id = auth.uid() LIMIT 1),
@@ -91,7 +105,7 @@ CREATE FUNCTION public.my_crew_sees_signed() RETURNS boolean LANGUAGE sql STABLE
 CREATE TABLE public.work_orders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), technician_id uuid REFERENCES public.technicians(id), status text NOT NULL DEFAULT 'toegewezen',
   customer_name text NOT NULL DEFAULT '', description text NOT NULL DEFAULT '', scheduled_date date, sort_order integer, urgent boolean NOT NULL DEFAULT false,
   work_notes text, warranty boolean NOT NULL DEFAULT false, signature text, signed_name text, signed_at timestamptz, paid_amount numeric, paid_method text, paid_at timestamptz,
-  number integer, distance_km numeric, not_needed boolean NOT NULL DEFAULT false);
+  number integer, distance_km numeric, not_needed boolean NOT NULL DEFAULT false, no_intervention boolean DEFAULT false, no_answer_at timestamptz);
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.work_orders TO authenticated; GRANT ALL ON public.work_orders TO service_role;
 ALTER TABLE public.work_orders ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "admin all" ON public.work_orders FOR ALL TO authenticated USING (public.has_role(auth.uid(), 'admin')) WITH CHECK (public.has_role(auth.uid(), 'admin'));
@@ -102,13 +116,24 @@ CREATE FUNCTION public.assign_work_order_number_on_complete() RETURNS trigger LA
 BEGIN IF NEW.status = 'afgetekend' AND NEW.number IS NULL THEN NEW.number := 1001; END IF; RETURN NEW; END $$;
 CREATE TRIGGER assign_work_order_number_on_complete BEFORE UPDATE ON public.work_orders FOR EACH ROW EXECUTE FUNCTION public.assign_work_order_number_on_complete();
 
+CREATE TABLE public.invoices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), work_order_id uuid);
+GRANT ALL ON public.invoices TO service_role;
+CREATE FUNCTION public.tech_reopen_work_order(_id uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.work_orders WHERE id = _id AND technician_id = public.my_technician_id()) THEN RAISE EXCEPTION 'Geen toegang tot deze bon'; END IF;
+  IF EXISTS (SELECT 1 FROM public.work_orders WHERE id = _id AND paid_at IS NOT NULL) THEN RAISE EXCEPTION 'Afgerekende bonnen kunnen niet heropend worden'; END IF;
+  IF EXISTS (SELECT 1 FROM public.invoices WHERE work_order_id = _id) THEN RAISE EXCEPTION 'Er is al een factuur voor deze bon'; END IF;
+  UPDATE public.work_orders SET status = 'toegewezen', signature = NULL, signed_name = NULL, signed_at = NULL WHERE id = _id AND status = 'afgetekend';
+END $$;
+REVOKE ALL ON FUNCTION public.tech_reopen_work_order(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.tech_reopen_work_order(uuid) TO authenticated;
 CREATE TABLE storage.objects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text NOT NULL, name text NOT NULL);
 GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO authenticated; GRANT ALL ON storage.objects TO service_role;
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "tk_admin_storage_read" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'tikklok-documents' AND public.has_role(auth.uid(), 'admin'));
 `;
 
-const seed = `
+export const fixtureSeed = `
 INSERT INTO public.user_roles (user_id, role) VALUES
   ('${ids.admin}', 'admin'), ('${ids.userA}', 'technician'), ('${ids.userB}', 'technician'), ('${ids.userInactive}', 'technician'),
   ('${ids.userMarketingEmployee}', 'technician'), ('${ids.userMarketingEmployee}', 'marketing'),
@@ -132,10 +157,12 @@ INSERT INTO storage.objects (bucket_id, name) VALUES
   ('andere-bucket', '${ids.empA}/attest.pdf');
 INSERT INTO public.tk_employee_document_shares (document_id, shared_by) VALUES
   ('${ids.docA1}', '${ids.admin}'), ('${ids.docB1}', '${ids.admin}'), ('${ids.docInactive}', '${ids.admin}');
-INSERT INTO public.tk_employment_contracts (employee_id, status, job_title, body) VALUES
-  ('${ids.empA}', 'draft', 'Concept A', 'concept'), ('${ids.empA}', 'awaiting_signature', 'Te tekenen A', 'tekst'),
-  ('${ids.empA}', 'signed', 'Getekend A', 'tekst'), ('${ids.empA}', 'archived', 'Archief A', 'oud'),
-  ('${ids.empB}', 'signed', 'Getekend B', 'tekst');
+INSERT INTO public.tk_employment_contracts (id, employee_id, status, job_title, body) VALUES
+  (gen_random_uuid(), '${ids.empA}', 'draft', 'Concept A', 'concept'), ('${ids.contractA}', '${ids.empA}', 'awaiting_signature', 'Te tekenen A', 'tekst'),
+  (gen_random_uuid(), '${ids.empA}', 'signed', 'Getekend A', 'tekst'), (gen_random_uuid(), '${ids.empA}', 'archived', 'Archief A', 'oud'),
+  ('${ids.contractB}', '${ids.empB}', 'signed', 'Getekend B', 'tekst');
+INSERT INTO public.tk_employee_contract_shares (contract_id, shared_by)
+  SELECT id, '${ids.admin}' FROM public.tk_employment_contracts WHERE status <> 'archived';
 INSERT INTO public.work_orders (id, technician_id, status, customer_name, description, scheduled_date) VALUES
   ('${ids.woCrew1}', '${ids.crew1}', 'toegewezen', 'Klant één', 'Ontstoppen', '2030-01-10'),
   ('${ids.woCrew2}', '${ids.crew2}', 'toegewezen', 'Klant twee', 'Camera-inspectie', '2030-01-10'),
@@ -156,9 +183,9 @@ export type PortalDb = {
 
 export async function createPortalDb(): Promise<PortalDb> {
   const db = new PGlite();
-  await db.exec(baseSchema);
+  await db.exec(fixtureSchema);
   await db.exec(migration);
-  await db.exec(seed);
+  await db.exec(fixtureSeed);
   const run = async <T>(role: string, userId: string, sql: string) => {
     await db.exec(`SET ROLE ${role}; SELECT set_config('request.jwt.claim.sub', '${userId}', false);`);
     try {

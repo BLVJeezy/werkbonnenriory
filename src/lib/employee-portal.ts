@@ -33,6 +33,7 @@ export function clockErrorMessage(error: PortalError, name?: string): string {
   if (raw.includes("TK_ALREADY_IN")) return name ? `${who} is al ingetikt` : "Je bent al ingetikt";
   if (raw.includes("TK_NOT_IN")) return name ? `${who} is niet ingetikt` : "Je bent niet ingetikt";
   if (raw.includes("TK_NO_EMPLOYEE") || raw.includes("TK_NOT_ACTIVE")) return "Geen actieve medewerker gevonden voor deze login";
+  if (raw.includes("TK_MULTIPLE_OPEN")) return "Er zijn meerdere open klokregistraties. Vraag de beheerder dit na te kijken.";
   if (raw.includes("TK_INVALID_ACTION")) return "Ongeldige actie";
   return "Tikken mislukt. Probeer opnieuw.";
 }
@@ -68,17 +69,43 @@ export function formatWorked(ms: number): string {
   return h === 0 ? `${m} min` : `${h} u ${String(m).padStart(2, "0")}`;
 }
 
-/** First instant of a month and of the next one, for a "YYYY-MM" key in local device time. */
+/** Midnight in Brussels, independent of the employee's device timezone (including DST). */
+export function brusselsMidnight(day: string): string {
+  const base = new Date(`${day}T00:00:00Z`).getTime();
+  if (!Number.isFinite(base)) throw new Error("Ongeldige dag");
+  let instant = base;
+  const formatter = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Brussels", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  for (let pass = 0; pass < 3; pass++) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(p => [p.type, p.value]));
+    const wall = Date.UTC(Number(parts["year"]), Number(parts["month"]) - 1, Number(parts["day"]), Number(parts["hour"]), Number(parts["minute"]), Number(parts["second"]));
+    instant += base - wall;
+  }
+  return new Date(instant).toISOString();
+}
+
+export function currentPortalMonth(now = new Date()): string {
+  return dayKey(now.toISOString()).slice(0, 7);
+}
+
 export function monthWindow(monthKey: string): { from: string; to: string } {
   const [y, m] = monthKey.split("-").map(Number);
-  if (!y || !m || m < 1 || m > 12) throw new Error("Ongeldige maand");
-  return { from: new Date(y, m - 1, 1).toISOString(), to: new Date(y, m, 1).toISOString() };
+  if (!y || !m || m < 1 || m > 12 || !/^\d{4}-\d{2}$/.test(monthKey)) throw new Error("Ongeldige maand");
+  return { from: brusselsMidnight(`${monthKey}-01`), to: brusselsMidnight(`${shiftMonth(monthKey, 1)}-01`) };
+}
+
+export function currentPortalWeek(now = new Date()): { from: string; to: string } {
+  const day = dayKey(now.toISOString());
+  const noon = new Date(`${day}T12:00:00Z`);
+  noon.setUTCDate(noon.getUTCDate() - (noon.getUTCDay() + 6) % 7);
+  const from = brusselsMidnight(noon.toISOString().slice(0, 10));
+  noon.setUTCDate(noon.getUTCDate() + 7);
+  return { from, to: brusselsMidnight(noon.toISOString().slice(0, 10)) };
 }
 
 export function shiftMonth(monthKey: string, delta: number): string {
   const [y, m] = monthKey.split("-").map(Number);
-  const d = new Date(y ?? 1970, (m ?? 1) - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const d = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 export type PortalIdentity = {
@@ -108,3 +135,12 @@ export const CONTRACT_STATUS_LABEL: Record<string, string> = {
   awaiting_signature: "Wacht op ondertekening",
   signed: "Ondertekend",
 };
+
+/** UX gate only; every data action remains independently protected on the server/database. */
+export function employeePathAllowed(path: string, sections: ReturnType<typeof portalSections>, showSigned: boolean): boolean {
+  if (!sections.personal) return true; // Preserve other account types' existing navigation.
+  if (["/mijn-werk", "/mijn-uren", "/mijn-documenten", "/handleiding", "/dashboard"].includes(path)) return true;
+  if (sections.tasks && (path === "/kalender" || path.startsWith("/werkbonnen/"))) return true;
+  if (sections.tasks && showSigned && path === "/afgewerkte-werkbonnen") return true;
+  return sections.marketing && ["/nieuwsbrieven", "/fotos", "/klanten"].some(p => path === p || path.startsWith(`${p}/`));
+}
