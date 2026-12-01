@@ -33,7 +33,18 @@ export function normalizeVat(value: string | null | undefined): string | null {
   const digits = s.startsWith("BE") ? s.slice(2) : s;
   return /^[01]\d{9}$/.test(digits) ? `BE${digits}` : null;
 }
-const VAT_IN_TEXT = /\bBE[ -]?[01]\d{3}[ .]?\d{3}[ .]?\d{3}\b/gi;
+/**
+ * Page 1 prints the enterprise numbers as "(BE)-0123.456.789" (also "BE 0123.456.789") next to or
+ * right below an explicit VAT label. Only such a labelled number counts; the country code is
+ * required. A number in that form without a label is never used, and makes the page doubtful
+ * unless it repeats a labelled one.
+ */
+const VAT_VALUE = String.raw`(?:\(BE\)|BE)[\s.-]{0,3}[01]\d{3}[ .]?\d{3}[ .]?\d{3}`;
+const VAT_LABEL = String.raw`(?:btw|b\.t\.w\.?|tva|vat|ondernemingsnummer|ondernemingsnr\.?)(?:[-\s]?(?:nummer|nr\.?|n°|id))?`;
+const LABELLED_VAT = new RegExp(String.raw`(?<![a-z0-9])${VAT_LABEL}\s?[:.]?\s?(${VAT_VALUE})(?!\d)`, "gi");
+const VAT_LABEL_ONLY = new RegExp(String.raw`^${VAT_LABEL}\s?[:.]?$`, "i");
+const VAT_VALUE_ONLY = new RegExp(`^${VAT_VALUE}$`, "i");
+const ANY_VAT = new RegExp(String.raw`(?<![a-z0-9])${VAT_VALUE}(?!\d)`, "gi");
 const CORRECTION = /correctie|regularisatie|rechtzetting|herberekening|creditnota|tegenboeking/i;
 const MONTHS = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
 
@@ -74,14 +85,25 @@ export function shortInvoiceNumber(full: string): string | null {
   const last = groups?.[groups.length - 1]?.replace(/^0+/, "");
   return last ? last : null;
 }
-export function printedNumberMatches(printed: string | null, full: string | null): "exact" | "alias" | null {
+/**
+ * How the number printed on page 1 relates to the full number of the Peppol document.
+ * - "exact": the same after removing spaces and case.
+ * - "year_serial": the full number is ten digits, the four-digit year of the invoice date followed
+ *   by a six-digit serial ("2031005147"), and page 1 prints exactly those six digits, zero-padded
+ *   ("005147"). Reversible: year of the invoice date + printed number gives the full number back.
+ *   Not "5147", not another year, not a longer or shorter number.
+ * - "alias": for a number with separators only, its last group of digits without leading zeros.
+ * The caller accepts a short form only when the journal pages carry the full number.
+ */
+export function printedNumberMatches(printed: string | null, full: string | null, invoiceDate?: string | null): "exact" | "year_serial" | "alias" | null {
   const p = normalizeInvoiceNumber(printed), f = normalizeInvoiceNumber(full);
   if (!p || !f) return null;
   if (p === f) return "exact";
+  if (/^\d{10}$/.test(f)) return /^\d{6}$/.test(p) && f.slice(4) === p && /^\d{4}-\d{2}-\d{2}$/.test(invoiceDate ?? "") && f.slice(0, 4) === (invoiceDate ?? "").slice(0, 4) ? "year_serial" : null;
   return /^\d+$/.test(p) && p.replace(/^0+/, "") !== "" && p.replace(/^0+/, "") === shortInvoiceNumber(f) ? "alias" : null;
 }
 
-type Line = { y: number; items: Required<AnnexItem>[]; text: string };
+type Line = { y: number; items: Item[]; text: string };
 function linesOf(page: AnnexPage): Line[] {
   const items = page.items.filter((i) => i.str.trim() !== "").map((i) => ({ str: i.str.trim(), x: i.x, y: i.y, w: i.w ?? 0 }));
   items.sort((a, b) => b.y - a.y || a.x - b.x);
@@ -94,33 +116,67 @@ function linesOf(page: AnnexPage): Line[] {
   return lines;
 }
 
+type Item = Required<AnnexItem>;
 const LABELS: { key: "printedNumber" | "invoiceDate" | "period"; re: RegExp }[] = [
   { key: "printedNumber", re: /^(factuur)?(nummer|nr\.?)$/i }, { key: "invoiceDate", re: /^(factuur)?datum$/i }, { key: "period", re: /^(loon)?periode$/i },
 ];
-/** Page 1: number, date and pay period stand as labels side by side with their values in the same columns on the next line. */
+/** A value starts within this distance (points) left or right of the start of its label. */
+const HEADER_WINDOW = 12;
+/** The values stand one baseline below the labels: between these distances (points). A row further down (the dossier row) is not invoice data. */
+const HEADER_BAND = { min: 8, max: 21 };
+/**
+ * Page 1. The labels number / date / pay period stand on one row, each exactly once, in that order;
+ * other text of the page (logo block on the left, strings far right) may share that row. The values
+ * are the single row in a narrow band below the labels where each of the three label columns holds
+ * exactly one item that reads as a number, a date and a period. Text outside the three column
+ * windows and rows that do not form such a triplet are skipped; two triplets are refused.
+ */
 function readInvoicePage(lines: Line[], issue: (code: string, detail?: string) => void): InvoicePage {
   const out: InvoicePage = { vats: [], printedNumber: null, invoiceDate: null, period: null, directDebit: false };
-  const vats = new Set<string>();
+  const labelled = new Set<string>(), seen = new Set<string>();
+  let headerRows = 0;
+  const valueOf = (key: "printedNumber" | "invoiceDate" | "period", item: Item, row: Line): string | null => {
+    if (key === "printedNumber") return /^[A-Z0-9][A-Z0-9./-]{0,39}$/i.test(item.str) && /\d/.test(item.str) ? item.str : null;
+    if (key === "invoiceDate") return dateOf(item.str);
+    const next = row.items[row.items.indexOf(item) + 1];
+    return periodOf(item.str) ?? (next && next.x - (item.x + item.w) <= 6 ? periodOf(`${item.str} ${next.str}`) : null);
+  };
   lines.forEach((line, index) => {
-    for (const m of line.text.match(VAT_IN_TEXT) ?? []) { const v = normalizeVat(m); if (v) vats.add(v); }
+    for (const m of line.text.matchAll(LABELLED_VAT)) { const v = normalizeVat(m[1]); if (v) labelled.add(v); }
+    for (const item of line.items) {
+      if (!VAT_VALUE_ONLY.test(item.str)) continue;
+      // A label right above the number, in the same column, that does not already have its own number next to it.
+      const above = lines.slice(0, index).some((l) => l.y - line.y > 0 && l.y - line.y <= 16 && l.items.some((i, n) => VAT_LABEL_ONLY.test(i.str) && Math.abs(i.x - item.x) <= HEADER_WINDOW && !VAT_VALUE_ONLY.test(l.items[n + 1]?.str ?? "")));
+      const v = normalizeVat(item.str); if (above && v) labelled.add(v);
+    }
+    for (const m of line.text.match(ANY_VAT) ?? []) { const v = normalizeVat(m); if (v) seen.add(v); }
     if (/\bgedomicilieerd\b/i.test(line.text)) out.directDebit = true;
     if (CORRECTION.test(line.text)) issue("correction", line.text.slice(0, 60));
-    const labels = line.items.map((item) => ({ item, key: LABELS.find((l) => l.re.test(item.str.replace(/:$/, "")))?.key })).filter((l) => l.key);
-    if (labels.length < 2) return;
-    const values = lines[index + 1];
-    if (!values || line.y - values.y > 40) { issue("header_unreadable", "kolommen"); return; }
-    const starts = line.items.map((i) => i.x);
-    for (const { item, key } of labels) {
-      const next = starts.filter((x) => x > item.x).sort((a, b) => a - b)[0] ?? Infinity;
-      const text = values.items.filter((v) => v.x >= item.x - 15 && v.x < next - 15).map((v) => v.str).join(" ").trim();
-      const value = key === "printedNumber" ? (/^[\w./-]{1,40}$/.test(text) ? text : null) : key === "invoiceDate" ? dateOf(text) : periodOf(text);
-      if (!key) continue;
-      if (!value) issue("header_unreadable", key);
-      else if (out[key] && out[key] !== value) issue("header_ambiguous", key);
-      else out[key] = value;
+
+    const found = LABELS.map((l) => ({ key: l.key, items: line.items.filter((i) => l.re.test(i.str.replace(/:$/, ""))) }));
+    if (found.filter((f) => f.items.length).length < 2) return;
+    headerRows++;
+    const [n, d, p] = found.map((f) => f.items[0]);
+    if (found.some((f) => f.items.length !== 1) || !n || !d || !p || !(n.x < d.x && d.x < p.x)) { issue("header_unreadable", "kolommen"); return; }
+    const band = lines.filter((v) => line.y - v.y >= HEADER_BAND.min && line.y - v.y <= HEADER_BAND.max);
+    const triplets: Record<"printedNumber" | "invoiceDate" | "period", string>[] = [];
+    let doubtful = false;
+    for (const row of band) {
+      const hits = found.map((f) => { const label = f.items[0] as Item; return row.items.filter((i) => Math.abs(i.x - label.x) <= HEADER_WINDOW).map((i) => valueOf(f.key, i, row)).filter((v): v is string => v !== null); });
+      if (hits.some((h) => h.length === 0)) continue; // unrelated text on this baseline
+      if (hits.some((h) => h.length > 1)) { doubtful = true; continue; }
+      triplets.push({ printedNumber: hits[0]?.[0] ?? "", invoiceDate: hits[1]?.[0] ?? "", period: hits[2]?.[0] ?? "" });
+    }
+    const values = triplets[0];
+    if (doubtful || triplets.length > 1) { issue("header_ambiguous", "waarden"); return; }
+    if (!values) { issue("header_unreadable", "waarden"); return; }
+    for (const key of ["printedNumber", "invoiceDate", "period"] as const) {
+      if (out[key] && out[key] !== values[key]) issue("header_ambiguous", key); else out[key] = values[key];
     }
   });
-  out.vats = [...vats].sort();
+  if (!headerRows) issue("header_unreadable", "labels");
+  if ([...seen].some((v) => !labelled.has(v))) issue("vat_unlabelled");
+  out.vats = [...labelled].sort();
   return out;
 }
 
@@ -151,18 +207,40 @@ export function parseAnnex(pages: AnnexPage[]): ParsedAnnex {
     out.journalPages.push(pageNo);
     let dept: { code: string; name: string } | null = null;
     let section: AnnexSection | null = null;
-    let cols: { boundary: number; debitX: number } | null = null;
-    const bands = { debit: { left: [] as number[], right: [] as number[] }, credit: { left: [] as number[], right: [] as number[] } };
+    // Columns of this page: the two headings, and the right edge on which the amounts under each heading are aligned.
+    type Col = { x: number; right: number };
+    let cols: { debit: Col; credit: Col } | null = null;
+    const anchor: { debit: number | null; credit: number | null } = { debit: null, credit: null };
     let ownColumns = false, sequence: number | null = null, sawEmployer = false, sawSubject = false;
-    const sideOf = (a: Required<AnnexItem>): "debit" | "credit" | null => {
-      if (!cols || a.x < cols.debitX - 90) return null;
-      if (a.x < cols.boundary && a.x + a.w > cols.boundary) return null; // straddles both columns
-      return a.x + a.w / 2 < cols.boundary ? "debit" : "credit";
+    const setColumns = (items: Item[]): boolean => {
+      const d = items.filter((i) => /^debet$/i.test(i.str)), c = items.filter((i) => /^credit$/i.test(i.str));
+      const dx = d[0], cx = c[0];
+      if (d.length !== 1 || c.length !== 1 || !dx || !cx || dx.w <= 0 || cx.w <= 0 || cx.x <= dx.x + dx.w) { issue("columns_unreadable", pageNo); cols = null; anchor.debit = anchor.credit = null; return false; }
+      if (cols && (Math.abs(cols.debit.x - dx.x) > 1 || Math.abs(cols.credit.x - cx.x) > 1)) anchor.debit = anchor.credit = null;
+      cols = { debit: { x: dx.x, right: dx.x + dx.w }, credit: { x: cx.x, right: cx.x + cx.w } };
+      return true;
     };
-    /** In a section without its own column header the amounts must sit in the same band as the amounts read under the header on this page. */
-    const aligned = (a: Required<AnnexItem>, side: "debit" | "credit") => ownColumns || bands[side].right.some((edge) => Math.abs(edge - (a.x + a.w)) <= 2) || bands[side].left.some((edge) => Math.abs(edge - a.x) <= 2);
-    const remember = (a: Required<AnnexItem>, side: "debit" | "credit") => { if (ownColumns) { bands[side].right.push(a.x + a.w); bands[side].left.push(a.x); } };
+    /** An amount belongs to a column when it lies under that heading and ends at most 4 points before or 16 points after the end of the heading; under both or neither it is not read. */
+    const sideOf = (a: Item): "debit" | "credit" | null => {
+      if (!cols || a.w <= 0) return null;
+      const right = a.x + a.w;
+      const fits = (h: Col) => a.x < h.right && right > h.x && right >= h.right - 4 && right <= h.right + 16;
+      const d = fits(cols.debit), c = fits(cols.credit);
+      return d === c ? null : d ? "debit" : "credit";
+    };
+    /**
+     * Amounts are right-aligned: every amount of a column on this page ends on the same right edge (2.5 points),
+     * totals included. The edge is taken from a section that carries the headings; a section without its own
+     * headings (the Aankoopdagboek) can only reuse an edge already read on this page.
+     */
+    const aligned = (a: Item, side: "debit" | "credit"): boolean => {
+      const right = a.x + a.w, known = anchor[side];
+      if (known === null) { if (!ownColumns) return false; anchor[side] = right; return true; }
+      return Math.abs(known - right) <= 2.5;
+    };
 
+    // Columns are checked on the right edge of each amount, so every text item needs its width from the PDF reader.
+    if (lines.some((l) => l.items.some((i) => i.w <= 0 && (amountCents(i.str) !== null || /^(debet|credit)$/i.test(i.str))))) issue("width_missing", pageNo);
     for (const line of lines) {
       const text = line.text, lower = text.toLowerCase();
       if (CORRECTION.test(text)) issue("correction", pageNo, text.slice(0, 60));
@@ -196,18 +274,24 @@ export function parseAnnex(pages: AnnexPage[]): ParsedAnnex {
         if (!known) out.departments.push(dept);
         continue;
       }
-      if (/^(divers dagboek|aankoopdagboek)$/.test(lower)) {
-        const next: AnnexSection = lower.startsWith("divers") ? "divers" : "aankoop";
+      // The section title; "Debet" and "Credit" may stand on the same baseline as separate items, and nothing else may.
+      const heads = line.items.filter((i) => /^(debet|credit)$/i.test(i.str)), others = line.items.filter((i) => !/^(debet|credit)$/i.test(i.str));
+      const title = others.map((i) => i.str).join(" ").replace(/\s+/g, " ").toLowerCase();
+      if (/^(divers dagboek|aankoopdagboek)\b/.test(title)) {
+        if (title !== "divers dagboek" && title !== "aankoopdagboek") { issue("section_title_unreadable", pageNo, text.slice(0, 60)); section = null; continue; }
+        const next: AnnexSection = title.startsWith("divers") ? "divers" : "aankoop";
         if (!dept) { issue("section_without_department", pageNo, next); section = null; continue; }
         if (state.get(`${dept.code}:${next}`) === "closed") { issue("section_repeated", pageNo, next); section = null; continue; }
         if (next === "aankoop" && state.get(`${dept.code}:divers`) !== "closed") issue("section_order", pageNo);
-        state.set(`${dept.code}:${next}`, "open"); section = next; ownColumns = false; continue;
+        state.set(`${dept.code}:${next}`, "open"); section = next; ownColumns = false;
+        if (heads.length) {
+          const titleEnd = Math.max(...others.map((i) => i.x + i.w)), firstHead = Math.min(...heads.map((i) => i.x));
+          if (titleEnd >= firstHead) { issue("columns_unreadable", pageNo); cols = null; anchor.debit = anchor.credit = null; } else ownColumns = setColumns(line.items);
+        }
+        continue;
       }
-      const dx = line.items.find((i) => i.str.toLowerCase() === "debet"), cx = line.items.find((i) => i.str.toLowerCase() === "credit");
-      if (dx && cx) {
-        if (cx.x <= dx.x + dx.w) { issue("columns_unreadable", pageNo); cols = null; continue; }
-        cols = { boundary: (dx.x + dx.w + cx.x) / 2, debitX: dx.x }; if (section) ownColumns = true; continue;
-      }
+      // The headings on a line of their own (optionally with "Rekening" / "Omschrijving").
+      if (heads.length && others.every((i) => /^(rekening|omschrijving)$/i.test(i.str))) { const ok = setColumns(line.items); if (section) ownColumns = ok; continue; }
       const amounts = line.items.filter((i) => amountCents(i.str) !== null);
       const firstWord = /^(\d{6})\b\s*(.*)$/.exec(line.items[0]?.str ?? "");
       if (!section || !dept) {
@@ -219,7 +303,7 @@ export function parseAnnex(pages: AnnexPage[]): ParsedAnnex {
         for (const a of amounts) {
           const s = sideOf(a), c = amountCents(a.str) ?? -1;
           if (!s || c < 0 || seen.has(s) || !aligned(a, s)) return null;
-          seen.add(s); remember(a, s); if (s === "debit") t.debitCents = c; else t.creditCents = c;
+          seen.add(s); if (s === "debit") t.debitCents = c; else t.creditCents = c;
         }
         return amounts.length ? t : null;
       };

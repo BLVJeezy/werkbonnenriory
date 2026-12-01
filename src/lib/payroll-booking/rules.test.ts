@@ -45,8 +45,8 @@ describe("uitlezen van de gegenereerde PDF", () => {
   it("leest factuurpagina, afdelingspagina's en de pagina 'Totaal (niet boeken)' zonder één twijfel", async () => {
     const a = await parse({ directDebit: true });
     expect(a.issues).toEqual([]);
-    expect(a).toMatchObject({ pageCount: 6, journalPages: [3, 4, 5, 6], pageSequences: [1, 2, 3, 4], invoiceNumber: "2031/000042", invoiceDate: "2031-04-05", period: "2031-03", employerLine: "123456 Fictief Bedrijf BV",
-      invoicePage: { vats: ["BE0123456749", "BE0413278990"], printedNumber: "000042", invoiceDate: "2031-04-05", period: "2031-03", directDebit: true } });
+    expect(a).toMatchObject({ pageCount: 6, journalPages: [3, 4, 5, 6], pageSequences: [1, 2, 3, 4], invoiceNumber: "2031005147", invoiceDate: "2031-04-05", period: "2031-03", employerLine: "123456 Fictief Bedrijf BV",
+      invoicePage: { vats: ["BE0123456749", "BE0413278990"], printedNumber: "005147", invoiceDate: "2031-04-05", period: "2031-03", directDebit: true } });
     expect(a.departments.map((d) => d.code)).toEqual(["001", "002", "003"]);
     expect([a.rows.filter((r) => r.section === "divers").length, a.rows.filter((r) => r.section === "aankoop").length, a.sectionTotals.length]).toEqual([14, 17, 6]);
     expect(a.aggregate).toMatchObject({ page: 6, totals: { divers: { debitCents: 1240000, creditCents: 1240000 }, aankoop: { debitCents: 572150, creditCents: 572150 } } });
@@ -54,11 +54,89 @@ describe("uitlezen van de gegenereerde PDF", () => {
   });
   it("het Aankoopdagboek zonder eigen kolomkop gebruikt de kolommen van het Divers dagboek op dezelfde pagina, alleen als de bedragen in dezelfde band staan", async () => {
     expect((await parse({ departments: dept(0, { aankoop: swap(DEPARTMENTS[0]!.aankoop, 3, { ...DEPARTMENTS[0]!.aankoop[3]!, dx: -30 }) }) })).issues).toEqual([expect.objectContaining({ code: "row_unreadable", page: 3, detail: "453000" })]);
-    expect((await parse({ aankoopHeader: true, departments: dept(0, { aankoop: swap(DEPARTMENTS[0]!.aankoop, 3, { ...DEPARTMENTS[0]!.aankoop[3]!, dx: -30 }) }) })).issues).toEqual([]);
+    // Ook met een eigen kolomkop: op één pagina eindigen alle bedragen van een kolom op dezelfde rechterrand.
+    expect((await parse({ aankoopHeader: true, departments: dept(0, { aankoop: swap(DEPARTMENTS[0]!.aankoop, 3, { ...DEPARTMENTS[0]!.aankoop[3]!, dx: -30 }) }) })).issues).toEqual([expect.objectContaining({ code: "row_unreadable", page: 3, detail: "453000" })]);
   });
   it("een bedrag dat over beide kolommen ligt of buiten een dagboek staat, wordt niet gelezen", async () => {
     expect((await parse({ departments: dept(0, { divers: swap(DEPARTMENTS[0]!.divers, 0, { ...DEPARTMENTS[0]!.divers[0]!, dx: 45 }) }) })).issues.map((i) => i.code)).toContain("row_unreadable");
     expect((await parse({ departments: dept(1, { diversTotal: null }) })).issues.map((i) => i.code)).toEqual(["section_order", "section_unclosed"]);
+  });
+});
+
+describe("gemeten indeling (fictieve waarden)", () => {
+  const issues = async (o: FixDoc) => (await parse(o)).issues.map((i) => i.code);
+  it("titel en kolomkoppen staan op dezelfde regel; het Aankoopdagboek heeft geen koppen en gebruikt dezelfde rechterranden", async () => {
+    const pages = await extractAnnexPages(await invoicePdf());
+    const journal = pages[2]!.items;
+    const at = (str: string) => journal.find((i) => i.str === str)!;
+    // De fixture heeft echt de gemeten vorm: drie losse tekstitems op één basislijn, rekening en omschrijving in één item.
+    expect([at("Divers dagboek").y, at("Debet").y, at("Credit").y]).toEqual(Array(3).fill(at("Divers dagboek").y));
+    expect([Math.round(at("Divers dagboek").x), Math.round(at("Debet").x), Math.round(at("Credit").x)]).toEqual([56, 401, 497]);
+    expect(journal.filter((i) => i.str === "Debet" || i.str === "Credit")).toHaveLength(2);
+    expect(at("620030 Bezoldigingen arbeiders").x).toBeCloseTo(66, 0);
+    const edges = journal.filter((i) => /^[\d.]+,\d{2}$/.test(i.str)).map((i) => Math.round((i.x + (i.w ?? 0)) * 2) / 2);
+    expect([...new Set(edges)].sort()).toEqual([428.5, 526]);
+    const a = parseAnnex(pages);
+    expect(a.issues).toEqual([]);
+    expect(a.rows.filter((r) => r.page === 3).map((r) => [r.section, r.code, r.debitCents, r.creditCents])).toEqual([
+      ["divers", "620030", 500000, 0], ["divers", "621200", 150000, 0], ["divers", "623030", 10000, 0], ["divers", "453000", 0, 90000], ["divers", "454000", 0, 215000], ["divers", "455000", 0, 355000],
+      ["aankoop", "454000", 65000, 0], ["aankoop", "454000", 144000, 0], ["aankoop", "454000", 6000, 0], ["aankoop", "453000", 90000, 0], ["aankoop", "613500", 9000, 0], ["aankoop", "411000", 1890, 0], ["aankoop", "440000", 0, 315890],
+    ]);
+  });
+  it("naast de titel mag alleen Debet en Credit staan; verschoven koppen of een verplaatste kolom worden niet gelezen", async () => {
+    expect(await issues({ titleExtra: "Vervolg" })).toContain("section_title_unreadable");
+    expect((await run({ doc: { titleExtra: "Vervolg" } })).status).toBe("te_controleren");
+    // Koppen 40 punten opgeschoven op dezelfde regel: geen enkel bedrag staat nog onder zijn kop.
+    const shifted = await parse({ headingsDx: 40 });
+    expect(shifted.rows).toEqual([]);
+    expect(new Set(shifted.issues.map((i) => i.code))).toEqual(new Set(["row_unreadable", "total_unreadable"]));
+    // Koppen 96 punten opgeschoven: de debetbedragen zouden onder "Credit" kunnen lijken te staan; nooit van kolom wisselen.
+    expect((await parse({ headingsDx: -96 })).rows.filter((r) => r.debitCents > 0)).toEqual([]);
+    // Eén bedrag 6 punten naast de rechterrand van zijn kolom: nog onder de kop, maar niet meer uitgelijnd.
+    for (const section of ["divers", "aankoop"] as const) {
+      const rows = DEPARTMENTS[0]![section];
+      expect((await parse({ departments: dept(0, { [section]: swap(rows, 1, { ...rows[1]!, dx: 6 }) }) })).issues).toEqual([expect.objectContaining({ code: "row_unreadable", page: 3 })]);
+    }
+    // Een debetbedrag in de creditkolom: het dagboek is niet meer in evenwicht.
+    const d = DEPARTMENTS[0]!.divers;
+    expect((await run({ doc: { departments: dept(0, { divers: swap(d, 2, { ...d[2]!, dx: 97.5 }) }) } })).status).toBe("te_controleren");
+  });
+  it("pagina 1: de waarden staan één regel onder NUMMER / DATUM / LOONPERIODE, in dezelfde smalle kolommen; de dossierregel eronder en tekst links of rechts tellen niet", async () => {
+    const pages = await extractAnnexPages(await invoicePdf());
+    const first = pages[0]!.items, label = first.find((i) => i.str === "NUMMER")!;
+    expect(first.filter((i) => Math.abs(i.y - label.y) < 1).map((i) => [i.str, Math.round(i.x)])).toEqual(expect.arrayContaining([["Erkend sociaal secretariaat nr. 000", 30], ["NUMMER", 337], ["DATUM", 401], ["LOONPERIODE", 479], ["1/6", 565]]));
+    expect(first.filter((i) => Math.abs(label.y - i.y - 14) < 1).map((i) => [i.str, Math.round(i.x)])).toEqual(expect.arrayContaining([["005147", 341], ["05/04/2031", 395], ["maart 2031", 480]]));
+    expect(first.filter((i) => Math.abs(label.y - i.y - 28) < 1).map((i) => i.str)).toEqual(expect.arrayContaining(["123456", "01/01/2030", "januari 2030"]));
+    expect(parseAnnex(pages).invoicePage).toEqual({ vats: ["BE0123456749", "BE0413278990"], printedNumber: "005147", invoiceDate: "2031-04-05", period: "2031-03", directDebit: false });
+    expect(await issues({ headerValuesDy: 24 })).toEqual(["header_unreadable"]); // de waarden staan te ver onder de labels; de dossierregel wordt niet in hun plaats gelezen
+    expect(await issues({ secondTriplet: true })).toEqual(["header_ambiguous"]);
+    expect(await issues({ printedNumberDx: 30 })).toEqual(["header_unreadable"]); // nummer buiten zijn kolom
+    expect(await issues({ date: "5 april 2031", journalDate: "05/04/2031" })).toEqual(["header_unreadable"]);
+    for (const doc of [{ headerValuesDy: 24 }, { secondTriplet: true }, { printedNumberDx: 30 }]) expect((await run({ doc })).status).toBe("te_controleren");
+  });
+  it("btw-nummers op pagina 1 tellen alleen met een btw-label en landcode, in de vorm (BE)-0XXX.XXX.XXX", async () => {
+    expect(await issues({ unlabelledVat: "(BE)-0888.888.833" })).toEqual(["vat_unlabelled"]);
+    expect(await issues({ unlabelledVat: "(BE)-0413.278.990 RPR Nergenshuizen" })).toEqual([]); // herhaling van een gelabeld nummer
+    expect((await parse({ vatLabel: "Dossier" })).invoicePage?.vats).toEqual([]);
+    expect((await parse({ firstPageVats: ["0413.278.990", "0123.456.749"] })).invoicePage?.vats).toEqual([]); // zonder landcode
+    expect(codes(await run({ doc: { vatLabel: "Dossier" } }))).toEqual(expect.arrayContaining(["bijlage_afzender", "bijlage_vat_unlabelled"]));
+    expect(codes(await run({ doc: { unlabelledVat: "(BE)-0888.888.833" } }))).toContain("bijlage_vat_unlabelled");
+  });
+  it("zescijferig nummer op pagina 1 = volgnummer van het tiencijferige nummer (jaar + zes cijfers), enkel met het jaar van de factuurdatum", async () => {
+    const full = "2031005147", date = "2031-04-05";
+    expect(printedNumberMatches("005147", full, date)).toBe("year_serial");
+    expect(printedNumberMatches(full, full, date)).toBe("exact");
+    expect(["5147", "05147", "0005147", "005148", "105147", "1005147", "31005147", "2031", "002031005147", "005147A"].map((p) => printedNumberMatches(p, full, date))).toEqual(Array(10).fill(null));
+    expect([printedNumberMatches("005147", full, "2032-01-03"), printedNumberMatches("005147", full, null), printedNumberMatches("005147", full), printedNumberMatches("005147", "20310051470", date), printedNumberMatches("005147", "203100514", date)]).toEqual(Array(5).fill(null));
+    // In de volledige controle: alleen als journaalposten én Peppol-document exact hetzelfde volledige nummer dragen.
+    expect((await run()).status).toBe("klaar");
+    expect(codes(await run({ doc: { journalNumber: "2030005147" } }))).toContain("bijlage_andere_factuur");
+    expect(codes(await run({ doc: { printedNumber: "5147" } }))).toContain("bijlage_andere_factuur");
+    expect(codes(await run({ doc: { printedNumber: "005148" } }))).toContain("bijlage_andere_factuur");
+    // Nummer begint met een ander jaar dan de factuurdatum: geen korte vorm.
+    const other = "2030005147";
+    expect(codes(await run({ doc: { number: other }, ubl: { number: other }, invoice: { invoiceNumber: other } }))).toContain("bijlage_andere_factuur");
+    expect((await run({ doc: { number: other, printedNumber: other }, ubl: { number: other }, invoice: { invoiceNumber: other } })).status).toBe("klaar");
   });
 });
 
@@ -80,7 +158,11 @@ describe("gewone loonfactuur", () => {
     expect(e.divers.filter((l) => l.account === "621210")).toHaveLength(2);
   });
   it("andere geldige weergaven: spaties als duizendtal, eigen kolomkop, dagboek op een vervolgpagina met herhaalde kop, geen paginanummers, kort of volledig nummer op pagina 1", async () => {
-    for (const doc of [{ thousands: " " as const }, { aankoopHeader: true }, { splitPages: true }, { sequences: false }, { printedNumber: "42" }, { printedNumber: "2031/000042" }]) expect((await run({ doc })).status, JSON.stringify(doc)).toBe("klaar");
+    for (const doc of [{ thousands: " " as const }, { aankoopHeader: true }, { splitPages: true }, { sequences: false }, { printedNumber: "2031005147" }, { headings: "own-line" as const }, { headings: "own-line" as const, aankoopHeader: true }, { splitRowItems: true }, { vatLabelAbove: true }, { vatLabel: "BTW-nr." }, { headerDx: -40 }]) expect((await run({ doc })).status, JSON.stringify(doc)).toBe("klaar");
+  });
+  it("nummer met scheidingsteken: pagina 1 mag de laatste cijfergroep dragen, zolang journaalposten en Peppol-document het volledige nummer dragen", async () => {
+    const full = "2031/000042";
+    for (const printedNumber of ["42", "000042", full]) expect((await run({ doc: { number: full, printedNumber }, ubl: { number: full }, invoice: { invoiceNumber: full } })).status, printedNumber).toBe("klaar");
   });
   it("domiciliëring alleen als pagina 1 én het Peppol-document het zeggen", async () => {
     expect(await run({ doc: { directDebit: true } })).toMatchObject({ status: "klaar", directDebit: false });
@@ -111,8 +193,8 @@ describe("gaat naar controle, zonder terugvaloptie", () => {
     ["pagina 1 is een creditnota", { doc: { firstPageTitle: "CREDITNOTA" } }, "bijlage_correction"],
     ["PDF begint meteen met journaalposten", { doc: { omitFirstPage: true } }, "bijlage_eerste_pagina"],
     ["PDF begint meteen met journaalposten (uitlezing)", { doc: { omitFirstPage: true } }, "bijlage_first_page_not_invoice"],
-    ["journaalposten verwijzen naar het korte nummer in plaats van het volledige", { doc: { journalNumber: "000042" } }, "bijlage_andere_factuur"],
-    ["journaalposten van een andere factuur", { doc: { journalNumber: "2031/000043" } }, "bijlage_andere_factuur"],
+    ["journaalposten verwijzen naar het korte nummer in plaats van het volledige", { doc: { journalNumber: "005147" } }, "bijlage_andere_factuur"],
+    ["journaalposten van een andere factuur", { doc: { journalNumber: "2031005148" } }, "bijlage_andere_factuur"],
     ["journaalposten met een andere factuurdatum", { doc: { journalDate: "04/04/2031" } }, "bijlage_andere_factuur"],
     ["journaalposten van een andere werkgever", { doc: { employerLine: "Werkgever: 654321 Ander Bedrijf NV" } }, "bijlage_ander_bedrijf"],
     ["loonperiode na de factuurdatum", { doc: { period: "mei 2031" } }, "periode_onwaarschijnlijk"],

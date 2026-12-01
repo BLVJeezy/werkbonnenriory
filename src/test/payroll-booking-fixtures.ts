@@ -24,6 +24,14 @@ export type FixDoc = {
   /** Each department's Aankoopdagboek starts on a new page with the page header repeated. */
   splitPages?: boolean;
   sequences?: boolean; skipSequence?: boolean; extraDiversLine?: string; journalPageAfterAggregate?: boolean; omitFirstPage?: boolean; thousands?: "." | " ";
+  /** Column headings on the title's baseline (as measured, default) or on a line of their own; shifted sideways; an extra item next to the title. */
+  headings?: "same-row" | "own-line"; headingsDx?: number; titleExtra?: string;
+  /** Account and description as two text items instead of one. */
+  splitRowItems?: boolean;
+  /** Page 1: label text and position of the VAT numbers, a number in VAT form without a label. */
+  vatLabel?: string; vatLabelAbove?: boolean; unlabelledVat?: string;
+  /** Page 1 header: the whole block shifted, the values further below the labels, the number outside its column, a second row of values. */
+  headerDx?: number; headerValuesDy?: number; printedNumberDx?: number; secondTriplet?: boolean;
 };
 
 export const DEPARTMENTS: FixDept[] = [
@@ -41,8 +49,8 @@ export const DEPARTMENTS: FixDept[] = [
     divers: [{ code: "618000", label: "Bezoldiging bestuurder", debit: "2.000,00" }, { code: "453000", label: "Bedrijfsvoorheffing", credit: "700,00" }, { code: "455000", label: "Nettolonen", credit: "1.300,00" }],
     aankoop: [{ code: "453000", label: "Bedrijfsvoorheffing", debit: "700,00" }, { code: "613500", label: "Beheerskost", debit: "20,00" }, { code: "411000", label: "Btw 21%", debit: "4,20" }, { code: "440000", label: "Leveranciers", credit: "724,20" }] },
 ];
-/** Full number as in the Peppol document; page 1 prints only its last group of digits. */
-export const INVOICE = { number: "2031/000042", printed: "000042", date: "2031-04-05", net: 5690, vat: 31.5, total: 5721.5, period: "2031-03" };
+/** Full number as in the Peppol document and on the journal pages: the year of the invoice date and a six-digit serial. Page 1 prints only the serial. */
+export const INVOICE = { number: "2031005147", printed: "005147", date: "2031-04-05", net: 5690, vat: 31.5, total: 5721.5, period: "2031-03" };
 
 const fmt = (cents: number, sep = ".") => { const s = String(Math.abs(cents)).padStart(3, "0"); return `${s.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, sep)},${s.slice(-2)}`; };
 const cents = (s: string | undefined) => (s ? amountCents(s) ?? 0 : 0);
@@ -61,7 +69,13 @@ export function aggregateOf(departments: FixDept[]): FixAggregate {
   return { divers, aankoop, diversTotal: totalOf(divers), aankoopTotal: totalOf(aankoop) };
 }
 
-const DEBIT_R = 460, CREDIT_R = 540, SIZE = 8;
+/**
+ * Geometry as measured on the real layout (positions only; every value here is invented): the title of
+ * a journal at x56 with "Debet" (x401) and "Credit" (x497) as separate items on the same baseline, the
+ * amounts right-aligned on 428.5 and 526, account and description as one item at x66. Page 1: the
+ * labels at x337 / x401 / x479 on one row with the values 14 points below at x341 / x395 / x480.
+ */
+const DEBIT_R = 428.5, CREDIT_R = 526, DEBIT_HEAD = 401, CREDIT_HEAD = 497, TITLE_X = 56, ROW_X = 66, SIZE = 8;
 /** Draws the supplier's PDF for real, so the tests go through the real text extraction with positions and widths. */
 export async function invoicePdf(o: FixDoc = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -73,19 +87,39 @@ export async function invoicePdf(o: FixDoc = {}): Promise<Uint8Array> {
   const right = (s: string, edge: number) => page.drawText(s, { x: edge - font.widthOfTextAtSize(s, SIZE), y, size: SIZE, font });
   const nl = (n = 12) => { y -= n; };
   const money = (s: string) => (sep === "." ? s : s.replace(/\./g, sep));
-  const row = (r: FixRow) => { t(r.code, 30); t(r.label, 90); if (r.debit) right(money(r.debit), DEBIT_R + (r.dx ?? 0)); if (r.credit) right(money(r.credit), CREDIT_R + (r.dx ?? 0)); nl(); };
-  const total = (label: string, v: [string, string]) => { t(label, 30); right(money(v[0]), DEBIT_R); right(money(v[1]), CREDIT_R); nl(); };
-  const columns = () => { t("Rekening", 30); t("Omschrijving", 90); right("Debet", DEBIT_R); right("Credit", CREDIT_R); nl(); };
+  const row = (r: FixRow) => {
+    if (o.splitRowItems) { t(r.code, ROW_X); t(r.label, ROW_X + 60); } else t(`${r.code} ${r.label}`, ROW_X);
+    if (r.debit) right(money(r.debit), DEBIT_R + (r.dx ?? 0)); if (r.credit) right(money(r.credit), CREDIT_R + (r.dx ?? 0)); nl();
+  };
+  const total = (label: string, v: [string, string]) => { t(label, ROW_X); right(money(v[0]), DEBIT_R); right(money(v[1]), CREDIT_R); nl(); };
+  const heads = () => { t("Debet", DEBIT_HEAD + (o.headingsDx ?? 0)); t("Credit", CREDIT_HEAD + (o.headingsDx ?? 0)); };
+  /** The title of a journal; the column headings on the same baseline, or (older assumption) on a line of their own. */
+  const title = (name: string, withHeads: boolean) => {
+    t(name, TITLE_X);
+    if (withHeads && o.headings !== "own-line") { heads(); if (o.titleExtra) t(o.titleExtra, 300); }
+    nl();
+    if (withHeads && o.headings === "own-line") { t("Rekening", ROW_X); t("Omschrijving", ROW_X + 60); heads(); nl(); }
+  };
 
   if (!o.omitFirstPage) {
     page = doc.addPage([595, 842]);
     t(o.firstPageTitle ?? "FACTUUR", 30); nl(20);
     t("Fictief Loonkantoor VZW", 30); t(EMPLOYER_NAME, 330); nl();
     t("Voorbeeldstraat 1, 9999 Nergenshuizen", 30); t("Verzonnenlaan 2, 9998 Elders", 330); nl();
-    const vats = o.firstPageVats ?? ["BE 0413.278.990", "BE 0123.456.749"];
-    vats.forEach((v, i) => t(`BTW ${v}`, i === 0 ? 30 : 330 + (i - 1) * 110)); nl(30);
-    t("NUMMER", 60); t("DATUM", 200); t("LOONPERIODE", 340); nl();
-    t(o.printedNumber ?? INVOICE.printed, 60); t(dateText, 200); t(o.firstPagePeriod ?? periodText, 340); nl(30);
+    const vats = o.firstPageVats ?? ["(BE)-0413.278.990", "(BE)-0123.456.749"];
+    if (o.vatLabelAbove) { vats.forEach((_v, i) => t("BTW-nummer", i === 0 ? 30 : 330 + (i - 1) * 110)); nl(11); vats.forEach((v, i) => t(v, i === 0 ? 30 : 330 + (i - 1) * 110)); }
+    else vats.forEach((v, i) => { const x = i === 0 ? 30 : 330 + (i - 1) * 110; if (i === 0) { t(o.vatLabel ?? "BTW", x); t(v, x + 24); } else t(`${o.vatLabel ?? "BTW"}: ${v}`, x); });
+    if (o.unlabelledVat) { nl(); t(o.unlabelledVat, 30); }
+    nl(30);
+    // The header row shares its baselines with the recognition block on the left and a string far right.
+    const dx = o.headerDx ?? 0;
+    t("Erkend sociaal secretariaat nr. 000", 30); t("NUMMER", 337 + dx); t("DATUM", 401 + dx); t("LOONPERIODE", 479 + dx); t("1/6", 565); nl(7);
+    t("Lid van een verzonnen federatie", 30); nl((o.headerValuesDy ?? 14) - 7);
+    t("Tel. 000 00 00 00", 30); t(o.printedNumber ?? INVOICE.printed, 341 + dx + (o.printedNumberDx ?? 0)); t(dateText, 395 + dx); t(o.firstPagePeriod ?? periodText, 480 + dx); t("EUR", 565);
+    if (o.secondTriplet) { nl(5); t("000001", 341 + dx); t("01/01/2030", 395 + dx); t("januari 2030", 480 + dx); nl(-5); }
+    nl(28 - (o.headerValuesDy ?? 14));
+    // The dossier row: a number, a date and a month in the same columns, but it is not invoice data.
+    t("Dossier", 30); t("123456", 341 + dx); t("01/01/2030", 395 + dx); t("januari 2030", 480 + dx); nl(30);
     t("Omschrijving", 30); right("Bedrag", CREDIT_R); nl();
     for (const [label, amount] of [["Sociale bijdragen", "3.340,00"], ["Bedrijfsvoorheffing", "2.200,00"], ["Beheerskost", "150,00"], ["Btw 21%", "31,50"], ["Te betalen", "5.721,50"]] as const) { t(label, 30); right(amount, CREDIT_R); nl(); }
     nl(20); if (o.directDebit) { t("GEDOMICILIEERD", 30); nl(); }
@@ -98,9 +132,9 @@ export async function invoicePdf(o: FixDoc = {}): Promise<Uint8Array> {
   const journalHead = (deptLine: string) => {
     page = doc.addPage([595, 842]); y = 800; journalPage++;
     t("Journaalposten", 250); nl(18);
-    t(o.employerLine ?? `Werkgever: 123456 ${EMPLOYER_NAME}`, 30); nl();
-    t(`Betreft factuurnummer: ${o.journalNumber ?? number} van ${o.journalDate ?? dateText}`, 30); t(`Periode: ${periodText}`, 380); nl();
-    t(`Afdeling: ${deptLine}`, 30); nl(18);
+    t(o.employerLine ?? `Werkgever: 123456 ${EMPLOYER_NAME}`, TITLE_X); nl();
+    t(`Betreft factuurnummer: ${o.journalNumber ?? number} van ${o.journalDate ?? dateText}`, TITLE_X); t(`Periode: ${periodText}`, 380); nl();
+    t(`Afdeling: ${deptLine}`, TITLE_X); nl(18);
     const save = y; y = 30;
     t("Fictief Loonkantoor VZW - Voorbeeldstraat 1 - 9999 Nergenshuizen", 30);
     if (o.sequences !== false) t(`-${String(journalPage + (o.skipSequence && journalPage > 1 ? 1 : 0)).padStart(4, "0")}-`, 285);
@@ -108,14 +142,14 @@ export async function invoicePdf(o: FixDoc = {}): Promise<Uint8Array> {
   };
   const sections = (name: string, divers: FixRow[], aankoop: FixRow[], dTotal: [string, string] | null, aTotal: [string, string] | null, first: boolean) => {
     journalHead(name);
-    t("Divers dagboek", 30); nl(); columns();
+    title("Divers dagboek", true);
     divers.forEach(row);
-    if (first && o.extraDiversLine) { t(o.extraDiversLine, 30); nl(); }
+    if (first && o.extraDiversLine) { t(o.extraDiversLine, ROW_X); nl(); }
     if (dTotal) total("Totaal", dTotal);
     nl(10);
     if (!aankoop.length && !aTotal) return;
     if (o.splitPages) journalHead(name);
-    t("Aankoopdagboek", 30); nl(); if (o.aankoopHeader || o.splitPages) columns();
+    title("Aankoopdagboek", !!(o.aankoopHeader || o.splitPages));
     aankoop.forEach(row);
     if (aTotal) total("Totaal", aTotal);
     nl(6); total("Algemeen Totaal", [fmt(cents(dTotal?.[0]) + cents(aTotal?.[0])), fmt(cents(dTotal?.[1]) + cents(aTotal?.[1]))]);

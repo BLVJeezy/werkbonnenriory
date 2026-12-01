@@ -125,6 +125,7 @@ const ANNEX_ISSUE: Record<string, string> = {
   page_after_aggregate: "Na de pagina 'Totaal (niet boeken)' volgen nog journaalposten.",
   journal_header_missing: "Een pagina met journaalposten mist werkgever, factuurnummer of periode.", journal_outside_journal_page: "Er staan dagboekgegevens buiten de pagina's met journaalposten.",
   first_page_not_invoice: "De eerste pagina is niet de factuur.", row_outside_section: "Er staat een boekingsregel buiten een dagboek.", columns_unreadable: "De kolommen Debet en Credit zijn niet leesbaar.",
+  section_title_unreadable: "Naast de titel van een dagboek staat iets anders dan de kolomkoppen Debet en Credit.", vat_unlabelled: "De eerste pagina noemt een btw-nummer zonder duidelijk btw-label.", width_missing: "De breedte van de tekst is niet uitgelezen, waardoor de kolommen niet te controleren zijn.",
 };
 const SECTION_NAME: Record<AnnexSection, string> = { divers: "Divers dagboek", aankoop: "Aankoopdagboek" };
 
@@ -175,7 +176,10 @@ export function evaluate(x: { invoice: InvoiceFacts; ubl: UblFacts | null; annex
     else {
       if (first.vats.length !== 2 || !first.vats.includes(TRUSTED_SUPPLIER_VAT)) add("bijlage_afzender", "De eerste pagina noemt niet precies het btw-nummer van het sociaal secretariaat en dat van de werkgever.");
       else if (employer && !first.vats.includes(employer)) add("bijlage_ander_bedrijf", "De eerste pagina hoort bij een andere werkgever.");
-      if (!printedNumberMatches(first.printedNumber, inv.invoiceNumber)) add("bijlage_andere_factuur", "Het factuurnummer op de eerste pagina is niet dat van deze factuur.");
+      // A short printed number is only an alias next to proof: the journal pages and the Peppol document carry the same full number, and page 1 carries the invoice date whose year the number starts with.
+      const printed = printedNumberMatches(first.printedNumber, inv.invoiceNumber, inv.invoiceDate);
+      const proven = !!full && normalizeInvoiceNumber(annex.invoiceNumber) === full && normalizeInvoiceNumber(ubl?.invoiceNumber) === full && first.invoiceDate === inv.invoiceDate && annex.invoiceDate === inv.invoiceDate;
+      if (!printed || (printed !== "exact" && !proven)) add("bijlage_andere_factuur", "Het factuurnummer op de eerste pagina is niet dat van deze factuur.");
       if (first.invoiceDate !== inv.invoiceDate) add("bijlage_andere_factuur", "De factuurdatum op de eerste pagina verschilt van de factuur.");
       if (!first.period || first.period !== annex.period) add("periode_onbekend", "De loonperiode op de eerste pagina ontbreekt of verschilt van de journaalposten.");
     }

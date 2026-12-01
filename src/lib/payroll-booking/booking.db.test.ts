@@ -104,7 +104,7 @@ describe("gewone loonfactuur (eigenaar)", () => {
   it("elk Peppol-origineel apart: twee facturen voor twee loonperiodes worden elk één keer geboekt", async () => {
     const march = await addInvoice(), april = await addInvoice(APRIL);
     expect(await processAll(store())).toEqual({ status: "klaar", booked: 2, review: 0, skipped: 0, errors: [] });
-    expect((await entries()).map((e) => `${e.journal} ${e.entry_date} ${e.reference}`)).toEqual(["aankoop 2031-04-05 2031/000042", "aankoop 2031-05-05 2031/000050", "divers 2031-03-31 2031/000042", "divers 2031-04-30 2031/000050"]);
+    expect((await entries()).map((e) => `${e.journal} ${e.entry_date} ${e.reference}`)).toEqual([`aankoop 2031-04-05 ${INVOICE.number}`, "aankoop 2031-05-05 2031/000050", `divers 2031-03-31 ${INVOICE.number}`, "divers 2031-04-30 2031/000050"]);
     expect([await events(march.id), await events(april.id)]).toEqual([["eigenaar:geboekt"], ["eigenaar:geboekt"]]);
   });
 
@@ -237,6 +237,37 @@ describe("gewone loonfactuur (eigenaar)", () => {
     await expect(p.as(who.owner, `SELECT public.fin_post_entry('${who.company}', 'aankoop', '2031-04-05', 'dubbel', 'X', 'factuur', '${inv.id}', ${lines})`)).rejects.toThrow("al geboekt via Loonfacturen boeken");
     await p.as(who.owner, `SELECT public.fin_post_entry('${who.company}', 'aankoop', '2031-04-05', 'andere factuur', 'Y', 'factuur', gen_random_uuid()::text, ${lines})`);
     expect(await count("fin_journal_entries")).toBe(3);
+  });
+  it("ook een handmatige aankoopboeking met alleen het factuurnummer als referentie wordt na boeking geweigerd; bestaande boekingen blijven ongemoeid", async () => {
+    const lines = lit([{ account: "613310", debit: 10, credit: 0 }, { account: "440110", debit: 0, credit: 10 }]);
+    const manual = (reference: string | null, journal = "aankoop") => p.as(who.owner, `SELECT public.fin_post_entry('${who.company}', '${journal}', '2031-04-05', 'met de hand', ${reference === null ? "NULL" : `'${reference}'`}, 'handmatig', NULL, ${lines})`);
+    // Vóór de boeking: een handmatige boeking met dit nummer (andere schrijfwijze) bestaat al. De databank ziet ze, boekt niet en laat ze staan.
+    const early = await addInvoice(APRIL);
+    await manual(` ${APRIL.number!.toLowerCase()} `);
+    const before = await entries();
+    expect((await post(who.owner, early.id, await ready(early.id)))[0]?.r).toMatchObject({ status: "te_controleren" });
+    expect(await entries()).toEqual(before);
+    // Na de boeking: zelfde nummer als referentie kan niet meer, in geen enkele schrijfwijze, ook niet door een bestaande boeking te wijzigen.
+    const inv = await addInvoice();
+    expect((await processInvoice(store(), inv.id)).status).toBe("geboekt");
+    for (const reference of [INVOICE.number, ` ${INVOICE.number} `, `${INVOICE.number.slice(0, 4)} ${INVOICE.number.slice(4)}`]) await expect(manual(reference)).rejects.toThrow("al geboekt via Loonfacturen boeken");
+    await manual(INVOICE.printed); // het korte nummer alleen is geen referentie naar deze factuur
+    await manual(`${INVOICE.number}1`);
+    await manual(null);
+    await manual(INVOICE.number, "divers"); // alleen het aankoopdagboek
+    const [free] = await p.sql<{ id: string }>(`SELECT id FROM public.fin_journal_entries WHERE journal = 'aankoop' AND reference = '${INVOICE.printed}'`);
+    await expect(p.sql(`UPDATE public.fin_journal_entries SET reference = '${INVOICE.number}' WHERE id = '${free!.id}'`)).rejects.toThrow("al geboekt via Loonfacturen boeken");
+    await p.sql(`UPDATE public.fin_journal_entries SET description = 'andere omschrijving' WHERE id = '${free!.id}'`);
+  });
+  it("kleine tweede factuur met gemengde lijnen voor dezelfde loonperiode: naar controle, niets bijgeboekt", async () => {
+    const first = await addInvoice();
+    expect((await processInvoice(store(), first.id)).status).toBe("geboekt");
+    const booked = await entries();
+    const small = await addInvoice({ number: "2031005199", row: "net = 720, vat = 4.2, total = 724.2", doc: { departments: [DEPARTMENTS[2]!] },
+      ubl: { lines: [{ net: "700.00", percent: "0" }, { net: "20.00", percent: "21" }], subtotals: [{ taxable: "700.00", tax: "0.00", percent: "0", category: "E" }, { taxable: "20.00", tax: "4.20", percent: "21", category: "S" }], excl: "720.00", tax: "4.20", incl: "724.20" } });
+    expect(await processInvoice(store(), small.id)).toMatchObject({ status: "te_controleren", reasons: expect.arrayContaining([expect.objectContaining({ code: "tweede_factuur_periode" })]) });
+    expect(await entries()).toEqual(booked);
+    expect(await count("payroll_invoice_bookings", "status = 'geboekt'")).toBe(1);
   });
 });
 

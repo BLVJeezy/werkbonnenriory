@@ -173,6 +173,9 @@ END $$;
 -- Boeking voor de onbewaakte verwerking: dezelfde controles als fin_post_entry (minstens twee lijnen, geen negatieve bedragen,
 -- bestaande rekeningen, in evenwicht), op naam van de eigenaar van het bedrijf, altijd met bron 'loonfactuur'.
 -- Niet rechtstreeks aanroepbaar: geen enkele rol krijgt uitvoerrecht; alleen payroll_booking_post_impl gebruikt ze.
+-- Factuurnummer als referentie vergelijken: zonder spaties, zonder verschil tussen hoofd- en kleine letters. Geen deelovereenkomst.
+CREATE FUNCTION public.payroll_booking_ref(_value text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path = public AS $$
+  SELECT nullif(upper(regexp_replace(coalesce(_value, ''), '\s', '', 'g')), '') $$;
 CREATE FUNCTION public.payroll_booking_write_entry(_company uuid, _owner uuid, _journal text, _date date, _description text, _reference text, _source_ref text, _lines jsonb)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE _id uuid; _d numeric := 0; _c numeric := 0; l jsonb;
@@ -283,7 +286,7 @@ BEGIN
     why := array_append(why, 'Voor deze loonperiode of met deze PDF is al een loonfactuur geboekt.');
   END IF;
   IF EXISTS (SELECT 1 FROM public.fin_journal_entries WHERE company_id = _company AND journal = 'aankoop'
-             AND (source_ref = _invoice::text OR (reference IS NOT NULL AND reference = p.invoice_number))) THEN
+             AND (source_ref = _invoice::text OR (reference IS NOT NULL AND public.payroll_booking_ref(reference) = public.payroll_booking_ref(p.invoice_number)))) THEN
     why := array_append(why, 'Deze factuur staat al in het aankoopdagboek.');
   END IF;
   IF EXISTS (SELECT 1 FROM public.fin_journal_lines jl JOIN public.fin_journal_entries je ON je.id = jl.entry_id
@@ -375,20 +378,27 @@ BEGIN
   RETURN public.payroll_booking_post_impl(public.payroll_booking_service_scope(_invoice), _invoice, NULL, _source, _divers, _aankoop);
 END $$;
 
--- Een factuur die hier geboekt is, kan niet nog eens langs een andere weg in het aankoopdagboek komen.
+-- Een factuur die hier geboekt is, kan niet nog eens langs een andere weg in het aankoopdagboek komen:
+--  * niet met haar factuur-id als bron (een latere algemene boekroute voor aankoopfacturen), en
+--  * niet met alleen haar factuurnummer als referentie (handmatige boeking in Boekhouding, een ingevoerde factuur uit Finance).
+-- Het nummer wordt vergeleken zonder spaties en hoofd-/kleine letters. Geldt bij toevoegen en bij het wijzigen van een bestaande boeking.
+-- Draagt een factuur van een andere leverancier toevallig hetzelfde nummer, dan zet de eigenaar de leveranciersnaam vóór de referentie.
+-- Bestaande boekingen worden niet nagekeken of gewijzigd (geen terugwerkende kracht): die vangt de controle vóór het boeken op.
 CREATE FUNCTION public.payroll_booking_block_duplicate() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  IF NEW.journal = 'aankoop' AND NEW.source <> 'loonfactuur' AND NEW.source_ref IS NOT NULL AND EXISTS (
-       SELECT 1 FROM public.payroll_invoice_bookings b WHERE b.company_id = NEW.company_id AND b.status = 'geboekt' AND b.purchase_invoice_id::text = NEW.source_ref) THEN
-    RAISE EXCEPTION 'Deze loonfactuur is al geboekt via Loonfacturen boeken';
+  IF NEW.journal = 'aankoop' AND NEW.source IS DISTINCT FROM 'loonfactuur' AND EXISTS (
+       SELECT 1 FROM public.payroll_invoice_bookings b WHERE b.company_id = NEW.company_id AND b.status = 'geboekt'
+         AND ((NEW.source_ref IS NOT NULL AND b.purchase_invoice_id::text = NEW.source_ref)
+           OR (NEW.reference IS NOT NULL AND b.invoice_number IS NOT NULL AND public.payroll_booking_ref(NEW.reference) = public.payroll_booking_ref(b.invoice_number)))) THEN
+    RAISE EXCEPTION 'Deze loonfactuur is al geboekt via Loonfacturen boeken (zelfde factuur of zelfde factuurnummer als referentie)';
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER payroll_booking_no_second_purchase BEFORE INSERT ON public.fin_journal_entries
+CREATE TRIGGER payroll_booking_no_second_purchase BEFORE INSERT OR UPDATE OF journal, source, source_ref, reference ON public.fin_journal_entries
   FOR EACH ROW EXECUTE FUNCTION public.payroll_booking_block_duplicate();
 
 -- Rechten. Standaard krijgt elke nieuwe functie uitvoerrecht voor iedereen; dat wordt hier overal ingetrokken.
-REVOKE ALL ON FUNCTION public.payroll_booking_vat(text), public.payroll_booking_role_pattern(text), public.payroll_booking_guard(uuid),
+REVOKE ALL ON FUNCTION public.payroll_booking_ref(text), public.payroll_booking_vat(text), public.payroll_booking_role_pattern(text), public.payroll_booking_guard(uuid),
   public.payroll_booking_save_settings(uuid, boolean, text, jsonb, boolean, date), public.payroll_booking_invoice(uuid), public.payroll_booking_source_ok(jsonb),
   public.payroll_booking_review_impl(uuid, uuid, uuid, jsonb, jsonb), public.payroll_booking_write_entry(uuid, uuid, text, date, text, text, text, jsonb),
   public.payroll_booking_post_impl(uuid, uuid, uuid, jsonb, jsonb, jsonb), public.payroll_booking_mark_review(uuid, uuid, jsonb, jsonb),

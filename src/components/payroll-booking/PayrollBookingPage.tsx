@@ -128,6 +128,7 @@ function InvoiceCard({ inv, enabled, api, onProposal }: { inv: OverviewInvoice; 
         <span className={`shrink-0 self-start rounded px-2 py-1 text-xs font-semibold ${inv.status === "geboekt" ? "bg-success/15 text-success" : inv.status === "te_controleren" ? "bg-warning/20 text-foreground" : "bg-muted text-muted-foreground"}`}>{STATUS[inv.status]}</span>
       </div>
       {inv.status === "te_controleren" && inv.reasons.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm">{inv.reasons.map((r, i) => <li key={i}>{r.message}</li>)}</ul>}
+      {inv.status === "geboekt" && inv.purchaseStatus === "te_controleren" && <p role="status" className="rounded-md border border-warning bg-warning/10 p-2 text-sm">Deze factuur staat in Aankoopfacturen nog op "te controleren". Keur ze daar goed om ze aan een betaling te kunnen koppelen; boek ze niet opnieuw.</p>}
       {inv.status === "geboekt" ? <p className="text-sm text-muted-foreground">Geboekt op {day(inv.postedAt)}{inv.postedMode === "automaat" ? " door de onbewaakte verwerking" : ""}. De betaling en de bank zijn niet aangeraakt. Boek deze factuur niet nog eens met de hand in het aankoopdagboek.</p> : (
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" variant="outline" size="sm" disabled={check.isPending} onClick={() => check.mutate()}>Controleren</Button>
