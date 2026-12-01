@@ -551,7 +551,7 @@ export const saveEmployeeProfile = createServerFn({ method: "POST" })
       weekly_hours: weekly,
       daily_schedule: dailySchedule,
       overtime_calculation_mode: data['overtime_calculation_mode'] === "weekly" ? "weekly" : "daily",
-      salary_advances: (() => { const list = parseSalaryAdvances(String(data['salary_advances'] ?? "")); return list.length ? list : null; })(),
+      salary_advances: (() => { const list = parseSalaryAdvances(String(data['salary_advances'] ?? "")); return list; })(),
       salary_settlement_day: (() => { const d = Number(data['salary_settlement_day'] ?? 1) || 1; if (d < 1 || d > 31) throw new Error("Afrekeningsdag moet tussen 1 en 31 liggen"); return Math.round(d); })(),
       employment_status: ["active", "inactive", "leave", "ended"].includes(String(data['employment_status'])) ? String(data['employment_status']) : "active",
       monthly_report_enabled: Boolean(data['monthly_report_enabled']),

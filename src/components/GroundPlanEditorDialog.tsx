@@ -327,7 +327,7 @@ export function GroundPlanEditorDialog({
         title: title.trim() || "Rioolstelsel",
         background_path: finalBgPath,
         rendered_path: renderedPath,
-        drawing_data: elements as unknown as Json,
+        drawing_data: elements as unknown as NonNullable<Json>,
         include_in_pdf: includeInPdf,
         updated_at: new Date().toISOString(),
       };

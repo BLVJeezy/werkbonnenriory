@@ -60,7 +60,7 @@ export const sendPaymentReminder = createServerFn({ method: 'POST' }).middleware
   const original = await getInvoicePdfAttachment(context.supabase, data.invoiceId);
   // Re-read directly before claiming; uniqueness makes repeated/concurrent requests one-time.
   if (await fingerprint(await documentFor(context, data)) !== data.fingerprint) throw new Error('Factuur gewijzigd. Open het voorbeeld opnieuw.');
-  const { data: claim, error } = await supabaseAdmin.from('invoice_reminders').insert({ invoice_id: data.invoiceId, stage: data.stage, created_by: context.userId, recipient: document.recipient, document: document as unknown as Json }).select('id').single();
+  const { data: claim, error } = await supabaseAdmin.from('invoice_reminders').insert({ invoice_id: data.invoiceId, stage: data.stage, created_by: context.userId, recipient: document.recipient, document: document as unknown as NonNullable<Json> }).select('id').single();
   if (error || !claim) throw new Error(error?.code === '23505' ? 'Deze herinnering is al verzonden of wordt verwerkt.' : error?.message ?? 'Verzendregistratie mislukt.');
   let accepted = false;
   try {
