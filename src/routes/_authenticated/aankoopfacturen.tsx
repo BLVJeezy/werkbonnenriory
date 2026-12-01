@@ -1,4 +1,5 @@
 import { SearchableSelect } from "@/components/SearchableSelect";
+import { VendorInvoiceIntake } from "@/components/VendorInvoiceIntake";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -315,6 +316,8 @@ function Aankoopfacturen() {
           <Button variant="outline" disabled={busy} onClick={importeer}>{busy ? "Bezig…" : "Inlezen uit boekhouding@riory.be"}</Button>
         </div>
       </div>
+
+      <VendorInvoiceIntake onImported={refresh} />
 
       {peppyrus?.configured ? (peppyrus.participantId
         ? <p className="text-sm text-muted-foreground">Peppol-adres van deze account: <span className="font-mono">{peppyrus.participantId}</span>{peppyrus.senderId ? <> · verzenden vanaf <span className="font-mono">{peppyrus.senderId}</span></> : ' · verzenden nog niet geregistreerd'}{peppyrus.live ? '' : ' — testomgeving'}</p>

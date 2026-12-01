@@ -12,6 +12,7 @@ import {
   werkbonMailboxStatus,
 } from "@/lib/werkbon-mailbox.functions";
 import { MAILBOX_ADDRESS } from "@/lib/mailbox.functions";
+import { completeVendorMailboxConnect, disconnectVendorMailbox, startVendorMailboxConnect, VENDOR_MAILBOX_ADDRESS, vendorMailboxStatus } from "@/lib/vendor-invoice/vendor-intake.functions";
 import { completeInvoiceMailboxConnect, disconnectInvoiceMailbox, startInvoiceMailboxConnect, INVOICE_MAILBOX_ADDRESS, invoiceMailboxStatus } from "@/lib/invoice-mailbox.functions";
 
 function waitForCode(popup: Window) {
@@ -126,6 +127,11 @@ export function WerkbonMailboxConnect() {
       fns={{ status: werkbonMailboxStatus, start: startWerkbonMailboxConnect, complete: completeWerkbonMailboxConnect, disconnect: disconnectWerkbonMailbox }}
     />
   );
+}
+
+/** yordi@riory.be — alleen lezen, voor de eigen Lovable-facturen. */
+export function VendorMailboxConnect() {
+  return <MailboxConnectCard mailbox={VENDOR_MAILBOX_ADDRESS} queryKey="vendor_mailbox_status" fns={{ status: vendorMailboxStatus, start: startVendorMailboxConnect, complete: completeVendorMailboxConnect, disconnect: disconnectVendorMailbox }} />;
 }
 
 export function InvoiceMailboxConnect() {

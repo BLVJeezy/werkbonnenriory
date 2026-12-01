@@ -59,6 +59,7 @@ import { Route as AfspraakPloegTokenRouteImport } from './routes/afspraak.ploeg.
 import { Route as NieuwsbriefUitschrijvenTokenRouteImport } from './routes/nieuwsbrief.uitschrijven.$token'
 import { Route as ApiOauthMicrosoft_outlookReturnRouteImport } from './routes/api/oauth/microsoft_outlook/return'
 import { Route as ApiPublicAankoopfacturenImportRouteImport } from './routes/api/public/aankoopfacturen/import'
+import { Route as ApiPublicAankoopfacturenLovableRouteImport } from './routes/api/public/aankoopfacturen/lovable'
 import { Route as ApiPublicAankoopfacturenPeppolRouteImport } from './routes/api/public/aankoopfacturen/peppol'
 import { Route as ApiPublicAttributionInvoicesRouteImport } from './routes/api/public/attribution/invoices'
 import { Route as ApiPublicBookkeepingSalesRouteImport } from './routes/api/public/bookkeeping/sales'
@@ -346,6 +347,12 @@ const ApiPublicAankoopfacturenImportRoute =
     path: '/api/public/aankoopfacturen/import',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicAankoopfacturenLovableRoute =
+  ApiPublicAankoopfacturenLovableRouteImport.update({
+    id: '/api/public/aankoopfacturen/lovable',
+    path: '/api/public/aankoopfacturen/lovable',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicAankoopfacturenPeppolRoute =
   ApiPublicAankoopfacturenPeppolRouteImport.update({
     id: '/api/public/aankoopfacturen/peppol',
@@ -488,6 +495,7 @@ export interface FileRoutesByFullPath {
   '/werkbonnen/': typeof AuthenticatedWerkbonnenIndexRoute
   '/api/oauth/microsoft_outlook/return': typeof ApiOauthMicrosoft_outlookReturnRoute
   '/api/public/aankoopfacturen/import': typeof ApiPublicAankoopfacturenImportRoute
+  '/api/public/aankoopfacturen/lovable': typeof ApiPublicAankoopfacturenLovableRoute
   '/api/public/aankoopfacturen/peppol': typeof ApiPublicAankoopfacturenPeppolRoute
   '/api/public/attribution/invoices': typeof ApiPublicAttributionInvoicesRoute
   '/api/public/bookkeeping/sales': typeof ApiPublicBookkeepingSalesRoute
@@ -555,6 +563,7 @@ export interface FileRoutesByTo {
   '/werkbonnen': typeof AuthenticatedWerkbonnenIndexRoute
   '/api/oauth/microsoft_outlook/return': typeof ApiOauthMicrosoft_outlookReturnRoute
   '/api/public/aankoopfacturen/import': typeof ApiPublicAankoopfacturenImportRoute
+  '/api/public/aankoopfacturen/lovable': typeof ApiPublicAankoopfacturenLovableRoute
   '/api/public/aankoopfacturen/peppol': typeof ApiPublicAankoopfacturenPeppolRoute
   '/api/public/attribution/invoices': typeof ApiPublicAttributionInvoicesRoute
   '/api/public/bookkeeping/sales': typeof ApiPublicBookkeepingSalesRoute
@@ -624,6 +633,7 @@ export interface FileRoutesById {
   '/_authenticated/werkbonnen/': typeof AuthenticatedWerkbonnenIndexRoute
   '/api/oauth/microsoft_outlook/return': typeof ApiOauthMicrosoft_outlookReturnRoute
   '/api/public/aankoopfacturen/import': typeof ApiPublicAankoopfacturenImportRoute
+  '/api/public/aankoopfacturen/lovable': typeof ApiPublicAankoopfacturenLovableRoute
   '/api/public/aankoopfacturen/peppol': typeof ApiPublicAankoopfacturenPeppolRoute
   '/api/public/attribution/invoices': typeof ApiPublicAttributionInvoicesRoute
   '/api/public/bookkeeping/sales': typeof ApiPublicBookkeepingSalesRoute
@@ -693,6 +703,7 @@ export interface FileRouteTypes {
     | '/werkbonnen/'
     | '/api/oauth/microsoft_outlook/return'
     | '/api/public/aankoopfacturen/import'
+    | '/api/public/aankoopfacturen/lovable'
     | '/api/public/aankoopfacturen/peppol'
     | '/api/public/attribution/invoices'
     | '/api/public/bookkeeping/sales'
@@ -760,6 +771,7 @@ export interface FileRouteTypes {
     | '/werkbonnen'
     | '/api/oauth/microsoft_outlook/return'
     | '/api/public/aankoopfacturen/import'
+    | '/api/public/aankoopfacturen/lovable'
     | '/api/public/aankoopfacturen/peppol'
     | '/api/public/attribution/invoices'
     | '/api/public/bookkeeping/sales'
@@ -828,6 +840,7 @@ export interface FileRouteTypes {
     | '/_authenticated/werkbonnen/'
     | '/api/oauth/microsoft_outlook/return'
     | '/api/public/aankoopfacturen/import'
+    | '/api/public/aankoopfacturen/lovable'
     | '/api/public/aankoopfacturen/peppol'
     | '/api/public/attribution/invoices'
     | '/api/public/bookkeeping/sales'
@@ -864,6 +877,7 @@ export interface RootRouteChildren {
   NieuwsbriefUitschrijvenTokenRoute: typeof NieuwsbriefUitschrijvenTokenRoute
   ApiOauthMicrosoft_outlookReturnRoute: typeof ApiOauthMicrosoft_outlookReturnRoute
   ApiPublicAankoopfacturenImportRoute: typeof ApiPublicAankoopfacturenImportRoute
+  ApiPublicAankoopfacturenLovableRoute: typeof ApiPublicAankoopfacturenLovableRoute
   ApiPublicAankoopfacturenPeppolRoute: typeof ApiPublicAankoopfacturenPeppolRoute
   ApiPublicAttributionInvoicesRoute: typeof ApiPublicAttributionInvoicesRoute
   ApiPublicBookkeepingSalesRoute: typeof ApiPublicBookkeepingSalesRoute
@@ -1234,6 +1248,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicAankoopfacturenImportRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/aankoopfacturen/lovable': {
+      id: '/api/public/aankoopfacturen/lovable'
+      path: '/api/public/aankoopfacturen/lovable'
+      fullPath: '/api/public/aankoopfacturen/lovable'
+      preLoaderRoute: typeof ApiPublicAankoopfacturenLovableRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/aankoopfacturen/peppol': {
       id: '/api/public/aankoopfacturen/peppol'
       path: '/api/public/aankoopfacturen/peppol'
@@ -1443,6 +1464,7 @@ const rootRouteChildren: RootRouteChildren = {
   NieuwsbriefUitschrijvenTokenRoute: NieuwsbriefUitschrijvenTokenRoute,
   ApiOauthMicrosoft_outlookReturnRoute: ApiOauthMicrosoft_outlookReturnRoute,
   ApiPublicAankoopfacturenImportRoute: ApiPublicAankoopfacturenImportRoute,
+  ApiPublicAankoopfacturenLovableRoute: ApiPublicAankoopfacturenLovableRoute,
   ApiPublicAankoopfacturenPeppolRoute: ApiPublicAankoopfacturenPeppolRoute,
   ApiPublicAttributionInvoicesRoute: ApiPublicAttributionInvoicesRoute,
   ApiPublicBookkeepingSalesRoute: ApiPublicBookkeepingSalesRoute,
