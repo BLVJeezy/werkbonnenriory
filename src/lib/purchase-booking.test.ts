@@ -71,3 +71,24 @@ describe('purchase booking', () => {
     expect(r.lines[0]?.amount).toBe(100);
   });
 });
+
+describe('accounts already saved on a purchase line', () => {
+  const list = [{ number: '613310', name: 'Sociaal secretariaat' }];
+  it('stay visible in the picker with their name, in account order', async () => {
+    const { lineAccountChoices } = await import('./purchase-booking');
+    expect(lineAccountChoices(list, ['454000', '999999'], [{ number: '454000', name: 'Te betalen RSZ' }])).toEqual([
+      { number: '454000', name: 'Te betalen RSZ' },
+      { number: '613310', name: 'Sociaal secretariaat' },
+      { number: '999999', name: '(niet in het rekeningschema)' },
+    ]);
+    expect(lineAccountChoices(list, ['613310'], [])).toEqual(list);
+  });
+  it('can be booked again only when the invoice already carries them and they are active', async () => {
+    const { bookableAccounts } = await import('./purchase-booking');
+    const line = (account: string | null) => ({ description: 'x', quantity: 1, unitPrice: 1, account }) as never;
+    const ok = bookableAccounts(['613310'], [line('454000'), line('453110'), line(null)], ['454000', '613310']);
+    expect([...ok].sort()).toEqual(['454000', '613310']);
+    expect(ok.has('453110')).toBe(false);
+    expect(ok.has('455000')).toBe(false);
+  });
+});

@@ -137,3 +137,18 @@ export function parsePurchaseUbl(xml: string): ParsedPurchaseInvoice & { kind: '
 export function canSendPeppolTest(status: { configured: boolean; participantId?: string | null; senderId?: string | null }) {
   return status.configured && !!status.participantId && !!status.senderId;
 }
+
+type AccountChoice = { number: string; name: string };
+
+/** The picker lists cost/investment accounts; an account already saved on a line stays visible even when it is outside that list. */
+export function lineAccountChoices(accounts: AccountChoice[], savedOutside: string[], names: AccountChoice[]): AccountChoice[] {
+  const extra = savedOutside.filter(n => !accounts.some(a => a.number === n))
+    .map(n => ({ number: n, name: names.find(x => x.number === n)?.name ?? '(niet in het rekeningschema)' }));
+  return [...accounts, ...extra].sort((a, b) => a.number.localeCompare(b.number));
+}
+
+/** Booking accepts the cost/investment accounts, plus an account this invoice already carries as long as it is still active. Nothing else. */
+export function bookableAccounts(expense: string[], storedLines: PurchaseLine[], active: string[]): Set<string> {
+  const live = new Set(active);
+  return new Set([...expense, ...storedLines.flatMap(l => (l.account && live.has(l.account) ? [l.account] : []))]);
+}

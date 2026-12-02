@@ -1,6 +1,6 @@
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { learnedAccount, lineKey, type BookingRule } from './purchase-booking';
+import { bookableAccounts, learnedAccount, lineKey, type BookingRule } from './purchase-booking';
 import type { PurchaseLine } from './purchase-invoice';
 
 type Ctx = { supabase: any; userId: string };
@@ -72,9 +72,11 @@ export const bookPurchaseInvoice = createServerFn({ method: 'POST' }).middleware
   })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
-    const { data: row, error } = await context.supabase.from('purchase_invoices').select('id,supplier_id').eq('id', data.id).single();
+    const { data: row, error } = await context.supabase.from('purchase_invoices').select('id,supplier_id,lines').eq('id', data.id).single();
     if (error || !row) throw new Error('Factuur niet gevonden');
-    const accounts = new Set((await expenseAccounts(context.supabase)).map(a => a.number));
+    const { data: active, error: accErr } = await context.supabase.from('fin_accounts').select('number').eq('active', true);
+    if (accErr) throw new Error(accErr.message);
+    const accounts = bookableAccounts((await expenseAccounts(context.supabase)).map(a => a.number), (row.lines ?? []) as PurchaseLine[], ((active ?? []) as { number: string }[]).map(a => a.number));
     if (data.lines.some(l => !accounts.has(l.account!))) throw new Error('Onbekende rekening gekozen');
     const { error: upErr } = await context.supabase.from('purchase_invoices').update({ lines: data.lines, booked_at: new Date().toISOString() }).eq('id', data.id);
     if (upErr) throw new Error(upErr.message);

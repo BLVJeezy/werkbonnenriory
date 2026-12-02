@@ -14,6 +14,7 @@ import { PAYMENT_METHODS, deductibleVat, supplierVatWarning } from "@/lib/suppli
 import { euro } from "@/lib/billing";
 import { normalizePurchaseInvoice, fillMissingVatRates, lineTotals, purchaseInvoiceWarnings, setPurchaseLineDiscount, setPurchaseDocumentDiscount, applyPurchaseLines, editPurchaseLine, purchaseLineFromFormula, purchaseLineNetIsManual, purchaseLineSums, purchaseTotalsDeviation, type PurchaseLine } from "@/lib/purchase-invoice";
 import { bookPurchaseInvoice, listExpenseAccounts, suggestPurchaseAccounts } from "@/lib/purchase-booking.functions";
+import { lineAccountChoices } from "@/lib/purchase-booking";
 import { paymentCommunication, paymentMethodLock, supplierBankWarnings, creditorBank } from "@/lib/purchase-booking";
 import { bankOfIban, nextBic } from "@/lib/iban-bic";
 import { attachPurchasePdf, setPurchaseInvoiceStatus, updatePurchaseInvoice } from "@/lib/purchase-invoices.functions";
@@ -53,6 +54,10 @@ function Controle() {
   const { data: suppliers = [] } = useQuery({ queryKey: ["suppliers"], queryFn: async () => (await supabase.from("suppliers").select("*").order("name")).data ?? [] });
   const { data: queue = [] } = useQuery({ queryKey: ["purchase_queue"], queryFn: async () => (await supabase.from("purchase_invoices").select("id").eq("status", "te_controleren").order("created_at", { ascending: false })).data ?? [] });
   const [edit, setEdit] = useState<Row | null>(null);
+  // An account already saved on a line (e.g. a 45x payable on a payroll invoice) is not in the cost/investment list; it must still be shown.
+  const missing = accounts.length ? [...new Set((edit?.lines ?? []).flatMap((l) => (l.account && !accounts.some((a) => a.number === l.account) ? [l.account] : [])))].sort() : [];
+  const { data: missingNames = [] } = useQuery({ queryKey: ["line-account-names", missing.join(",")], enabled: missing.length > 0, queryFn: async () => (await supabase.from("fin_accounts").select("number,name").in("number", missing)).data ?? [] });
+  const lineAccounts = lineAccountChoices(accounts, missing, missingNames);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfBase64, setPdfBase64] = useState<string | null>(null);
   const [sources, setSources] = useState<Record<number, string>>({});
@@ -321,7 +326,7 @@ function Controle() {
                   <div className="flex min-w-0 items-center gap-2">
                     <SearchableSelect aria-label="Grootboekrekening" className={`h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm ${!l.account ? "border-destructive" : ""}`} value={l.account ?? ""} onChange={(e) => upd(i, { account: e.target.value || null })}>
                       <option value="">— Kies rekening —</option>
-                      {accounts.map((a) => <option key={a.number} value={a.number}>{a.number} {a.name}</option>)}
+                      {lineAccounts.map((a) => <option key={a.number} value={a.number}>{a.number} {a.name}</option>)}
                     </SearchableSelect>
                     {sources[i] && <span className="text-xs text-muted-foreground">{sources[i] === "geleerd" ? "geleerd" : "AI-voorstel"}</span>}
                   </div>
