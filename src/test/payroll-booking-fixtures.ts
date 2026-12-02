@@ -167,11 +167,21 @@ export async function invoicePdf(o: FixDoc = {}): Promise<Uint8Array> {
 const b64 = (bytes: Uint8Array) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
 export type FixUbl = {
   root?: "Invoice" | "CreditNote"; typeCode?: string; currency?: string; number?: string; date?: string; supplierVat?: string; customerVat?: string; customerName?: string; supplierCountry?: string;
-  lines?: { net: string; percent: string }[]; subtotals?: { taxable: string; tax: string; percent: string; category?: string }[];
+  /** `name` defaults to "Lijn n"; `extra` is raw XML inside the line (an allowance or charge on the line). */
+  lines?: FixUblLine[]; subtotals?: { taxable: string; tax: string; percent: string; category?: string }[];
   excl?: string; tax?: string; incl?: string; payable?: string; attachments?: Uint8Array[]; paymentMeans?: string;
   /** Raw extra AdditionalDocumentReference blocks (another file type, a link to a file elsewhere). */
   extraReferences?: string;
+  /** Sum of the lines as stated (default: excl.), raw XML inside LegalMonetaryTotal (allowance, charge, prepaid, rounding) and raw XML on the document (an allowance or charge). */
+  lineExtension?: string; moneyExtra?: string; documentExtra?: string;
 };
+export type FixUblLine = { net: string; percent: string; name?: string; category?: string; extra?: string };
+/** The same fictional invoice with social security split over three lines (employee, employer, sector fund) next to one withholding-tax line and the fee. */
+export const DETAILED_LINES: FixUblLine[] = [
+  { net: "1040.00", percent: "0", name: "RSZ werknemersbijdragen", category: "E" }, { net: "2240.00", percent: "0", name: "RSZ werkgeversbijdragen", category: "E" },
+  { net: "60.00", percent: "0", name: "Fonds voor bestaanszekerheid", category: "E" }, { net: "2200.00", percent: "0", name: "Bedrijfsvoorheffing", category: "E" },
+  { net: "150.00", percent: "21", name: "Beheerskost", category: "S" },
+];
 export function ublXml(o: FixUbl = {}): string {
   const cur = o.currency ?? "EUR", root = o.root ?? "Invoice";
   const lines = o.lines ?? [{ net: "3340.00", percent: "0" }, { net: "2200.00", percent: "0" }, { net: "150.00", percent: "21" }];
@@ -184,9 +194,9 @@ ${(o.attachments ?? []).map((a, i) => `<cac:AdditionalDocumentReference><cbc:ID>
 <cac:AccountingSupplierParty>${party(o.supplierVat ?? SUPPLIER_VAT, o.supplierCountry ?? "BE", "Fictief Loonkantoor VZW")}</cac:AccountingSupplierParty>
 <cac:AccountingCustomerParty>${party(o.customerVat ?? EMPLOYER_VAT, "BE", o.customerName ?? EMPLOYER_NAME)}</cac:AccountingCustomerParty>
 <cac:PaymentMeans><cbc:PaymentMeansCode>${o.paymentMeans ?? "30"}</cbc:PaymentMeansCode></cac:PaymentMeans>
-<cac:TaxTotal><cbc:TaxAmount currencyID="${cur}">${o.tax ?? "31.50"}</cbc:TaxAmount>${subs.map((s) => `<cac:TaxSubtotal><cbc:TaxableAmount currencyID="${cur}">${s.taxable}</cbc:TaxableAmount><cbc:TaxAmount currencyID="${cur}">${s.tax}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>${s.category ?? "S"}</cbc:ID><cbc:Percent>${s.percent}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`).join("")}</cac:TaxTotal>
-<cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="${cur}">${o.excl ?? "5690.00"}</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="${cur}">${o.excl ?? "5690.00"}</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="${cur}">${o.incl ?? "5721.50"}</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="${cur}">${o.payable ?? o.incl ?? "5721.50"}</cbc:PayableAmount></cac:LegalMonetaryTotal>
-${lines.map((l, i) => `<cac:InvoiceLine><cbc:ID>${i + 1}</cbc:ID><cbc:InvoicedQuantity unitCode="C62">1</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="${cur}">${l.net}</cbc:LineExtensionAmount><cac:Item><cbc:Name>Lijn ${i + 1}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>${l.percent}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="${cur}">${l.net}</cbc:PriceAmount></cac:Price></cac:InvoiceLine>`).join("")}
+${o.documentExtra ?? ""}<cac:TaxTotal><cbc:TaxAmount currencyID="${cur}">${o.tax ?? "31.50"}</cbc:TaxAmount>${subs.map((s) => `<cac:TaxSubtotal><cbc:TaxableAmount currencyID="${cur}">${s.taxable}</cbc:TaxableAmount><cbc:TaxAmount currencyID="${cur}">${s.tax}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>${s.category ?? "S"}</cbc:ID><cbc:Percent>${s.percent}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`).join("")}</cac:TaxTotal>
+<cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="${cur}">${o.lineExtension ?? o.excl ?? "5690.00"}</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="${cur}">${o.excl ?? "5690.00"}</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="${cur}">${o.incl ?? "5721.50"}</cbc:TaxInclusiveAmount>${o.moneyExtra ?? ""}<cbc:PayableAmount currencyID="${cur}">${o.payable ?? o.incl ?? "5721.50"}</cbc:PayableAmount></cac:LegalMonetaryTotal>
+${lines.map((l, i) => `<cac:InvoiceLine><cbc:ID>${i + 1}</cbc:ID><cbc:InvoicedQuantity unitCode="C62">1</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="${cur}">${l.net}</cbc:LineExtensionAmount>${l.extra ?? ""}<cac:Item><cbc:Name>${l.name ?? `Lijn ${i + 1}`}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>${l.category ?? "S"}</cbc:ID><cbc:Percent>${l.percent}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="${cur}">${l.net}</cbc:PriceAmount></cac:Price></cac:InvoiceLine>`).join("")}
 </${root}>`;
 }
 

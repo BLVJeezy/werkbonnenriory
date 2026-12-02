@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { isBalanced } from "../boekhouding";
-import { CHART, DEPARTMENTS, EMPLOYER_VAT, INVOICE, MAPPING, aggregateOf, invoicePdf, ublXml, type FixDept, type FixDoc, type FixUbl } from "@/test/payroll-booking-fixtures";
+import { CHART, DEPARTMENTS, DETAILED_LINES, EMPLOYER_VAT, INVOICE, MAPPING, aggregateOf, invoicePdf, ublXml, type FixDept, type FixDoc, type FixUbl, type FixUblLine } from "@/test/payroll-booking-fixtures";
 import { amountCents, normalizeVat, parseAnnex, periodOf, printedNumberMatches, shortInvoiceNumber } from "./annex";
 import { extractAnnexPages } from "./annex-pdf.server";
-import { SUGGESTED_ACCOUNTS, bankWindowEnd, evaluate, mappingProblems, suggestMapping, supplierControlAccount, type ChartAccount, type InvoiceFacts, type Ledger, type MappingRow, type Settings } from "./rules";
+import { SUGGESTED_ACCOUNTS, bankWindowEnd, evaluate, invoiceLineRole, sameInvoiceEntry, supplierNamedIn, type LedgerEntryFacts, mappingProblems, suggestMapping, supplierControlAccount, type ChartAccount, type InvoiceFacts, type Ledger, type MappingRow, type Settings } from "./rules";
 import { embeddedPdfs, ublFacts } from "./ubl";
 
 // Alles hier is verzonnen: bedrijf, factuur, bedragen en rekeningschema. De PDF wordt echt gegenereerd en echt uitgelezen.
@@ -239,6 +239,103 @@ describe("gaat naar controle, zonder terugvaloptie", () => {
     const doc = { departments: dept(2, { aankoop: swap(swap(swap(a, 1, { ...a[1]!, debit: "30,00" }), 2, { ...a[2]!, debit: "6,30" }), 3, { ...a[3]!, credit: "736,30" }) }) };
     expect(codes(await run({ doc }))).toEqual(expect.arrayContaining(["bijlage_factuur_verschil", "btw_klopt_niet", "factuurlijnen_wijken_af"]));
     expect(codes(await run({ invoice: { totalCents: 572151 } }))).toEqual(expect.arrayContaining(["bedragen_wijken_af", "bijlage_factuur_verschil"]));
+  });
+});
+
+describe("factuurlijnen van het Peppol-document: compact (3 lijnen) en gedetailleerd (sociale bijdragen gesplitst)", () => {
+  const D = DETAILED_LINES;
+  const line = (i: number, patch: Partial<FixUblLine>) => swap(D, i, { ...D[i]!, ...patch });
+  it("namen van lijnen: alleen een eenduidige, bekende betekenis telt", () => {
+    expect(["Bedrijfsvoorheffing", "RSZ werknemersbijdragen", "Werkgeversbijdragen RSZ", "Fonds voor bestaanszekerheid", "FBZ", "RSZ", "Sociale bijdragen", "Beheerskost", "Bijdrage sociaal secretariaat"].map(invoiceLineRole))
+      .toEqual(["bv", "rsz_werknemer", "rsz_werkgever", "fbz", "fbz", "rsz", "rsz", "beheerskost", "beheerskost"]);
+    expect(["Lijn 1", "", null, "Diverse kosten", "RSZ en bedrijfsvoorheffing", "RSZ werknemers en werkgevers", "Verwijlintresten", "Fictief Bedrijf BV"].map(invoiceLineRole)).toEqual(Array(8).fill(null));
+  });
+  it("compact en gedetailleerd geven exact dezelfde boeking", async () => {
+    const compact = await run(), detailed = await run({ ubl: { lines: D } });
+    expect(compact.status).toBe("klaar");
+    expect(detailed).toEqual(compact);
+    // Ook vier lijnen: één lijn RSZ en het sectorfonds apart.
+    const four = await run({ ubl: { lines: [{ net: "3280.00", percent: "0", name: "RSZ" }, D[2]!, D[3]!, D[4]!] } });
+    expect(four).toEqual(compact);
+  });
+  it("een lijn met de exacte omschrijving van een regel uit het Aankoopdagboek telt, maar alleen met het bedrag van die regel", async () => {
+    const relabel = (rows: FixDept["aankoop"]) => rows.map((r) => (r.label === "Fonds voor bestaanszekerheid" ? { ...r, label: "Sectorfonds 124" } : r));
+    const doc = { departments: dept(0, { aankoop: relabel(DEPARTMENTS[0]!.aankoop) }) };
+    const mapping: MappingRow[] = [...MAPPING, { code: "454000", label: "Sectorfonds 124", role: "rsz", account: "454000", accountName: "Rijksdienst voor sociale zekerheid" }];
+    expect((await run({ doc, settings: { mapping }, ubl: { lines: line(2, { name: "Sectorfonds 124" }) } })).status).toBe("klaar");
+    expect(codes(await run({ doc, settings: { mapping }, ubl: { lines: line(2, { name: "Sectorfonds 125" }) } }))).toContain("factuurlijn_onbekend");
+    const moved = swap(line(2, { name: "Sectorfonds 124", net: "70.00" }), 0, { ...D[0]!, net: "1030.00" });
+    expect(codes(await run({ doc, settings: { mapping }, ubl: { lines: moved } }))).toEqual(["factuurlijn_rsz"]);
+  });
+  const hostile: [string, FixUbl, string[]][] = [
+    ["0%-lijn met een onbekende naam is geen loon omdat ze 0% is", { lines: line(2, { name: "Diverse kosten" }) }, ["factuurlijn_onbekend"]],
+    ["lijn zonder naam", { lines: line(2, { name: "" }) }, ["factuurlijn_onbekend"]],
+    ["twee lijnen met dezelfde naam", { lines: [{ ...D[0]!, net: "520.00" }, { ...D[0]!, net: "520.00" }, ...D.slice(1)] }, ["factuurlijn_dubbel"]],
+    ["twee lijnen van dezelfde soort onder een andere naam", { lines: [{ ...D[0]!, net: "520.00" }, { ...D[0]!, net: "520.00", name: "Werknemersbijdragen sociale zekerheid" }, ...D.slice(1)] }, ["factuurlijn_dubbel", "factuurlijn_rsz"]],
+    ["verborgen negatieve lijn die door een andere lijn wordt opgeheven", { lines: [...line(0, { net: "1050.00" }), { net: "-10.00", percent: "0", name: "Correctie" }] }, ["factuurlijn_bedrag", "factuurlijn_onbekend", "factuurlijn_rsz"]],
+    ["nullijn", { lines: [...D, { net: "0.00", percent: "0", name: "RSZ" }] }, ["factuurlijn_bedrag"]],
+    ["toeslag op een lijn", { lines: line(0, { extra: "<cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:Amount currencyID=\"EUR\">5.00</cbc:Amount></cac:AllowanceCharge>" }) }, ["factuur_toeslag_korting"]],
+    ["korting en even grote toeslag op het document", { documentExtra: "<cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:Amount currencyID=\"EUR\">5.00</cbc:Amount></cac:AllowanceCharge><cac:AllowanceCharge><cbc:ChargeIndicator>true</cbc:ChargeIndicator><cbc:Amount currencyID=\"EUR\">5.00</cbc:Amount></cac:AllowanceCharge>", lines: D }, ["factuur_toeslag_korting"]],
+    ["afronding of voorschot in de totalen", { moneyExtra: "<cbc:PrepaidAmount currencyID=\"EUR\">0.00</cbc:PrepaidAmount><cbc:PayableRoundingAmount currencyID=\"EUR\">0.01</cbc:PayableRoundingAmount>", lines: D }, ["factuur_toeslag_korting"]],
+    ["onleesbare toeslag in de totalen", { moneyExtra: "<cbc:ChargeTotalAmount currencyID=\"EUR\">geen</cbc:ChargeTotalAmount>", lines: D }, ["factuur_toeslag_korting"]],
+    ["som van de lijnen is niet het vermelde totaal van de lijnen", { lineExtension: "5680.00", lines: D }, ["factuurlijnen_som"]],
+    ["twee lijnen bedrijfsvoorheffing", { lines: [...D.slice(0, 3), { ...D[3]!, net: "1100.00" }, { ...D[3]!, net: "1100.00", name: "Bedrijfsvoorheffing bestuurder" }, D[4]!] }, ["factuurlijn_bv"]],
+    ["bedrag verschoven van sociale bijdragen naar bedrijfsvoorheffing", { lines: swap(line(0, { net: "1030.00" }), 3, { ...D[3]!, net: "2210.00" }) }, ["factuurlijn_bv", "factuurlijn_rsz"]],
+    ["verdeling van de sociale bijdragen wijkt af van de journaalposten", { lines: swap(line(0, { net: "1050.00" }), 1, { ...D[1]!, net: "2230.00" }) }, ["factuurlijn_rsz"]],
+    ["0%-lijn die zich beheerskost noemt", { lines: line(2, { name: "Beheerskost dossier" }) }, ["factuurlijn_rsz", "factuurlijn_tegenstrijdig"]],
+    ["21%-lijn die zich bedrijfsvoorheffing noemt", { lines: line(4, { name: "Bedrijfsvoorheffing extra" }) }, ["factuurlijn_tegenstrijdig"]],
+    ["verlegde btw op een lijn", { lines: line(1, { category: "AE" }) }, ["btw_regeling"]],
+    ["compacte vorm: naam spreekt het bedrag tegen", { lines: [{ net: "3340.00", percent: "0", name: "Bedrijfsvoorheffing" }, { net: "2200.00", percent: "0", name: "RSZ" }, { net: "150.00", percent: "21" }] }, ["factuurlijn_tegenstrijdig"]],
+  ];
+  it.each(hostile)("%s", async (_name, ubl, want) => {
+    const e = await run({ ubl });
+    expect(e.status).toBe("te_controleren");
+    expect(codes(e)).toEqual(expect.arrayContaining(want));
+    expect(codes(e).every((c) => c.startsWith("factuur") || c === "btw_regeling")).toBe(true); // alleen de factuurlijnen zijn de reden
+  });
+  it("gemengde factuur: een tweede dienst tegen 21% of een ander tarief", async () => {
+    const extra = await run({ ubl: { lines: [...D, { net: "50.00", percent: "21", name: "Opleiding" }], excl: "5740.00", tax: "42.00", incl: "5782.00",
+      subtotals: [{ taxable: "5540.00", tax: "0.00", percent: "0", category: "E" }, { taxable: "200.00", tax: "42.00", percent: "21", category: "S" }] }, invoice: { netCents: 574000, vatCents: 4200, totalCents: 578200 } });
+    expect(codes(extra)).toEqual(expect.arrayContaining(["factuurlijnen_wijken_af", "bijlage_factuur_verschil"]));
+    expect(codes(await run({ ubl: { lines: line(2, { percent: "6" }) } }))).toEqual(expect.arrayContaining(["gemengde_btw"]));
+  });
+  it("één 0%-lijn of geen 21%-lijn is geen gewone loonfactuur", async () => {
+    expect(codes(await run({ ubl: { lines: [{ net: "5540.00", percent: "0", name: "RSZ en bedrijfsvoorheffing" }, D[4]!] } }))).toEqual(["factuurlijnen_wijken_af"]);
+    expect(codes(await run({ ubl: { lines: D.slice(0, 4), lineExtension: "5540.00" } }))).toEqual(expect.arrayContaining(["factuurlijnen_wijken_af", "factuurlijnen_som"]));
+  });
+});
+
+describe("staat deze factuur al in het aankoopdagboek? (zelfde regel als de databank)", () => {
+  const inv = { id: "inv-1", invoiceNumber: "2031005147", supplierVat: "BE0413278990", supplierName: "Fictief Loonkantoor VZW", totalCents: 572150 };
+  const entry = (patch: Partial<LedgerEntryFacts>): LedgerEntryFacts => ({ sourceRef: null, reference: "2031005147", description: "met de hand", linkedPurchase: null, linkedCounterparty: null,
+    lines: [{ account: "613310", debit: 10, credit: 0 }, { account: "440110", debit: 0, credit: 10 }], ...patch });
+  const full = [{ account: "613310", debit: 5721.5, credit: 0 }, { account: "440110", debit: 0, credit: 5721.5 }];
+  it("ja: uitdrukkelijke koppeling, of het nummer samen met dezelfde leverancier of de bedragen", () => {
+    expect([
+      sameInvoiceEntry(entry({ sourceRef: "inv-1", reference: "iets anders" }), inv),
+      sameInvoiceEntry(entry({ reference: " 2031 005147 ", lines: full }), inv),
+      sameInvoiceEntry(entry({ lines: [{ account: "453110", debit: 5, credit: 0 }, { account: "440110", debit: 0, credit: 5 }] }), inv),
+      sameInvoiceEntry(entry({ description: "Factuur FICTIEF loonkantoor maart" }), inv),
+      sameInvoiceEntry(entry({ sourceRef: "fin-1", linkedCounterparty: "Loonkantoor Fictief" }), inv),
+      sameInvoiceEntry(entry({ sourceRef: "p-2", linkedPurchase: { supplierVat: "BE 0413.278.990", supplierName: "Onbekend" } }), inv),
+      sameInvoiceEntry(entry({ sourceRef: "p-3", linkedPurchase: { supplierVat: null, supplierName: "Fictief Loonkantoor" } }), inv),
+    ]).toEqual(Array(7).fill(true));
+  });
+  it("nee: alleen hetzelfde nummer, een andere leverancier, een ander nummer of een deel ervan", () => {
+    expect([
+      sameInvoiceEntry(entry({}), inv),
+      sameInvoiceEntry(entry({ sourceRef: "fin-2", linkedCounterparty: "Andere Leverancier NV", description: "Factuur Andere Leverancier NV" }), inv),
+      sameInvoiceEntry(entry({ sourceRef: "p-4", linkedPurchase: { supplierVat: "BE0999999922", supplierName: "Fictief Loonkantoor" }, lines: full, description: "Fictief Loonkantoor" }), inv),
+      sameInvoiceEntry(entry({ reference: "005147", lines: full }), inv),
+      sameInvoiceEntry(entry({ reference: "20310051471", lines: full }), inv),
+      sameInvoiceEntry(entry({ reference: null, lines: full, description: "Fictief Loonkantoor" }), inv),
+      sameInvoiceEntry(entry({ lines: full }), { ...inv, invoiceNumber: null }),
+      sameInvoiceEntry(entry({ lines: [{ account: "613310", debit: 5721.49, credit: 0 }, { account: "440110", debit: 0, credit: 5721.49 }] }), inv),
+    ]).toEqual(Array(8).fill(false));
+  });
+  it("naam van de leverancier: hele woorden, rechtsvormen tellen niet, een lege of te korte naam herkent niets", () => {
+    expect([supplierNamedIn("Fictief Loonkantoor VZW", "factuur loonkantoor fictief bv"), supplierNamedIn("Fictief Loonkantoor VZW", "Loonkantoor"), supplierNamedIn("Fictief Loonkantoor VZW", "Fictieve loonkantoren"),
+      supplierNamedIn("VZW", "vzw"), supplierNamedIn(null, "iets"), supplierNamedIn("AB NV", "ab nv")]).toEqual([true, false, false, false, false, false]);
   });
 });
 

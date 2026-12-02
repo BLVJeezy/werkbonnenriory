@@ -176,6 +176,54 @@ END $$;
 -- Factuurnummer als referentie vergelijken: zonder spaties, zonder verschil tussen hoofd- en kleine letters. Geen deelovereenkomst.
 CREATE FUNCTION public.payroll_booking_ref(_value text) RETURNS text LANGUAGE sql IMMUTABLE SET search_path = public AS $$
   SELECT nullif(upper(regexp_replace(coalesce(_value, ''), '\s', '', 'g')), '') $$;
+-- Staat de naam van de leverancier in een tekst? Elk onderscheidend woord van de naam (rechtsvormen en woorden korter dan drie
+-- letters niet meegerekend) moet als heel woord voorkomen.
+CREATE FUNCTION public.payroll_booking_name_in(_supplier text, _text text) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = public AS $$
+  SELECT coalesce(count(*) > 0 AND bool_and(' ' || trim(regexp_replace(lower(coalesce(_text, '')), '[^a-z0-9]+', ' ', 'g')) || ' ' LIKE '% ' || w || ' %'), false)
+  FROM regexp_split_to_table(trim(regexp_replace(lower(coalesce(_supplier, '')), '[^a-z0-9]+', ' ', 'g')), ' ') w
+  WHERE length(w) >= 3 AND w NOT IN ('vzw', 'bv', 'nv', 'bvba', 'srl', 'sa', 'asbl', 'cv', 'cvba', 'vof', 'comm') $$;
+
+-- Is een boeking in het aankoopdagboek (uit een andere bron) een boeking van DEZE loonfactuur? De identiteit van een loonfactuur is
+-- bedrijf + btw-nummer van de leverancier + factuurnummer (_number, zonder spaties, hoofdletters). Een kaal factuurnummer is geen
+-- identiteit: een andere leverancier kan hetzelfde nummer gebruiken.
+--  1. De bron van de boeking is deze aankoopfactuur (source_ref = factuur-id) -> ja.
+--  2. Anders moet de referentie exact dit factuurnummer zijn, en een van:
+--     - de bron is een andere aankoopfactuur met een gekend btw-nummer -> alleen ja bij dezelfde leverancier;
+--     - de naam van de leverancier staat in de omschrijving van de boeking of in de tegenpartij van het Finance-document waaruit ze komt;
+--     - de boeking crediteert de leveranciersrekening (440) voor exact het factuurtotaal, of debiteert 453/454.
+-- Een handmatige boeking met hetzelfde nummer maar zonder een van deze kenmerken wordt met rust gelaten.
+-- Geen volledige dubbelcontrole: een boeking zonder het factuurnummer als referentie wordt nooit herkend.
+CREATE FUNCTION public.payroll_booking_same_invoice(_entry uuid, _invoice uuid, _number text) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE e public.fin_journal_entries; p public.purchase_invoices; q public.purchase_invoices; linked uuid; other_name text; counterparty text;
+BEGIN
+  SELECT * INTO e FROM public.fin_journal_entries WHERE id = _entry;
+  IF NOT FOUND OR e.journal <> 'aankoop' THEN RETURN false; END IF;
+  SELECT * INTO p FROM public.purchase_invoices WHERE id = _invoice;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF e.source_ref = p.id::text THEN RETURN true; END IF;
+  IF public.payroll_booking_ref(_number) IS NULL OR public.payroll_booking_ref(e.reference) IS DISTINCT FROM public.payroll_booking_ref(_number) THEN RETURN false; END IF;
+  IF e.source_ref ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
+    linked := e.source_ref::uuid;
+    SELECT * INTO q FROM public.purchase_invoices WHERE id = linked;
+    IF FOUND THEN
+      IF public.payroll_booking_vat(q.supplier_vat) IS NOT NULL THEN RETURN public.payroll_booking_vat(q.supplier_vat) IS NOT DISTINCT FROM public.payroll_booking_vat(p.supplier_vat); END IF;
+      other_name := q.supplier_name;
+    END IF;
+    SELECT f.counterparty INTO counterparty FROM public.fin_invoices f WHERE f.id = linked AND f.company_id = e.company_id;
+  END IF;
+  IF counterparty IS NULL AND e.source = 'simpla' AND e.source_ref IS NOT NULL THEN
+    SELECT f.counterparty INTO counterparty FROM public.fin_invoices f WHERE f.company_id = e.company_id AND f.source = 'simpla' AND f.source_ref = e.source_ref LIMIT 1;
+  END IF;
+  IF public.payroll_booking_name_in(p.supplier_name, e.description) OR public.payroll_booking_name_in(p.supplier_name, counterparty)
+     OR public.payroll_booking_name_in(p.supplier_name, other_name) THEN RETURN true; END IF;
+  RETURN (coalesce(p.total, 0) > 0 AND (SELECT round(coalesce(sum(l.credit - l.debit), 0), 2) FROM public.fin_journal_lines l WHERE l.entry_id = e.id AND l.account LIKE '440%') = p.total)
+      OR EXISTS (SELECT 1 FROM public.fin_journal_lines l WHERE l.entry_id = e.id AND l.debit > 0 AND l.account ~ '^45[34]');
+END $$;
+-- Eén sleutel per bedrijf en factuur-id of factuurnummer: wie een aankoopboeking met die sleutel schrijft en wie de loonfactuur boekt,
+-- wachten op elkaar, zodat ze elkaars boeking zien.
+CREATE FUNCTION public.payroll_booking_purchase_lock(_company uuid, _key text) RETURNS void LANGUAGE sql SET search_path = public AS $$
+  SELECT pg_advisory_xact_lock(hashtextextended(_company::text || ':aankoop:' || _key, 0)) WHERE _key IS NOT NULL $$;
+
 CREATE FUNCTION public.payroll_booking_write_entry(_company uuid, _owner uuid, _journal text, _date date, _description text, _reference text, _source_ref text, _lines jsonb)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE _id uuid; _d numeric := 0; _c numeric := 0; l jsonb;
@@ -221,6 +269,9 @@ BEGIN
   period := ((_source->>'period') || '-01')::date;
   -- Eén boeking per bedrijf, leverancier en loonperiode tegelijk.
   PERFORM pg_advisory_xact_lock(hashtextextended(_company::text || ':BE0413278990:' || period::text, 0));
+  -- En één tegelijk met elke andere aankoopboeking voor deze factuur (op id of op nummer).
+  PERFORM public.payroll_booking_purchase_lock(_company, _invoice::text);
+  PERFORM public.payroll_booking_purchase_lock(_company, public.payroll_booking_ref(p.invoice_number));
   divers_date := (period + interval '1 month' - interval '1 day')::date;
   bank_until := greatest(divers_date, coalesce(p.invoice_date, divers_date));
   ctl := public.fin_active_control_account(_company, 'aankoop');
@@ -285,8 +336,9 @@ BEGIN
              AND (payroll_period = period OR annex_sha256 = _source->>'annexSha256')) THEN
     why := array_append(why, 'Voor deze loonperiode of met deze PDF is al een loonfactuur geboekt.');
   END IF;
-  IF EXISTS (SELECT 1 FROM public.fin_journal_entries WHERE company_id = _company AND journal = 'aankoop'
-             AND (source_ref = _invoice::text OR (reference IS NOT NULL AND public.payroll_booking_ref(reference) = public.payroll_booking_ref(p.invoice_number)))) THEN
+  IF EXISTS (SELECT 1 FROM public.fin_journal_entries e WHERE e.company_id = _company AND e.journal = 'aankoop'
+             AND (e.source_ref = _invoice::text OR (e.reference IS NOT NULL AND public.payroll_booking_ref(e.reference) = public.payroll_booking_ref(p.invoice_number)))
+             AND public.payroll_booking_same_invoice(e.id, _invoice, p.invoice_number)) THEN
     why := array_append(why, 'Deze factuur staat al in het aankoopdagboek.');
   END IF;
   IF EXISTS (SELECT 1 FROM public.fin_journal_lines jl JOIN public.fin_journal_entries je ON je.id = jl.entry_id
@@ -378,27 +430,34 @@ BEGIN
   RETURN public.payroll_booking_post_impl(public.payroll_booking_service_scope(_invoice), _invoice, NULL, _source, _divers, _aankoop);
 END $$;
 
--- Een factuur die hier geboekt is, kan niet nog eens langs een andere weg in het aankoopdagboek komen:
---  * niet met haar factuur-id als bron (een latere algemene boekroute voor aankoopfacturen), en
---  * niet met alleen haar factuurnummer als referentie (handmatige boeking in Boekhouding, een ingevoerde factuur uit Finance).
--- Het nummer wordt vergeleken zonder spaties en hoofd-/kleine letters. Geldt bij toevoegen en bij het wijzigen van een bestaande boeking.
--- Draagt een factuur van een andere leverancier toevallig hetzelfde nummer, dan zet de eigenaar de leveranciersnaam vóór de referentie.
--- Bestaande boekingen worden niet nagekeken of gewijzigd (geen terugwerkende kracht): die vangt de controle vóór het boeken op.
+-- Een factuur die hier geboekt is, kan niet nog eens langs een andere weg in het aankoopdagboek komen. Welke boeking "dezelfde
+-- factuur" is, beslist payroll_booking_same_invoice (zie daar): de uitdrukkelijke koppeling met de factuur, of het factuurnummer
+-- samen met de leverancier of de bedragen. Een factuur van een andere leverancier die toevallig hetzelfde nummer draagt, wordt
+-- niet tegengehouden. De controle loopt aan het einde van de transactie (de lijnen van de boeking zijn dan geschreven) en binnen
+-- dezelfde transactie: klopt het niet, dan is er niets geboekt. Ze geldt bij toevoegen en bij het wijzigen van dagboek, bron of
+-- referentie. Bestaande boekingen worden niet nagekeken of gewijzigd (geen terugwerkende kracht): die vangt de controle vóór het
+-- boeken op. Lijnen die later in een aparte transactie aan een bestaande boeking worden toegevoegd, worden niet opnieuw bekeken.
 CREATE FUNCTION public.payroll_booking_block_duplicate() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE cur public.fin_journal_entries;
 BEGIN
-  IF NEW.journal = 'aankoop' AND NEW.source IS DISTINCT FROM 'loonfactuur' AND EXISTS (
-       SELECT 1 FROM public.payroll_invoice_bookings b WHERE b.company_id = NEW.company_id AND b.status = 'geboekt'
-         AND ((NEW.source_ref IS NOT NULL AND b.purchase_invoice_id::text = NEW.source_ref)
-           OR (NEW.reference IS NOT NULL AND b.invoice_number IS NOT NULL AND public.payroll_booking_ref(NEW.reference) = public.payroll_booking_ref(b.invoice_number)))) THEN
-    RAISE EXCEPTION 'Deze loonfactuur is al geboekt via Loonfacturen boeken (zelfde factuur of zelfde factuurnummer als referentie)';
+  SELECT * INTO cur FROM public.fin_journal_entries WHERE id = NEW.id;
+  IF NOT FOUND OR cur.journal <> 'aankoop' OR cur.source = 'loonfactuur' THEN RETURN NULL; END IF;
+  PERFORM public.payroll_booking_purchase_lock(cur.company_id, cur.source_ref);
+  PERFORM public.payroll_booking_purchase_lock(cur.company_id, public.payroll_booking_ref(cur.reference));
+  IF EXISTS (SELECT 1 FROM public.payroll_invoice_bookings b WHERE b.company_id = cur.company_id AND b.status = 'geboekt'
+             AND (b.purchase_invoice_id::text = cur.source_ref
+               OR (cur.reference IS NOT NULL AND b.invoice_number IS NOT NULL AND public.payroll_booking_ref(cur.reference) = public.payroll_booking_ref(b.invoice_number)))
+             AND public.payroll_booking_same_invoice(cur.id, b.purchase_invoice_id, b.invoice_number)) THEN
+    RAISE EXCEPTION 'Deze loonfactuur is al geboekt via Loonfacturen boeken (zelfde factuur, of zelfde factuurnummer van dezelfde leverancier of met hetzelfde bedrag)';
   END IF;
-  RETURN NEW;
+  RETURN NULL;
 END $$;
-CREATE TRIGGER payroll_booking_no_second_purchase BEFORE INSERT OR UPDATE OF journal, source, source_ref, reference ON public.fin_journal_entries
-  FOR EACH ROW EXECUTE FUNCTION public.payroll_booking_block_duplicate();
+CREATE CONSTRAINT TRIGGER payroll_booking_no_second_purchase AFTER INSERT OR UPDATE OF journal, source, source_ref, reference ON public.fin_journal_entries
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.payroll_booking_block_duplicate();
 
 -- Rechten. Standaard krijgt elke nieuwe functie uitvoerrecht voor iedereen; dat wordt hier overal ingetrokken.
-REVOKE ALL ON FUNCTION public.payroll_booking_ref(text), public.payroll_booking_vat(text), public.payroll_booking_role_pattern(text), public.payroll_booking_guard(uuid),
+REVOKE ALL ON FUNCTION public.payroll_booking_ref(text), public.payroll_booking_name_in(text, text), public.payroll_booking_same_invoice(uuid, uuid, text),
+  public.payroll_booking_purchase_lock(uuid, text), public.payroll_booking_vat(text), public.payroll_booking_role_pattern(text), public.payroll_booking_guard(uuid),
   public.payroll_booking_save_settings(uuid, boolean, text, jsonb, boolean, date), public.payroll_booking_invoice(uuid), public.payroll_booking_source_ok(jsonb),
   public.payroll_booking_review_impl(uuid, uuid, uuid, jsonb, jsonb), public.payroll_booking_write_entry(uuid, uuid, text, date, text, text, text, jsonb),
   public.payroll_booking_post_impl(uuid, uuid, uuid, jsonb, jsonb, jsonb), public.payroll_booking_mark_review(uuid, uuid, jsonb, jsonb),

@@ -26,6 +26,8 @@ import { CustomerCreditsWorklist } from "@/components/CustomerCreditsWorklist";
 import { importSimplaCreditNotes } from "@/lib/simpla-creditnotes.functions";
 import { useFinanceAuth as useAuth } from "@/lib/finance-auth";
 import { supabase } from "@/integrations/supabase/client";
+import { usePostedPayrollInvoices } from "@/components/payroll-booking/PostedNotice";
+import { postedPayrollFor } from "@/lib/payroll-booking/posted";
 import { fetchAll } from "@/lib/fetch-all";
 import { dedupeKey, isPrivateCompany, parseAmount } from "@/lib/finance";
 import { MAR } from "@/lib/mar";
@@ -334,7 +336,11 @@ function Dagboeken({ c }: { c: string }) {
   const [m, setM] = useState({ journal: "divers", date: today(), description: "", lines: [{ account: "", debit: "", credit: "" }, { account: "", debit: "", credit: "" }] });
   const { data: invRefs = [] } = useQuery({ queryKey: ["fin", "inv-refs", c, posted.length], queryFn: async () => ((await db.from("fin_journal_entries").select("source, source_ref").eq("company_id", c).in("source", ["factuur", "simpla"])).data ?? []).map((r: any) => `${r.source}:${r.source_ref}`) });
   // Een factuur is al geboekt via de facturenlijst (factuur:<id>) of rechtstreeks bij Simpla-sync (simpla:<simpla-id>) — nooit dubbel boeken.
-  const todo = inv.filter((i: any) => !invRefs.includes(`factuur:${i.id}`) && !(i.source === "simpla" && i.source_ref && invRefs.includes(`simpla:${i.source_ref}`)) && i.invoice_date);
+  const unposted = inv.filter((i: any) => !invRefs.includes(`factuur:${i.id}`) && !(i.source === "simpla" && i.source_ref && invRefs.includes(`simpla:${i.source_ref}`)) && i.invoice_date);
+  // Een loonfactuur die al via Loonfacturen boeken in beide dagboeken staat, wordt hier niet nog eens aangeboden (de databank weigert ze ook).
+  const { data: payrollPosted = [] } = usePostedPayrollInvoices();
+  const viaPayroll = unposted.filter((i: any) => postedPayrollFor({ direction: i.direction, number: i.number, counterparty: i.counterparty, total: (i.fin_invoice_lines ?? []).reduce((n: number, l: any) => n + Number(l.ex_vat) + Number(l.vat), 0) }, payrollPosted));
+  const todo = unposted.filter((i: any) => !viaPayroll.includes(i));
   const refresh = () => qc.invalidateQueries({ queryKey: ["fin"] });
   const postInvoices = async () => {
     let ok = 0; const errs: string[] = [];
@@ -361,6 +367,7 @@ function Dagboeken({ c }: { c: string }) {
       <div className="space-y-3">
         <Card title="Goedgekeurde facturen boeken">
           <p className="text-sm">{todo.length} goedgekeurde factuur/facturen nog niet in het aankoop- of verkoopdagboek.</p>
+          {viaPayroll.length > 0 && <p role="status" className="text-xs text-primary">{viaPayroll.length} loonfactuur/-facturen al geboekt via Loonfacturen boeken — hier overgeslagen: {viaPayroll.map((i: any) => `${i.counterparty ?? ""} ${i.number ?? ""}`.trim()).join(", ")}.</p>}
           <p className="text-xs text-muted-foreground">Aankoop: kostenrekening + 411000 btw aan leveranciers (je eigen 440-rekening). Verkoop: klanten aan omzet + 451000 btw. Creditnota's omgekeerd. Elke factuur wordt maar één keer geboekt.</p>
           <Button size="sm" className="mt-2" disabled={!todo.length} onClick={postInvoices}>Nu boeken</Button>
         </Card>

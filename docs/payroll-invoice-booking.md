@@ -84,12 +84,12 @@ Wijkt de echte opmaak af, dan boekt de functie niets: alles gaat naar controle t
    credit. Datum: laatste dag van de loonperiode.
 4. **Aankoopdagboek** per afdeling in evenwicht en gelijk aan zijn `Totaal`; geboekt als één boeking met één lijn per
    rekening (afdelingen opgeteld): sociale bijdragen debet 454, bedrijfsvoorheffing debet 453, beheerskost debet (rooster 82),
-   btw debet 411 (rooster 59), totaal credit leverancier. Excl., btw en totaal = factuur = Peppol-document; drie factuurlijnen
-   en btw-opsplitsing moeten passen. Datum: factuurdatum.
+   btw debet 411 (rooster 59), totaal credit leverancier. Excl., btw en totaal = factuur = Peppol-document; de factuurlijnen
+   (zie "Factuurlijnen" hieronder) en de btw-opsplitsing moeten passen. Datum: factuurdatum.
 5. **453 en 454 exact gelijk** tussen Divers (credit) en Aankoop (debet). Anders controle.
 6. **Wat al in de boeken staat:**
    - al een geboekte loonfactuur voor dezelfde loonperiode (tweede factuur) of dezelfde PDF onder een ander bericht;
-   - de factuur al in het aankoopdagboek (op id of factuurnummer);
+   - dezelfde factuur al in het aankoopdagboek (zie "Samenloop": op factuur-id, of op nummer samen met leverancier of bedragen);
    - loonboekingen uit een andere bron in de loonmaand (credit 453/454/455 of debet 618/62x buiten bank/aankoop/verkoop);
    - **bankdagboek:** een debet op 618/620/621/623 van de eerste dag van de loonmaand tot en met de factuurdatum (of het
      einde van de loonmaand als dat later valt) = loon of voorschot al als kost geboekt → controle;
@@ -145,29 +145,71 @@ Bestaat de voorgestelde rekening niet actief in het rekeningschema, dan blijft d
   aantallen. **Er is geen planning aangemaakt.**
 - De eigenaarsfuncties blijven zoals ze waren (eigenaar-beheerder van Riory BV, via `fin_post_entry`).
 
+## Factuurlijnen van het Peppol-document (`invoiceLineProblems` in `rules.ts`)
+
+Twee vormen worden aanvaard; beide geven exact dezelfde boeking, want geboekt wordt uit de journaalposten, niet uit de lijnen.
+
+- **Compact (3 lijnen), ongewijzigd:** twee lijnen 0% waarvan de bedragen exact de sociale bijdragen en de bedrijfsvoorheffing
+  van het Aankoopdagboek zijn, en één lijn 21% = beheerskost. Namen zijn niet verplicht, maar een naam die het bedrag
+  tegenspreekt (bv. "Bedrijfsvoorheffing" op het RSZ-bedrag) wordt niet genegeerd.
+- **Gedetailleerd (sociale bijdragen gesplitst):** precies één lijn bedrijfsvoorheffing (= journaalposten), precies één lijn
+  21% (= beheerskost) en twee of meer lijnen sociale bijdragen die samen exact het 454-bedrag van het Aankoopdagboek zijn.
+  Elke 0%-lijn moet zeggen wat ze is:
+  - door een bekende, eenduidige naam (`invoiceLineRole`: bedrijfsvoorheffing; RSZ/sociale bijdragen van werknemer of van
+    werkgever; FBZ / fonds voor bestaanszekerheid; RSZ zonder meer), elke soort hoogstens één keer; of
+  - door exact de omschrijving van een 454-regel uit het Aankoopdagboek (door de eigenaar bevestigd in de koppeling); ze
+    moet dan ook exact het bedrag van die regel (alle afdelingen samen) dragen.
+  Een lijn die zowel een journaalomschrijving als een bekende naam draagt, moet aan beide voldoen.
+
+Altijd naar controle, in beide vormen: een lijn met nul, negatief of onleesbaar bedrag; een korting of toeslag op een lijn of
+op het document, een kortings-/toeslagtotaal, voorschot of afronding in de totalen (ook als ze elkaar opheffen of onleesbaar
+zijn); som van de lijnen ≠ vermelde som ≠ excl.; een ander tarief dan 0%/21% of een verlegde/intracommunautaire categorie op
+een lijn; meer dan één lijn 21%; een 0%-lijn met onbekende naam, zonder naam of met een dubbele naam; twee lijnen van
+dezelfde soort; een 0%-lijn die zich beheerskost noemt of een 21%-lijn die zich RSZ/bedrijfsvoorheffing noemt.
+Een lijn is dus nooit loon omdat ze 0% is.
+
+De namen in de vijflijnsvorm zijn **verzonnen**; de echte Peppol-XML is niet gedeeld en niet gelezen. Wijken de echte namen
+af, dan volgt controle met reden `factuurlijn_onbekend` en wordt er niets geboekt.
+
 ## Samenloop met Aankoopfacturen en Boekhouding
 
 - Boeken hier wijzigt de aankoopfactuur niet (status, betaling, lijnen). Ze blijft dus in Aankoopfacturen staan met haar eigen
   status en moet daar nog goedgekeurd worden vóór ze aan een bankverrichting gekoppeld kan worden. Het scherm toont die status.
-- **Tweede aankoopboeking na onze boeking** (trigger `payroll_booking_no_second_purchase` op `fin_journal_entries`, de enige
-  wijziging aan een bestaande tabel; bij toevoegen en bij wijzigen van dagboek, bron of referentie): geweigerd wanneer een
-  boeking in het aankoopdagboek uit een andere bron
-  - de factuur-id als bron draagt (een eventuele latere algemene boekroute voor aankoopfacturen), of
-  - alleen het **factuurnummer als referentie** draagt — de gewone handmatige boeking in Boekhouding en de ingevoerde factuur
-    uit Finance (`factuur:<id>`, referentie = nummer). Vergeleken zonder spaties en hoofd-/kleine letters, nooit op een deel.
-  Neveneffect: een factuur van een andere leverancier met exact hetzelfde nummer kan in dit bedrijf niet met dat kale nummer
-  als referentie in het aankoopdagboek; de eigenaar zet dan de leveranciersnaam vóór de referentie.
-- **Vóór onze boeking** ziet de databank dezelfde twee gevallen (nu ook zonder verschil in spaties of hoofdletters) en boekt
-  niet; de bestaande boeking blijft ongewijzigd staan. Geen terugwerkende kracht: bestaande boekingen (ook de reeds geboekte
-  maanden) worden nooit nagekeken, gewijzigd of teruggedraaid.
+- **Wanneer is een boeking in het aankoopdagboek "dezelfde factuur"?** Eén regel, in de app (`sameInvoiceEntry`) en in de
+  databank (`payroll_booking_same_invoice`). De identiteit van een loonfactuur is bedrijf + btw-nummer van de leverancier +
+  factuurnummer (zonder spaties, hoofdletters). Een kaal factuurnummer is geen identiteit.
+  1. De bron van de boeking is deze aankoopfactuur (`source_ref` = factuur-id) → ja.
+  2. Anders moet de referentie exact dit nummer zijn (nooit een deel), en één van:
+     - de bron is een **andere aankoopfactuur met een gekend btw-nummer** → alleen ja bij dezelfde leverancier (die
+       uitdrukkelijke koppeling beslist, ook tegen naam of bedrag in);
+     - de **naam van de leverancier** staat in de omschrijving van de boeking of in de tegenpartij van het Finance-document
+       waaruit ze komt (hele woorden; rechtsvormen en woorden korter dan drie letters tellen niet);
+     - de boeking **crediteert de leveranciersrekening (440) voor exact het factuurtotaal**, of **debiteert 453/454**.
+  Een factuur van een andere leverancier met toevallig hetzelfde nummer wordt dus niet meer tegengehouden.
+- **Na onze boeking** (uitgestelde trigger `payroll_booking_no_second_purchase` op `fin_journal_entries`, de enige wijziging
+  aan een bestaande tabel): een aankoopboeking uit een andere bron die volgens de regel hierboven dezelfde factuur is, wordt
+  geweigerd. De controle loopt aan het einde van de transactie van die boeking (de lijnen zijn dan geschreven) en in
+  dezelfde transactie: bij weigering is er niets geboekt. Geldt bij toevoegen en bij het wijzigen van dagboek, bron of
+  referentie van een bestaande boeking.
+- **Vóór onze boeking** past de databank dezelfde regel toe en boekt niet (reden "al in het aankoopdagboek"); de bestaande
+  boeking blijft ongewijzigd. Geen terugwerkende kracht: bestaande boekingen worden nooit gewijzigd of teruggedraaid.
+- **Tegelijk.** Wie de loonfactuur boekt en wie een aankoopboeking met dezelfde factuur-id of hetzelfde nummer vastlegt,
+  wachten op elkaar (sleutel per bedrijf en id/nummer) en zien elkaars resultaat: nooit allebei. Getest met gescheiden
+  sessies op een lokale PostgreSQL.
+- **Blijft te bewaken (geen volledige dubbelcontrole):** een handmatige aankoopboeking zonder het factuurnummer als
+  referentie wordt nooit herkend; met het nummer maar zonder leveranciersnaam, zonder het exacte factuurtotaal op 440 en
+  zonder 453/454 evenmin. Lijnen die later in een aparte transactie aan een bestaande boeking worden toegevoegd, worden niet
+  opnieuw bekeken.
+- **Gewone schermen.** Een aankoopfactuur die hier geboekt is, toont in Aankoopfacturen bovenaan "Al geboekt via Loonfacturen
+  boeken (lonen <maand>)". In Boekhouding ▸ Dagboeken wordt een goedgekeurde ingevoerde factuur met hetzelfde nummer én
+  dezelfde leverancier of hetzelfde totaal niet meer aangeboden bij "Goedgekeurde facturen boeken" en apart vermeld. Die
+  schermen zijn alleen een aanwijzing: de trigger beslist. Zolang het databasebestand niet toegepast is, tonen ze niets.
 - **Status in Aankoopfacturen.** Boeken hier laat de status staan. Een geboekte loonfactuur die daar nog op "te controleren"
   staat, krijgt op het scherm Loonfacturen een zichtbare waarschuwing: daar goedkeuren, niet opnieuw boeken.
 - **Latere algemene boekroute.** Vandaag maakt goedkeuren in Aankoopfacturen geen dagboekboeking. Komt er later een route die
   bij goedkeuren boekt, dan moet ze een factuur met een geboekte rij in `payroll_invoice_bookings` als reeds geboekt
   overslaan. Doet ze dat niet, dan weigert de trigger de boeking en mislukt het goedkeuren met een duidelijke melding — veilig,
   maar hinderlijk. Dit is niet gebouwd; het is een voorwaarde voor wie die route maakt.
-- **Blijft te bewaken:** een handmatige aankoopboeking zonder referentie of met een andere referentie dan het factuurnummer
-  (bv. alleen een omschrijving) wordt niet herkend.
 - "Lijnen boeken" in Aankoopfacturen (`bookPurchaseInvoice`) zet alleen rekeningen op de factuurlijnen en maakt geen
   dagboekboeking; het botst niet, maar de daar gekozen rekeningen spelen geen rol in deze boeking.
 
@@ -189,11 +231,18 @@ Bestaat de voorgestelde rekening niet actief in het rekeningschema, dan blijft d
 - `booking.db.test.ts` — PGlite met de echte `fin_post_entry`: eigenaar, herhaling, twee periodes, vervangen bron, tweede
   factuur, bankvoorschot, bankkoppeling, handmatige boeking, alles-of-niets, rechten, ander bedrijf, onbewaakt (uit, startdatum,
   oude/nieuwe facturen, twijfel).
+- `rules.test.ts` ▸ factuurlijnen — drie, vier en vijf lijnen geven dezelfde boeking; de vijandige of gewijzigde varianten
+  gaan elk naar controle; de zelfde-factuurregel en de naamherkenning los getest.
+- `booking.db.test.ts` ▸ van begin tot eind met drie én vijf lijnen (gegenereerde PDF in gegenereerde UBL → twee
+  boekingen), en de vier gevallen rond hetzelfde factuurnummer (andere leverancier mag, dezelfde factuur niet, vóór en na).
+- `src/test/payroll-booking-release.test.tsx` — sleutel van de geplande route, aanmelding van de serverfuncties, het
+  patchmanifest (bestanden en afhankelijkheden) en de melding "al geboekt".
 - `booking.concurrency.pg.test.ts` — echte, gescheiden sessies op een lokale wegwerp-PostgreSQL (alleen met
   `PAYROLL_BOOKING_PG_URL` naar 127.0.0.1/localhost; anders overgeslagen).
 - `src/test/payroll-booking.test.tsx` — het scherm op de wegwerpdatabase.
 
-Niet gedekt door tests: de twee Supabase-varianten van de opslaglaag (`store.server.ts`) en de route zelf; de tests gebruiken
+Niet gedekt door tests: de twee Supabase-varianten van de opslaglaag (`store.server.ts`, waaronder het verzamelen van de
+kandidaat-boekingen voor de zelfde-factuurregel) en de aanroep van de schermen in Aankoopfacturen en Boekhouding; de tests gebruiken
 een gelijkwaardige laag op de wegwerpdatabase.
 
 ## Voorwaarden voor ingebruikname (in deze volgorde)
@@ -212,7 +261,9 @@ een gelijkwaardige laag op de wegwerpdatabase.
 
 ## Bestanden
 
-- `src/lib/payroll-booking/` — `annex.ts`, `annex-pdf.server.ts`, `ubl.ts`, `rules.ts`, `process.ts`, `store.server.ts`,
+Volledige lijst met afhankelijkheden, databasevoorwaarden en het uitrolontwerp: `docs/payroll-invoice-booking-patch.md`.
+
+- `src/lib/payroll-booking/` — `annex.ts`, `annex-pdf.server.ts`, `ubl.ts`, `rules.ts`, `process.ts`, `store.server.ts`, `posted.ts`,
   `unattended.server.ts`, `overview.ts`, `payroll-booking.functions.ts`; tests `rules.test.ts`, `booking.db.test.ts`,
   `booking.concurrency.pg.test.ts`
 - `src/routes/api/public/cron/loonfacturen.ts` (niet ingepland), `src/routes/_authenticated/loonfacturen.tsx`

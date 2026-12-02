@@ -88,6 +88,60 @@ describe.skipIf(!local)("gelijktijdige, onafhankelijke databasesessies (echte Po
     expect(await root.unsafe(`SELECT posted_mode FROM public.payroll_invoice_bookings`)).toMatchObject([{ posted_mode: "automaat" }]);
     expect(await entries()).toBe(2);
   });
+  describe("loonfactuur en een gewone aankoopboeking van dezelfde factuur tegelijk: nooit allebei", () => {
+    const number = "2031/000042";
+    const generic = (lines: unknown) => `SELECT public.fin_post_entry('${who.company}', 'aankoop', '${INVOICE.date}', 'met de hand', '${number}', 'handmatig', NULL, ${j(lines)}) AS r`;
+    const same = [{ account: "613310", debit: INVOICE.total, credit: 0 }, { account: "440110", debit: 0, credit: INVOICE.total }];
+    const unrelated = [{ account: "613310", debit: 10, credit: 0 }, { account: "440110", debit: 0, credit: 10 }];
+    const sources = async () => (await root.unsafe(`SELECT source FROM public.fin_journal_entries ORDER BY source`)).map((r) => r["source"]);
+    it("de loonfactuur is bezig: de gewone boeking wacht tot die klaar is en wordt dan geweigerd", async () => {
+      await reset();
+      const inv = await invoice(number);
+      const a = await session(who.owner), b = await session(who.owner);
+      await a.unsafe("BEGIN");
+      expect((await a.unsafe(inv.owner))[0]!["r"]).toMatchObject({ status: "geboekt", replay: false });
+      let done = false;
+      const second = b.unsafe(generic(same)).then(() => "geboekt", (e: Error) => e.message).finally(() => { done = true; });
+      await new Promise((r) => setTimeout(r, 400));
+      const waited = !done;
+      await a.unsafe("COMMIT");
+      expect([waited, await second]).toEqual([true, expect.stringContaining("al geboekt via Loonfacturen boeken")]);
+      expect(await sources()).toEqual(["loonfactuur", "loonfactuur"]);
+    });
+    it("de gewone boeking is nog niet vastgelegd: de loonfactuur boekt, en de gewone boeking mislukt bij het vastleggen", async () => {
+      await reset();
+      const inv = await invoice(number);
+      const a = await session(who.owner), b = await session(who.owner);
+      await a.unsafe("BEGIN"); await a.unsafe(generic(same));
+      expect((await b.unsafe(inv.owner))[0]!["r"]).toMatchObject({ status: "geboekt", replay: false });
+      await expect(a.unsafe("COMMIT")).rejects.toThrow("al geboekt via Loonfacturen boeken");
+      await a.unsafe("ROLLBACK");
+      expect(await sources()).toEqual(["loonfactuur", "loonfactuur"]);
+    });
+    it("de gewone boeking is vastgelegd terwijl de loonfactuur wacht: de loonfactuur gaat naar controle", async () => {
+      await reset();
+      const inv = await invoice(number);
+      const a = await session(who.owner), b = await session(who.owner);
+      // A holds the key of this invoice number the way a committing purchase entry does, then writes its entry.
+      await a.unsafe("BEGIN"); await a.unsafe(`SET CONSTRAINTS ALL IMMEDIATE`); await a.unsafe(generic(same));
+      let done = false;
+      const second = b.unsafe(inv.owner).then((r) => { done = true; return r[0]!["r"] as { status: string; reasons?: { message: string }[] }; });
+      await new Promise((r) => setTimeout(r, 400));
+      const waited = !done;
+      await a.unsafe("COMMIT");
+      expect([waited, (await second).status, (await second).reasons?.map((x) => x.message)]).toEqual([true, "te_controleren", ["Deze factuur staat al in het aankoopdagboek."]]);
+      expect(await sources()).toEqual(["handmatig"]);
+    });
+    it("een andere leverancier met hetzelfde nummer en de loonfactuur tegelijk: allebei geboekt", async () => {
+      await reset();
+      const inv = await invoice(number);
+      const a = await session(who.owner), b = await session(who.owner);
+      await a.unsafe("BEGIN"); await a.unsafe(generic(unrelated));
+      expect((await b.unsafe(inv.owner))[0]!["r"]).toMatchObject({ status: "geboekt", replay: false });
+      await a.unsafe("COMMIT");
+      expect(await sources()).toEqual(["handmatig", "loonfactuur", "loonfactuur"]);
+    });
+  });
   it("een afgebroken transactie laat niets achter en de andere sessie boekt daarna gewoon", async () => {
     await reset();
     const inv = await invoice("2031/000042");

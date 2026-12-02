@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SERVICE, createBookingDb, lit, pgBookingStore, who, type BookingDb } from "@/test/payroll-booking-db";
-import { DEPARTMENTS, EMPLOYER_VAT, INVOICE, MAPPING_INPUT, invoicePdf, ublXml, type FixDoc, type FixUbl } from "@/test/payroll-booking-fixtures";
+import { DEPARTMENTS, DETAILED_LINES, EMPLOYER_VAT, INVOICE, MAPPING_INPUT, invoicePdf, ublXml, type FixDoc, type FixUbl } from "@/test/payroll-booking-fixtures";
 import { assess, processAll, processInvoice, sha256Hex } from "./process";
 
 // Wegwerpdatabase in het geheugen met de échte fin_post_entry; alle facturen, bedragen en rekeningen zijn verzonnen.
@@ -87,6 +87,29 @@ describe("gewone loonfactuur (eigenaar)", () => {
     expect(await events(inv.id)).toEqual(["eigenaar:geboekt"]);
     expect(await p.sql(`SELECT * FROM public.purchase_invoices WHERE id = '${inv.id}'`)).toEqual(before); // geen status, betaling of lijnen gewijzigd
     expect([await count("fin_bank_tx"), await count("fin_bank_allocations"), files.size]).toEqual([0, 0, 1]);
+  });
+
+  it("van begin tot eind met drie én met vijf factuurlijnen: dezelfde twee boekingen; een gewijzigde vijflijnsfactuur boekt niets", async () => {
+    const lineSums = () => p.sql(`SELECT e.journal, l.account, sum(l.debit)::float8 AS debit, sum(l.credit)::float8 AS credit FROM public.fin_journal_entries e JOIN public.fin_journal_lines l ON l.entry_id = e.id GROUP BY 1, 2 ORDER BY 1, 2`);
+    const compact = await addInvoice();
+    expect(await processInvoice(store(), compact.id)).toEqual({ status: "geboekt", replay: false });
+    const fromThree = await lineSums();
+    await p.db.exec(`DELETE FROM public.payroll_invoice_booking_events; DELETE FROM public.payroll_invoice_bookings; DELETE FROM public.fin_journal_lines; DELETE FROM public.fin_journal_entries; DELETE FROM public.purchase_invoices`);
+    // Dezelfde verzonnen factuur, sociale bijdragen gesplitst over drie lijnen: werknemer, werkgever, sectorfonds.
+    for (const [lines, reason] of [
+      [DETAILED_LINES.map((l, i) => (i === 2 ? { ...l, name: "Diverse kosten" } : l)), "niet herkend"],
+      [[...DETAILED_LINES.map((l, i) => (i === 0 ? { ...l, net: "1050.00" } : l)), { net: "-10.00", percent: "0", name: "RSZ" }], "nul-, negatief"],
+    ] as const) {
+      const bad = await addInvoice({ ubl: { lines: [...lines] } });
+      expect(await processInvoice(store(), bad.id)).toMatchObject({ status: "te_controleren", reasons: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining(reason) })]) });
+      await p.db.exec(`DELETE FROM public.payroll_invoice_booking_events; DELETE FROM public.payroll_invoice_bookings; DELETE FROM public.purchase_invoices`);
+    }
+    expect(await count("fin_journal_entries")).toBe(0);
+    const detailed = await addInvoice({ ubl: { lines: DETAILED_LINES } });
+    expect(new TextDecoder().decode(files.get(detailed.ublPath)!).match(/<cac:InvoiceLine>/g)).toHaveLength(5);
+    expect(await processInvoice(store(), detailed.id)).toEqual({ status: "geboekt", replay: false });
+    expect(await lineSums()).toEqual(fromThree);
+    expect(await processInvoice(store(), detailed.id)).toEqual({ status: "geboekt", replay: true });
   });
 
   it("herhalen en gelijktijdig opnieuw proberen geeft dezelfde boeking, nooit een tweede", async () => {
@@ -238,26 +261,75 @@ describe("gewone loonfactuur (eigenaar)", () => {
     await p.as(who.owner, `SELECT public.fin_post_entry('${who.company}', 'aankoop', '2031-04-05', 'andere factuur', 'Y', 'factuur', gen_random_uuid()::text, ${lines})`);
     expect(await count("fin_journal_entries")).toBe(3);
   });
-  it("ook een handmatige aankoopboeking met alleen het factuurnummer als referentie wordt na boeking geweigerd; bestaande boekingen blijven ongemoeid", async () => {
-    const lines = lit([{ account: "613310", debit: 10, credit: 0 }, { account: "440110", debit: 0, credit: 10 }]);
-    const manual = (reference: string | null, journal = "aankoop") => p.as(who.owner, `SELECT public.fin_post_entry('${who.company}', '${journal}', '2031-04-05', 'met de hand', ${reference === null ? "NULL" : `'${reference}'`}, 'handmatig', NULL, ${lines})`);
-    // Vóór de boeking: een handmatige boeking met dit nummer (andere schrijfwijze) bestaat al. De databank ziet ze, boekt niet en laat ze staan.
-    const early = await addInvoice(APRIL);
-    await manual(` ${APRIL.number!.toLowerCase()} `);
-    const before = await entries();
-    expect((await post(who.owner, early.id, await ready(early.id)))[0]?.r).toMatchObject({ status: "te_controleren" });
-    expect(await entries()).toEqual(before);
-    // Na de boeking: zelfde nummer als referentie kan niet meer, in geen enkele schrijfwijze, ook niet door een bestaande boeking te wijzigen.
-    const inv = await addInvoice();
-    expect((await processInvoice(store(), inv.id)).status).toBe("geboekt");
-    for (const reference of [INVOICE.number, ` ${INVOICE.number} `, `${INVOICE.number.slice(0, 4)} ${INVOICE.number.slice(4)}`]) await expect(manual(reference)).rejects.toThrow("al geboekt via Loonfacturen boeken");
-    await manual(INVOICE.printed); // het korte nummer alleen is geen referentie naar deze factuur
-    await manual(`${INVOICE.number}1`);
-    await manual(null);
-    await manual(INVOICE.number, "divers"); // alleen het aankoopdagboek
-    const [free] = await p.sql<{ id: string }>(`SELECT id FROM public.fin_journal_entries WHERE journal = 'aankoop' AND reference = '${INVOICE.printed}'`);
-    await expect(p.sql(`UPDATE public.fin_journal_entries SET reference = '${INVOICE.number}' WHERE id = '${free!.id}'`)).rejects.toThrow("al geboekt via Loonfacturen boeken");
-    await p.sql(`UPDATE public.fin_journal_entries SET description = 'andere omschrijving' WHERE id = '${free!.id}'`);
+  describe("zelfde factuurnummer in het aankoopdagboek: alleen dezelfde factuur wordt tegengehouden", () => {
+    const small = lit([{ account: "613310", debit: 10, credit: 0 }, { account: "440110", debit: 0, credit: 10 }]);
+    const full = lit([{ account: "613310", debit: INVOICE.total, credit: 0 }, { account: "440110", debit: 0, credit: INVOICE.total }]);
+    const payable = lit([{ account: "454000", debit: 10, credit: 0 }, { account: "440110", debit: 0, credit: 10 }]);
+    const REFUSED = "al geboekt via Loonfacturen boeken";
+    const manual = (reference: string | null, o: { journal?: string; lines?: string; description?: string; source?: string; ref?: string | null } = {}) =>
+      p.as(who.owner, `SELECT public.fin_post_entry('${who.company}', '${o.journal ?? "aankoop"}', '2031-04-05', '${o.description ?? "met de hand"}', ${lit(reference)}, '${o.source ?? "handmatig"}', ${lit(o.ref ?? null)}, ${o.lines ?? small})`);
+    const financeDoc = async (counterparty: string, number: string) => (await p.sql<{ id: string }>(`INSERT INTO public.fin_invoices (user_id, company_id, direction, counterparty, number, invoice_date) VALUES ('${who.owner}', '${who.company}', 'aankoop', '${counterparty}', '${number}', '2031-04-05') RETURNING id`))[0]!.id;
+    const otherPurchase = async (vat: string | null, name: string, number: string) => (await p.sql<{ id: string }>(`INSERT INTO public.purchase_invoices (supplier_name, supplier_vat, invoice_number, invoice_date, total) VALUES ('${name}', ${lit(vat)}, '${number}', '2031-04-05', 10) RETURNING id`))[0]!.id;
+
+    it("na boeking: een andere leverancier met toevallig hetzelfde nummer kan gewoon geboekt worden", async () => {
+      const inv = await addInvoice();
+      expect((await processInvoice(store(), inv.id)).status).toBe("geboekt");
+      await manual(INVOICE.number); // handmatig, ander bedrag, geen naam: niet deze factuur
+      await manual(INVOICE.number, { source: "factuur", ref: await financeDoc("Andere Leverancier NV", INVOICE.number), description: "Factuur Andere Leverancier NV" });
+      await manual(INVOICE.number, { source: "aankoopfactuur", ref: await otherPurchase("BE0999999922", "Andere Leverancier NV", INVOICE.number), lines: full, description: "Factuur Fictief Loonkantoor" }); // uitdrukkelijk een factuur van een andere leverancier: de koppeling beslist
+      await manual(INVOICE.printed, { lines: full }); // het korte nummer is geen referentie naar deze factuur
+      await manual(`${INVOICE.number}1`, { lines: full });
+      await manual(null, { lines: full });
+      await manual(INVOICE.number, { journal: "divers", lines: full }); // alleen het aankoopdagboek
+      expect(await count("fin_journal_entries", "source <> 'loonfactuur'")).toBe(7);
+    });
+    it("na boeking: dezelfde factuur wordt geweigerd, hoe ze ook herkend wordt, en er blijft niets van de poging achter", async () => {
+      const inv = await addInvoice();
+      expect((await processInvoice(store(), inv.id)).status).toBe("geboekt");
+      const before = [await count("fin_journal_entries"), await count("fin_journal_lines"), await count("fin_audit")];
+      // 1. uitdrukkelijke koppeling met de factuur, welke referentie ook
+      await expect(manual("X", { source: "factuur", ref: inv.id })).rejects.toThrow(REFUSED);
+      // 2. zelfde nummer (elke schrijfwijze) en het totaal van de factuur op de leveranciersrekening
+      for (const reference of [INVOICE.number, ` ${INVOICE.number} `, `${INVOICE.number.slice(0, 4)} ${INVOICE.number.slice(4)}`]) await expect(manual(reference, { lines: full })).rejects.toThrow(REFUSED);
+      // 3. zelfde nummer en een debet op 453/454
+      await expect(manual(INVOICE.number, { lines: payable })).rejects.toThrow(REFUSED);
+      // 4. zelfde nummer en de naam van de leverancier in de omschrijving
+      await expect(manual(INVOICE.number, { description: "Factuur Fictief Loonkantoor maart" })).rejects.toThrow(REFUSED);
+      // 5. de gewone route uit Finance: ingevoerde factuur van dezelfde tegenpartij
+      await expect(manual(INVOICE.number, { source: "factuur", ref: await financeDoc("FICTIEF LOONKANTOOR", INVOICE.number), description: "Factuur" })).rejects.toThrow(REFUSED);
+      // 6. een tweede aankoopfactuur van dezelfde leverancier met hetzelfde nummer (dubbel ingelezen)
+      await expect(manual(INVOICE.number, { source: "aankoopfactuur", ref: await otherPurchase("BE 0413.278.990", "Onbekend", INVOICE.number) })).rejects.toThrow(REFUSED);
+      expect([await count("fin_journal_entries"), await count("fin_journal_lines"), await count("fin_audit")]).toEqual(before);
+      // Een bestaande vrije boeking alsnog dit nummer geven: alleen geweigerd wanneer ze daarmee deze factuur wordt.
+      await manual("VRIJ", { lines: full }); await manual("VRIJ2");
+      const id = async (reference: string) => (await p.sql<{ id: string }>(`SELECT id FROM public.fin_journal_entries WHERE reference = '${reference}'`))[0]!.id;
+      await expect(p.sql(`UPDATE public.fin_journal_entries SET reference = '${INVOICE.number}' WHERE id = '${await id("VRIJ")}'`)).rejects.toThrow(REFUSED);
+      await p.sql(`UPDATE public.fin_journal_entries SET reference = '${INVOICE.number}' WHERE id = '${await id("VRIJ2")}'`);
+      await p.sql(`UPDATE public.fin_journal_entries SET description = 'andere omschrijving' WHERE id = '${await id("VRIJ")}'`);
+    });
+    it("vóór de boeking: dezelfde factuur al geboekt → controle en niets gewijzigd; alleen hetzelfde nummer van een andere leverancier → gewoon boeken", async () => {
+      const early = await addInvoice(APRIL);
+      await manual(` ${APRIL.number!.toLowerCase()} `, { lines: full });
+      const before = await entries();
+      expect(await processInvoice(store(), early.id)).toMatchObject({ status: "te_controleren", reasons: expect.arrayContaining([expect.objectContaining({ code: "al_geboekt" })]) });
+      await p.sql(`DELETE FROM public.payroll_invoice_bookings`); // de databank beslist ook zelf, zonder de voorcontrole van de app
+      const lines = await ready((await addInvoice({ number: "2031/000051", date: "2031-06-05", period: "mei 2031" })).id).catch(() => null);
+      expect(lines).not.toBeNull();
+      const direct = await p.sql<{ r: { status: string; reasons?: { message: string }[] } }>(`SELECT public.payroll_booking_same_invoice(e.id, '${early.id}', '${APRIL.number}') AS r FROM public.fin_journal_entries e`);
+      expect(direct.map((d) => d.r)).toEqual([true]);
+      expect(await entries()).toEqual(before);
+      const inv = await addInvoice();
+      await manual(INVOICE.number, { source: "factuur", ref: await financeDoc("Andere Leverancier NV", INVOICE.number), description: "Factuur Andere Leverancier NV" });
+      await manual(INVOICE.number);
+      expect((await processInvoice(store(), inv.id)).status).toBe("geboekt");
+    });
+    it("de databank weigert zelf bij een rechtstreekse aanroep wanneer dezelfde factuur al in het aankoopdagboek staat", async () => {
+      const inv = await addInvoice();
+      const r = await ready(inv.id);
+      await manual(INVOICE.number, { lines: payable });
+      expect((await post(who.owner, inv.id, r))[0]?.r).toMatchObject({ status: "te_controleren", reasons: expect.arrayContaining([expect.objectContaining({ message: "Deze factuur staat al in het aankoopdagboek." })]) });
+      expect(await count("fin_journal_entries", "source = 'loonfactuur'")).toBe(0);
+    });
   });
   it("kleine tweede factuur met gemengde lijnen voor dezelfde loonperiode: naar controle, niets bijgeboekt", async () => {
     const first = await addInvoice();

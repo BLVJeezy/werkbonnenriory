@@ -6,7 +6,7 @@
  */
 import { normalizeVat } from "./annex";
 import type { BookingRow, BookingStore, PostResult, StoredInvoice } from "./process";
-import { BOOKING_SOURCE, PAYROLL_COST, TRUSTED_SUPPLIER_VAT, bankWindowEnd, centsOfNumber, lastDayOf, supplierControlAccount, type Reason, type Settings } from "./rules";
+import { BOOKING_SOURCE, PAYROLL_COST, TRUSTED_SUPPLIER_VAT, bankWindowEnd, centsOfNumber, lastDayOf, referenceKey, sameInvoiceEntry, supplierControlAccount, type Reason, type Settings } from "./rules";
 
 const BUCKET = "aankoopfacturen";
 const fail = (error: { message: string } | null) => { if (error) throw new Error(error.message); };
@@ -34,6 +34,37 @@ const trusted = (rows: { id: string; supplier_vat: string | null }[] | null) => 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the booking tables are not in the generated types until the pending database file is applied
 type Db = any;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * Is this invoice already in the purchase journal? Gathers what sameInvoiceEntry needs for every entry tied to the invoice or
+ * carrying its number as reference (white space and case aside). The database decides again, the same way, before it books.
+ */
+async function bookedElsewhere(db: Db, companyId: string, invoice: StoredInvoice): Promise<boolean> {
+  const entries = () => db.from("fin_journal_entries").select("id,source,source_ref,reference,description,fin_journal_lines(account,debit,credit)").eq("company_id", companyId).eq("journal", "aankoop");
+  const direct = await entries().eq("source_ref", invoice.id).limit(1); fail(direct.error);
+  if ((direct.data ?? []).length) return true;
+  const key = referenceKey(invoice.invoiceNumber);
+  if (!key) return false;
+  // Coarse filter (any characters between those of the number); the exact comparison follows in sameInvoiceEntry.
+  const byNumber = await entries().ilike("reference", `%${[...key].map((ch) => (/[%_\\]/.test(ch) ? `\\${ch}` : ch)).join("%")}%`).order("id").limit(100); fail(byNumber.error);
+  type E = { source: string; source_ref: string | null; reference: string | null; description: string | null; fin_journal_lines: { account: string; debit: number; credit: number }[] | null };
+  const rows = ((byNumber.data ?? []) as E[]).filter((e) => referenceKey(e.reference) === key);
+  if (!rows.length) return false;
+  const ids = [...new Set(rows.map((e) => e.source_ref).filter((r): r is string => !!r && UUID.test(r)))];
+  const simplaRefs = [...new Set(rows.filter((e) => e.source === "simpla" && e.source_ref).map((e) => e.source_ref as string))];
+  const purchases = ids.length ? await db.from("purchase_invoices").select("id,supplier_vat,supplier_name").in("id", ids) : { data: [], error: null }; fail(purchases.error);
+  const finance = ids.length ? await db.from("fin_invoices").select("id,counterparty").eq("company_id", companyId).in("id", ids) : { data: [], error: null }; fail(finance.error);
+  const simpla = simplaRefs.length ? await db.from("fin_invoices").select("source_ref,counterparty").eq("company_id", companyId).eq("source", "simpla").in("source_ref", simplaRefs) : { data: [], error: null }; fail(simpla.error);
+  const purchaseOf = new Map<string, { supplierVat: string | null; supplierName: string | null }>((purchases.data ?? []).map((q: { id: string; supplier_vat: string | null; supplier_name: string | null }) => [q.id, { supplierVat: q.supplier_vat, supplierName: q.supplier_name }]));
+  const financeOf = new Map<string, string | null>((finance.data ?? []).map((f: { id: string; counterparty: string | null }) => [f.id, f.counterparty]));
+  const simplaOf = new Map<string, string | null>((simpla.data ?? []).map((f: { source_ref: string; counterparty: string | null }) => [f.source_ref, f.counterparty]));
+  return rows.some((e) => sameInvoiceEntry({
+    sourceRef: e.source_ref, reference: e.reference, description: e.description, linkedPurchase: (e.source_ref && purchaseOf.get(e.source_ref)) || null,
+    linkedCounterparty: (e.source_ref && (financeOf.get(e.source_ref) ?? (e.source === "simpla" ? simplaOf.get(e.source_ref) : null))) || null,
+    lines: (e.fin_journal_lines ?? []).map((l) => ({ account: l.account, debit: Number(l.debit), credit: Number(l.credit) })),
+  }, { id: invoice.id, invoiceNumber: invoice.invoiceNumber, supplierVat: invoice.supplierVat, supplierName: invoice.supplierName, totalCents: invoice.totalCents }));
+}
+
 type Shared = Omit<BookingStore, "mode" | "company" | "candidates" | "post" | "markReview">;
 function shared(db: Db): Shared {
   const chartOf = async (companyId: string) => {
@@ -56,8 +87,7 @@ function shared(db: Db): Shared {
     },
     async ledger(companyId, invoice, period) {
       const booked = await db.from("payroll_invoice_bookings").select("purchase_invoice_id,payroll_period,annex_sha256").eq("company_id", companyId).eq("status", "geboekt"); fail(booked.error);
-      const own = await db.from("fin_journal_entries").select("id").eq("company_id", companyId).eq("journal", "aankoop")
-        .or(`source_ref.eq.${invoice.id}${invoice.invoiceNumber ? `,reference.eq."${invoice.invoiceNumber.replace(/["\\]/g, "")}"` : ""}`).limit(1); fail(own.error);
+      const invoiceBookedElsewhere = await bookedElsewhere(db, companyId, invoice);
       let otherPayrollLines = 0, bankPayrollLines = 0;
       if (period) {
         const lines = (from: string, to: string) => db.from("fin_journal_lines").select("account,debit,credit,fin_journal_entries!inner(entry_date,journal,source)").eq("company_id", companyId)
@@ -88,7 +118,7 @@ function shared(db: Db): Shared {
       const months = await db.from("fin_months").select("month").eq("company_id", companyId).eq("costs_complete", true); fail(months.error);
       return {
         booked: (booked.data ?? []).map((b: { purchase_invoice_id: string; payroll_period: string; annex_sha256: string | null }) => ({ invoiceId: b.purchase_invoice_id, period: String(b.payroll_period).slice(0, 7), annexSha256: b.annex_sha256 })),
-        invoiceBookedElsewhere: (own.data ?? []).length > 0, otherPayrollLines, bankPayrollLines, settlementConflicts,
+        invoiceBookedElsewhere, otherPayrollLines, bankPayrollLines, settlementConflicts,
         closedYears: [...new Set<string>((closed.data ?? []).map((r: { entry_date: string }) => String(r.entry_date).slice(0, 4)))],
         lockedMonths: (months.data ?? []).map((r: { month: string }) => String(r.month).slice(0, 7)),
       };

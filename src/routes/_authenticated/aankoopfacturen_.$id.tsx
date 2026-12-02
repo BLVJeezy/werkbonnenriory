@@ -19,6 +19,7 @@ import { paymentCommunication, paymentMethodLock, supplierBankWarnings, creditor
 import { bankOfIban, nextBic } from "@/lib/iban-bic";
 import { attachPurchasePdf, setPurchaseInvoiceStatus, updatePurchaseInvoice } from "@/lib/purchase-invoices.functions";
 import { PdfPreview } from "@/components/PdfPreview";
+import { PayrollPostedNotice } from "@/components/payroll-booking/PostedNotice";
 import { readLoanSchedule, createLoanFromSchedule, type LoanDraft } from "@/lib/loans.functions";
 import { MarkPurchasePaid, UndoPurchasePaid } from '@/components/MarkPurchasePaid';
 import { PurchaseDepreciation, brusselsToday, depreciationStore, loadLinkedPlans } from "@/components/PurchaseDepreciation";
@@ -236,6 +237,7 @@ function Controle() {
         {isPaid && <UndoPurchasePaid id={edit.id} bankLinked={!!edit.bank_payment_ref} disabled={busy} onSaved={async () => { await Promise.all([qc.invalidateQueries({ queryKey: ['purchase_invoices'] }), qc.invalidateQueries({ queryKey: ['purchase_queue'] })]); await load(); }} />}
         {nextId && <Button variant="ghost" size="sm" className="ml-auto" onClick={() => nav({ to: "/aankoopfacturen/$id", params: { id: nextId } })}>Overslaan →</Button>}
       </div>
+      <PayrollPostedNotice purchaseInvoiceId={edit.id} />
       <div className="grid min-h-0 min-w-0 flex-1 gap-4 md:grid-cols-2">
         <div className="flex h-[45dvh] min-w-0 flex-col gap-2 md:h-auto md:min-h-0">
           {pdfUrl

@@ -30,7 +30,7 @@ export type InvoiceFacts = {
 export type Ledger = {
   /** Booked payroll invoices of this supplier: which period and which original PDF each one used. */
   booked: { invoiceId: string; period: string; annexSha256: string | null }[];
-  /** A purchase-journal entry for this invoice already exists outside this feature (by invoice id or number). */
+  /** A purchase-journal entry that is this invoice already exists (see sameInvoiceEntry: by invoice id, or by number together with the supplier or the amounts). */
   invoiceBookedElsewhere: boolean;
   /** Lines of another source in the payroll month, outside the bank, purchase and sales journals, that credit 453/454/455 or debit 618/62x. */
   otherPayrollLines: number;
@@ -40,6 +40,43 @@ export type Ledger = {
   settlementConflicts: number;
   closedYears: string[]; lockedMonths: string[];
 };
+/**
+ * Is a purchase-journal entry of another origin a booking of THIS invoice? The identity of a payroll invoice is its company,
+ * the supplier's VAT number and its invoice number (upper case, no white space). A bare invoice number is not an identity:
+ * another supplier may use the same number. The database function payroll_booking_same_invoice decides the same way.
+ *  1. The entry's source is this purchase invoice → yes.
+ *  2. Otherwise the reference must be exactly this invoice number, and one of:
+ *     - the entry's source is another purchase invoice with a known VAT number → yes only when it is the same supplier;
+ *     - the supplier's name stands in the entry's description or in the counterparty of the Finance document it came from;
+ *     - the entry credits the supplier account for exactly the invoice total, or debits 453/454.
+ * A manual entry with the same number but none of these is left alone. Not a complete duplicate check: an entry without
+ * the invoice number as reference is never recognised.
+ */
+export type LedgerEntryFacts = {
+  sourceRef: string | null; reference: string | null; description: string | null;
+  /** The purchase invoice or Finance document the entry's source points at, when there is one. */
+  linkedPurchase: { supplierVat: string | null; supplierName: string | null } | null; linkedCounterparty: string | null;
+  lines: { account: string; debit: number; credit: number }[];
+};
+export const referenceKey = (v: string | null | undefined) => (v ?? "").replace(/\s/g, "").toUpperCase() || null;
+const LEGAL_FORMS = new Set(["vzw", "bv", "nv", "bvba", "srl", "sa", "asbl", "cv", "cvba", "vof", "comm", "v"]);
+const words = (v: string | null | undefined) => (v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+/** Every distinguishing word of the supplier's name (legal forms and words under three letters aside) stands as a whole word in the text. */
+export function supplierNamedIn(supplierName: string | null, text: string | null): boolean {
+  const need = words(supplierName).filter((w) => w.length >= 3 && !LEGAL_FORMS.has(w)), hay = new Set(words(text));
+  return need.length > 0 && need.every((w) => hay.has(w));
+}
+export function sameInvoiceEntry(e: LedgerEntryFacts, inv: { id: string; invoiceNumber: string | null; supplierVat: string | null; supplierName: string | null; totalCents: number }): boolean {
+  if (e.sourceRef === inv.id) return true;
+  const key = referenceKey(inv.invoiceNumber);
+  if (!key || referenceKey(e.reference) !== key) return false;
+  const linkedVat = normalizeVat(e.linkedPurchase?.supplierVat);
+  if (linkedVat) return linkedVat === normalizeVat(inv.supplierVat);
+  if ([e.description, e.linkedCounterparty, e.linkedPurchase?.supplierName ?? null].some((t) => supplierNamedIn(inv.supplierName, t))) return true;
+  const supplierCredit = e.lines.filter((l) => l.account.startsWith("440")).reduce((n, l) => n + centsOfNumber(l.credit) - centsOfNumber(l.debit), 0);
+  return (inv.totalCents > 0 && supplierCredit === inv.totalCents) || e.lines.some((l) => l.debit > 0 && /^45[34]/.test(l.account));
+}
+
 export type Reason = { code: string; message: string };
 export type Evaluation =
   | { status: "klaar"; period: string; diversDate: string; aankoopDate: string; divers: JLine[]; aankoop: JLine[]; directDebit: boolean; supplierAccount: string }
@@ -129,6 +166,89 @@ const ANNEX_ISSUE: Record<string, string> = {
 };
 const SECTION_NAME: Record<AnnexSection, string> = { divers: "Divers dagboek", aankoop: "Aankoopdagboek" };
 
+/** What an invoice line says it is, from its name alone. More than one meaning, or none, is `null`: never a guess. */
+export type LineRole = "bv" | "rsz_werknemer" | "rsz_werkgever" | "fbz" | "rsz" | "beheerskost";
+export function invoiceLineRole(name: string | null): LineRole | null {
+  const n = ` ${norm(name ?? "")} `;
+  const has = (re: RegExp) => re.test(n);
+  const social = has(/ (rsz|onss|sociale zekerheid|sociale bijdragen?|sociale zekerheidsbijdragen?) /);
+  const employee = has(/ (werknemers?|werknemersbijdragen?|persoonlijke bijdragen?) /), employer = has(/ (werkgevers?|werkgeversbijdragen?|patronale bijdragen?) /);
+  const found: LineRole[] = [];
+  if (has(/ bedrijfsvoorheffing /)) found.push("bv");
+  if (has(/ (fbz|fonds voor bestaanszekerheid|bestaanszekerheid) /)) found.push("fbz");
+  if (employee) found.push("rsz_werknemer");
+  if (employer) found.push("rsz_werkgever");
+  if (social && !employee && !employer) found.push("rsz");
+  if (has(/ (beheerskost(en)?|beheersvergoeding|beheer|sociaal secretariaat|administratiekost(en)?|erelonen|ereloon) /)) found.push("beheerskost");
+  return found.length === 1 ? found[0] ?? null : null;
+}
+
+/**
+ * The invoice lines of the Peppol document against the purchase journal of the original PDF. Two shapes pass:
+ *  - compact: one line social security, one line withholding tax, one line fee (21%);
+ *  - detailed: social security split over several 0% lines, next to exactly one withholding-tax line and one fee line.
+ * A 0% line is never payroll because it is 0%: in the detailed shape every line must say what it is by a known,
+ * unique name, or by the exact description of a social-security line of the Aankoopdagboek, whose amount it must then
+ * carry. Nothing is netted, rounded or guessed.
+ */
+export function invoiceLineProblems(ubl: UblFacts, a: { rsz: number; bv: number; beheerskost: number }, rszBuckets: Map<string, number>): Reason[] {
+  const out: Reason[] = [];
+  const add = (code: string, message: string) => { if (!out.some((r) => r.code === code)) out.push({ code, message }); };
+  const shape = () => add("factuurlijnen_wijken_af", "De factuurlijnen zijn niet de gewone lijnen van een loonfactuur (sociale bijdragen, bedrijfsvoorheffing, beheerskost) met de bedragen van de journaalposten.");
+  const lines = ubl.lines;
+  // Nothing may move an amount outside the lines, and no line may be zero, negative or unreadable.
+  if (lines.some((l) => !Number.isInteger(l.netCents) || l.netCents <= 0)) add("factuurlijn_bedrag", "Een factuurlijn heeft een nul-, negatief of onleesbaar bedrag.");
+  const adj = ubl.adjustments;
+  if (ubl.documentCharges > 0 || lines.some((l) => l.charges > 0) || [adj.allowanceCents, adj.chargeCents, adj.prepaidCents, adj.roundingCents].some((v) => v !== null && v !== 0))
+    add("factuur_toeslag_korting", "De factuur bevat een korting, toeslag, voorschot of afronding buiten de gewone lijnen.");
+  if (lines.some((l) => l.percent !== 0 && l.percent !== 21)) add("gemengde_btw", "Een factuurlijn heeft een ander btw-tarief dan 0% en 21%.");
+  if (lines.some((l) => l.category !== null && !["S", "E", "Z", "O"].includes(l.category))) add("btw_regeling", "Een factuurlijn gebruikt een afwijkende btw-regeling (verlegd of intracommunautair).");
+  const sum = lines.reduce((n, l) => n + l.netCents, 0);
+  if (sum !== ubl.exclCents || ubl.lineExtensionCents !== sum) add("factuurlijnen_som", "De som van de factuurlijnen is niet het bedrag excl. btw van het Peppol-document.");
+
+  const fee = lines.filter((l) => l.percent === 21), zero = lines.filter((l) => l.percent === 0);
+  if (fee.length !== 1 || fee[0]?.netCents !== a.beheerskost || zero.length < 2) { shape(); return out; }
+  const feeRole = invoiceLineRole(fee[0]?.name ?? null);
+  if (feeRole && feeRole !== "beheerskost") add("factuurlijn_tegenstrijdig", "De lijn met 21% btw noemt zichzelf sociale bijdragen of bedrijfsvoorheffing.");
+
+  if (zero.length === 2) {
+    // Compact shape, as before: the two 0% amounts are exactly social security and withholding tax. A name that says otherwise is not ignored.
+    const got = zero.map((l) => l.netCents).sort((p, q) => p - q), want = [a.rsz, a.bv].sort((p, q) => p - q);
+    if (got[0] !== want[0] || got[1] !== want[1]) { shape(); return out; }
+    for (const l of zero) {
+      const role = invoiceLineRole(l.name);
+      if (role === "beheerskost" || (role === "bv" && l.netCents !== a.bv) || (role && role !== "bv" && l.netCents !== a.rsz))
+        add("factuurlijn_tegenstrijdig", "De naam van een factuurlijn past niet bij het bedrag dat ze volgens de journaalposten draagt.");
+    }
+    return out;
+  }
+
+  // Detailed shape. Every line has its own name; no name twice.
+  const names = lines.map((l) => norm(l.name ?? ""));
+  if (names.some((n) => !n)) add("factuurlijn_onbekend", "Een factuurlijn heeft geen naam.");
+  if (new Set(names).size !== names.length) add("factuurlijn_dubbel", "Twee factuurlijnen dragen dezelfde naam.");
+  // What a 0% line is: a known name, or the exact description of a social-security line of the Aankoopdagboek (confirmed in the mapping).
+  // A line that carries a journal description must also carry that journal amount. An unknown name is never payroll because it is 0%.
+  let bucketMismatch = false;
+  const roles: (string | null)[] = zero.map((l) => {
+    const named = invoiceLineRole(l.name), key = norm(l.name ?? ""), bucket = rszBuckets.get(key);
+    if (bucket === undefined) return named;
+    if (named === "bv" || named === "beheerskost") return null;
+    if (bucket !== l.netCents) bucketMismatch = true;
+    return named ?? `journaal:${key}`;
+  });
+  if (roles.some((r) => r === null)) add("factuurlijn_onbekend", "Een factuurlijn met 0% btw is niet herkend als sociale bijdragen of bedrijfsvoorheffing.");
+  if (roles.some((r) => r === "beheerskost")) add("factuurlijn_tegenstrijdig", "Een lijn met 0% btw noemt zichzelf beheerskost.");
+  const kinds = roles.filter((r): r is string => r !== null && r !== "bv" && r !== "beheerskost");
+  // Two lines that name the same kind of contribution are a duplicate.
+  if (new Set(kinds).size !== kinds.length) add("factuurlijn_dubbel", "Twee factuurlijnen dragen dezelfde soort sociale bijdrage.");
+  const bvLines = zero.filter((_l, i) => roles[i] === "bv");
+  if (bvLines.length !== 1 || bvLines[0]?.netCents !== a.bv) add("factuurlijn_bv", "De factuur heeft niet precies één lijn bedrijfsvoorheffing met het bedrag van de journaalposten.");
+  const rszSum = zero.filter((_l, i) => roles[i] !== "bv" && roles[i] !== "beheerskost" && roles[i] !== null).reduce((n, l) => n + l.netCents, 0);
+  if (kinds.length < 2 || rszSum !== a.rsz || bucketMismatch) add("factuurlijn_rsz", "De lijnen sociale bijdragen van de factuur passen niet bij de bedragen van de journaalposten (som, of het bedrag van een lijn met dezelfde omschrijving).");
+  return out;
+}
+
 export function evaluate(x: { invoice: InvoiceFacts; ubl: UblFacts | null; annex: ParsedAnnex | null; settings: Settings; chart: ChartAccount[]; ledger: Ledger; extraReasons?: Reason[] }): Evaluation {
   const reasons: Reason[] = [...(x.extraReasons ?? [])];
   const add = (code: string, message: string) => { if (!reasons.some((r) => r.code === code && r.message === message)) reasons.push({ code, message }); };
@@ -203,6 +323,8 @@ export function evaluate(x: { invoice: InvoiceFacts; ubl: UblFacts | null; annex
     const roles = { divers: { bv: 0, rsz: 0 }, aankoop: { rsz: 0, bv: 0, beheerskost: 0, btw: 0, leverancier: 0 } };
     const bump = (map: Map<string, Sum>, key: string, row: AnnexRow) => { const s = map.get(key) ?? { d: 0, c: 0 }; s.d += row.debitCents; s.c += row.creditCents; map.set(key, s); };
     const purchase = new Map<string, { m: MappingRow; cents: number; labels: string[] }>();
+    /** Social-security amounts of the Aankoopdagboek per description as printed, all departments added up: what a split invoice line may be reconciled with. */
+    const rszBuckets = new Map<string, number>();
     for (const row of annex.rows) {
       bump(perSection, `${row.department}:${row.section}`, row); bump(perCode, `${row.section}:${row.code}:${norm(row.label)}`, row);
       const m = mapped(row.code, row.label);
@@ -215,6 +337,7 @@ export function evaluate(x: { invoice: InvoiceFacts; ubl: UblFacts | null; annex
         divers.push({ account: m.account, debit: eur(row.debitCents), credit: eur(row.creditCents), description: `Afd. ${row.department} ${row.departmentName} · ${row.label}` });
       } else {
         roles.aankoop[m.role as keyof typeof roles.aankoop] += cents;
+        if (m.role === "rsz") rszBuckets.set(norm(row.label), (rszBuckets.get(norm(row.label)) ?? 0) + cents);
         const key = `${m.account}:${m.role}`, p = purchase.get(key) ?? { m, cents: 0, labels: [] };
         p.cents += cents; if (!p.labels.some((l) => sameName(l, row.label))) p.labels.push(row.label); purchase.set(key, p);
       }
@@ -261,10 +384,7 @@ export function evaluate(x: { invoice: InvoiceFacts; ubl: UblFacts | null; annex
       const sum = (l: { taxableCents: number; taxCents: number }[], k: "taxableCents" | "taxCents") => l.reduce((n, s) => n + s[k], 0);
       if (sum(at21, "taxableCents") !== a.beheerskost || sum(at21, "taxCents") !== a.btw || sum(at0, "taxableCents") !== a.rsz + a.bv || sum(at0, "taxCents") !== 0)
         add("btw_klopt_niet", "De btw-opsplitsing van het Peppol-document past niet bij de journaalposten.");
-      const want = [a.rsz, a.bv, a.beheerskost].sort((p, q) => p - q), got = ubl.lines.map((l) => l.netCents).sort((p, q) => p - q);
-      const fee = ubl.lines.filter((l) => l.percent === 21);
-      if (ubl.lines.length !== 3 || want.some((v, i) => v !== got[i]) || fee.length !== 1 || fee[0]?.netCents !== a.beheerskost || ubl.lines.some((l) => l.percent !== 21 && l.percent !== 0))
-        add("factuurlijnen_wijken_af", "De factuur heeft niet de drie gewone lijnen (sociale bijdragen, bedrijfsvoorheffing, beheerskost) met de bedragen van de journaalposten.");
+      for (const r of invoiceLineProblems(ubl, a, rszBuckets)) add(r.code, r.message);
     }
   }
 

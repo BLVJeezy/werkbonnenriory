@@ -10,11 +10,16 @@ export type UblFacts = {
   supplierVat: string | null; supplierCountry: string | null; customerVat: string | null; customerCountry: string | null;
   exclCents: number | null; inclCents: number | null; payableCents: number | null; taxCents: number | null;
   subtotals: { percent: number | null; category: string | null; taxableCents: number; taxCents: number }[];
-  lines: { netCents: number; percent: number | null }[];
+  /** Every invoice line as sent: amount, VAT rate and category, the item name, and how many allowances or charges hang on the line itself. */
+  lines: UblLine[];
+  /** Sum of the lines as the document states it, and everything that could move an amount outside the lines: allowances or charges on the document, their totals, a prepayment, a rounding. */
+  lineExtensionCents: number | null; documentCharges: number; adjustments: { allowanceCents: number | null; chargeCents: number | null; prepaidCents: number | null; roundingCents: number | null };
   paymentMeansCodes: string[];
   /** Registered names of both parties, and every attachment of the document: embedded files by MIME type, and links to files elsewhere. */
   supplierName: string | null; customerName: string | null; attachmentMimes: string[]; externalAttachments: number;
 };
+
+export type UblLine = { netCents: number; percent: number | null; category: string | null; name: string | null; charges: number };
 
 const blocks = (xml: string, tag: string) => [...xml.matchAll(new RegExp(`<(?:[\\w-]+:)?${tag}\\b[^>]*>([\\s\\S]*?)</(?:[\\w-]+:)?${tag}>`, "g"))].map((m) => m[1] ?? "");
 const first = (xml: string, tag: string) => blocks(xml, tag)[0]?.trim() ?? null;
@@ -43,6 +48,8 @@ export function ublFacts(xml: string): UblFacts {
   const supplier = party("AccountingSupplierParty"), customer = party("AccountingCustomerParty");
   const taxTotal = first(withoutLines, "TaxTotal") ?? "";
   const money = first(withoutLines, "LegalMonetaryTotal") ?? "";
+  /** Absent = null; present but unreadable = NaN, so it can never pass for zero. */
+  const optional = (tag: string) => { const v = first(money, tag); return v === null ? null : ublCents(v) ?? NaN; };
   const currencies = [...new Set([...xml.matchAll(/currencyID="([^"]+)"/g)].map((m) => m[1] ?? ""))];
   const currency = first(head, "DocumentCurrencyCode");
   return {
@@ -53,7 +60,14 @@ export function ublFacts(xml: string): UblFacts {
     taxCents: ublCents(first(taxTotal.replace(/<(?:[\w-]+:)?TaxSubtotal\b[\s\S]*?<\/(?:[\w-]+:)?TaxSubtotal>/g, ""), "TaxAmount")),
     subtotals: blocks(taxTotal, "TaxSubtotal").map((s) => ({ percent: pct(first(s, "Percent")), category: first(first(s, "TaxCategory") ?? "", "ID"),
       taxableCents: ublCents(first(s, "TaxableAmount")) ?? NaN, taxCents: ublCents(first(s, "TaxAmount")) ?? NaN })),
-    lines: blocks(xml, "InvoiceLine").map((l) => ({ netCents: ublCents(first(l, "LineExtensionAmount")) ?? NaN, percent: pct(first(first(l, "ClassifiedTaxCategory") ?? "", "Percent")) })),
+    lines: blocks(xml, "InvoiceLine").map((l) => {
+      const item = first(l, "Item") ?? "", category = first(item, "ClassifiedTaxCategory") ?? "";
+      const name = first(item.replace(/<(?:[\w-]+:)?(ClassifiedTaxCategory|SellersItemIdentification|StandardItemIdentification|CommodityClassification|AdditionalItemProperty|OriginCountry)\b[\s\S]*?<\/(?:[\w-]+:)?\1>/g, ""), "Name");
+      // The line's own amount is its first LineExtensionAmount; an allowance or charge on the line is counted, never netted silently.
+      return { netCents: ublCents(first(l, "LineExtensionAmount")) ?? NaN, percent: pct(first(category, "Percent")), category: first(category, "ID"), name: name ? decodeXml(name).trim() || null : null, charges: blocks(l, "AllowanceCharge").length };
+    }),
+    lineExtensionCents: ublCents(first(money, "LineExtensionAmount")), documentCharges: blocks(withoutLines, "AllowanceCharge").length,
+    adjustments: { allowanceCents: optional("AllowanceTotalAmount"), chargeCents: optional("ChargeTotalAmount"), prepaidCents: optional("PrepaidAmount"), roundingCents: optional("PayableRoundingAmount") },
     paymentMeansCodes: blocks(withoutLines, "PaymentMeansCode").map((c) => c.trim()),
     supplierName: supplier.name, customerName: customer.name,
     attachmentMimes: [...xml.matchAll(/<(?:[\w-]+:)?EmbeddedDocumentBinaryObject\b([^>]*)>/g)].map((m) => /mimeCode="([^"]*)"/.exec(m[1] ?? "")?.[1]?.toLowerCase() ?? ""),

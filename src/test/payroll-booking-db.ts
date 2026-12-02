@@ -11,7 +11,7 @@ import type { AnnexPage } from "../lib/payroll-booking/annex";
 import { extractAnnexPages } from "../lib/payroll-booking/annex-pdf.server";
 import type { BookingStore, PostResult } from "../lib/payroll-booking/process";
 import { brusselsDate, toBookingRow, toSettings, toStoredInvoice } from "../lib/payroll-booking/store.server";
-import { BOOKING_SOURCE, bankWindowEnd, lastDayOf, supplierControlAccount } from "../lib/payroll-booking/rules";
+import { BOOKING_SOURCE, bankWindowEnd, lastDayOf, sameInvoiceEntry, supplierControlAccount } from "../lib/payroll-booking/rules";
 import { CHART } from "./payroll-booking-fixtures";
 
 export const who = {
@@ -38,6 +38,7 @@ CREATE TABLE public.fin_audit (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), us
 CREATE TABLE public.fin_journal_entries (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, company_id uuid NOT NULL REFERENCES public.companies(id), journal text NOT NULL CHECK(journal IN('aankoop','verkoop','bank','divers','opening')), entry_date date NOT NULL, description text, reference text, source text NOT NULL, source_ref text, created_at timestamptz NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX fin_journal_entries_source ON public.fin_journal_entries(company_id,source,source_ref) WHERE source_ref IS NOT NULL;
 CREATE TABLE public.fin_journal_lines (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, company_id uuid NOT NULL, entry_id uuid NOT NULL REFERENCES public.fin_journal_entries(id) ON DELETE CASCADE, account text NOT NULL, debit numeric NOT NULL DEFAULT 0 CHECK(debit>=0), credit numeric NOT NULL DEFAULT 0 CHECK(credit>=0), vat_grid text, description text);
+CREATE TABLE public.fin_invoices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, company_id uuid NOT NULL, direction text NOT NULL, doc_type text NOT NULL DEFAULT 'factuur', counterparty text, number text, invoice_date date, source text NOT NULL DEFAULT 'handmatig', source_ref text);
 CREATE TABLE public.fin_bank_tx (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, amount numeric NOT NULL, entry_id uuid, matched_purchase_invoice_id uuid);
 CREATE TABLE public.fin_bank_allocations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), transaction_id uuid NOT NULL, company_id uuid NOT NULL, purchase_invoice_id uuid, entry_id uuid, amount numeric NOT NULL DEFAULT 0);
 CREATE TABLE public.purchase_invoices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), supplier_name text NOT NULL DEFAULT 'Onbekend', supplier_vat text, invoice_number text, invoice_date date, lines jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -119,7 +120,18 @@ export function pgBookingStore(p: BookingDb, user: string, files: Map<string, Ui
     },
     async ledger(c, inv, period) {
       const booked = await q<{ purchase_invoice_id: string; payroll_period: unknown; annex_sha256: string | null }>(`SELECT purchase_invoice_id, payroll_period, annex_sha256 FROM public.payroll_invoice_bookings WHERE company_id = '${c}' AND status = 'geboekt'`);
-      const own = await q(`SELECT 1 FROM public.fin_journal_entries WHERE company_id = '${c}' AND journal = 'aankoop' AND (source_ref = '${inv.id}' OR reference = ${lit(inv.invoiceNumber)})`);
+      // The same facts the live store gathers, decided by the same pure rule (sameInvoiceEntry).
+      const cands = await q<{ id: string; source: string; source_ref: string | null; reference: string | null; description: string | null; q_vat: string | null; q_name: string | null; q_id: string | null; cp: string | null }>(
+        `SELECT e.id, e.source, e.source_ref, e.reference, e.description, pi.id AS q_id, pi.supplier_vat AS q_vat, pi.supplier_name AS q_name,
+           coalesce((SELECT f.counterparty FROM public.fin_invoices f WHERE f.company_id = e.company_id AND f.id::text = e.source_ref), (SELECT f.counterparty FROM public.fin_invoices f WHERE f.company_id = e.company_id AND e.source = 'simpla' AND f.source = 'simpla' AND f.source_ref = e.source_ref LIMIT 1)) AS cp
+         FROM public.fin_journal_entries e LEFT JOIN public.purchase_invoices pi ON pi.id::text = e.source_ref AND pi.id <> '${inv.id}'
+         WHERE e.company_id = '${c}' AND e.journal = 'aankoop' AND (e.source_ref = '${inv.id}' OR e.reference IS NOT NULL)`);
+      const own: unknown[] = [];
+      for (const e of cands) {
+        const ls = await q<{ account: string; debit: number; credit: number }>(`SELECT account, debit::float8 AS debit, credit::float8 AS credit FROM public.fin_journal_lines WHERE entry_id = '${e.id}'`);
+        if (sameInvoiceEntry({ sourceRef: e.source_ref, reference: e.reference, description: e.description, linkedPurchase: e.q_id ? { supplierVat: e.q_vat, supplierName: e.q_name } : null, linkedCounterparty: e.cp, lines: ls },
+          { id: inv.id, invoiceNumber: inv.invoiceNumber, supplierVat: inv.supplierVat, supplierName: inv.supplierName, totalCents: inv.totalCents })) own.push(e);
+      }
       const lines = `FROM public.fin_journal_lines l JOIN public.fin_journal_entries e ON e.id = l.entry_id WHERE e.company_id = '${c}'`;
       const other = period ? await q(`SELECT 1 ${lines} AND e.journal NOT IN ('bank','aankoop','verkoop') AND e.source <> '${BOOKING_SOURCE}'
         AND e.entry_date BETWEEN '${period}-01' AND '${lastDayOf(period)}' AND ((l.credit > 0 AND l.account ~ '^45[345]') OR (l.debit > 0 AND l.account ~ '^(618|62)'))`) : [];
