@@ -44,3 +44,12 @@ describe("portal passwords and demo-only login", () => {
     await expect(resolvePortalAccess({} as never, "demo:klant@example.com", "klant@example.com")).rejects.toThrow();
   });
 });
+
+import { demoPhotos } from "./customer-portal-demo";
+describe("demo vault", () => {
+  it("draws placeholder photos for the finished example only", () => {
+    const photos = demoPhotos(new Date("2026-12-03T10:00:00Z"));
+    expect(photos).toHaveLength(2);
+    expect(photos.every((p) => p.workOrderId === "demo-wo-afvoer" && p.url.startsWith("data:image/svg+xml"))).toBe(true);
+  });
+});

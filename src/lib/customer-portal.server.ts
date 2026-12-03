@@ -577,6 +577,10 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
     extras.portalLiveStatuses(db, scope.workOrders, today).catch(() => new Map()),
     extras.portalMaintenanceDue(db, scope.workOrders, today).catch(() => []),
   ]);
+  const claims = await portalPaymentClaims(
+    db,
+    scope.invoices.map((inv: any) => inv.id as string),
+  ).catch(() => new Map<string, string>());
   const demo = await import("./customer-portal-demo");
   const withDemo = demo.portalDemoEnabled(access.email, access.preview);
   const overview = {
@@ -618,6 +622,8 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
       openAmount: invoiceOpenAmount(inv),
       state: invoicePortalState(inv, today),
       workOrderNumber: inv.work_order_id ? (woNumber.get(inv.work_order_id) ?? null) : null,
+      workOrderId: (inv.work_order_id ?? null) as string | null,
+      paymentClaimedAt: claims.get(inv.id) ?? null,
     })),
     quotes: scope.quotes.map((q: any) => ({
       id: q.id as string,
@@ -1563,4 +1569,129 @@ export async function portalInvoicePayment(db: Db, userId: string, claimsEmail: 
   });
   await extras.logPortalEvent(db, { kind: "payment_viewed", userId, email: access.email, invoiceId: inv.id });
   return data;
+}
+
+/** Latest "Ik heb betaald" per invoice, from the portal event log. */
+async function portalPaymentClaims(db: Db, invoiceIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!invoiceIds.length) return out;
+  const { data, error } = await db
+    .from("portal_events")
+    .select("invoice_id, created_at")
+    .eq("kind", "payment_claimed")
+    .in("invoice_id", invoiceIds)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) throw error;
+  for (const r of (data ?? []) as { invoice_id: string; created_at: string }[])
+    if (r.invoice_id && !out.has(r.invoice_id)) out.set(r.invoice_id, r.created_at);
+  return out;
+}
+
+/**
+ * "Ik heb betaald": the customer reports a payment. Nothing changes on the invoice itself; Riory
+ * gets one mail per invoice and marks it paid in Werkbonnen once the money is in.
+ */
+export async function claimPortalPayment(db: Db, userId: string, claimsEmail: unknown, invoiceId: string) {
+  const access = await resolvePortalAccess(db, userId, claimsEmail);
+  const demo = await import("./customer-portal-demo");
+  const now = new Date().toISOString();
+  if (invoiceId.startsWith(demo.DEMO_PREFIX)) {
+    if (!demo.portalDemoEnabled(access.email, access.preview) && !access.demoOnly)
+      throw new Error("Factuur niet gevonden.");
+    return { ok: true, claimedAt: now, simulated: true };
+  }
+  if (access.demoOnly) throw new Error("Factuur niet gevonden.");
+  if (access.preview) throw new Error(PREVIEW_READ_ONLY);
+  const { invoiceOpenAmount } = await import("./customer-portal");
+  const scope = await loadPortalScope(db, access.scopeEmail, access.customerIds);
+  const inv = scope.invoices.find((i: { id: string }) => i.id === invoiceId) as any;
+  if (!inv || inv.kind === "creditnota") throw new Error("Factuur niet gevonden.");
+  const open = invoiceOpenAmount(inv);
+  if (open <= 0) throw new Error("Deze factuur staat al als betaald.");
+  const earlier = (await portalPaymentClaims(db, [inv.id]).catch(() => new Map())).get(inv.id);
+  if (earlier) return { ok: true, claimedAt: earlier };
+  const extras = await import("./customer-portal-extras.server");
+  await extras.logPortalEvent(db, {
+    kind: "payment_claimed",
+    userId,
+    email: access.email,
+    customerId: access.primaryCustomerId ?? null,
+    invoiceId: inv.id,
+    dedupeKey: `payment_claimed:${inv.id}`,
+    meta: { amount: open },
+  });
+  const { data: c } = await db
+    .from("customers")
+    .select("name, customer_number")
+    .eq("id", access.primaryCustomerId)
+    .maybeSingle();
+  const euro = new Intl.NumberFormat("nl-BE", { style: "currency", currency: "EUR" }).format(open);
+  await sendViaRioryMailbox(
+    db,
+    RIORY_INBOX,
+    `Klantenportaal \u2014 betaling gemeld voor factuur ${inv.number}`,
+    [
+      `${c?.name ?? access.email}${c?.customer_number ? ` (klantnr. ${c.customer_number})` : ""} meldt via het klantenportaal dat factuur ${inv.number} betaald is.`,
+      "",
+      `Openstaand bedrag: ${euro}`,
+      `Gestructureerde mededeling of factuurnummer: ${inv.number}`,
+      "",
+      "Controleer de rekening en zet de factuur op betaald in Werkbonnen zodra het bedrag binnen is.",
+    ].join("\n"),
+  ).catch(() => false);
+  return { ok: true, claimedAt: now };
+}
+
+/**
+ * Documentenkluis: photos per work order. Photos of finished work orders, plus every photo the
+ * customer added to a request. Links stay valid for one hour.
+ */
+export async function portalDocumentVault(db: Db, userId: string, claimsEmail: unknown) {
+  const access = await resolvePortalAccess(db, userId, claimsEmail);
+  const demo = await import("./customer-portal-demo");
+  if (access.demoOnly) return { photos: demo.demoPhotos() };
+  const scope = await loadPortalScope(db, access.scopeEmail, access.customerIds);
+  const finished = new Set(
+    scope.workOrders
+      .filter((w: any) => w.status === "afgetekend" || !!w.signed_at)
+      .map((w: any) => w.id as string),
+  );
+  const ids = scope.workOrders.map((w: any) => w.id as string);
+  let photos: { id: string; workOrderId: string; url: string; createdAt: string; byCustomer: boolean }[] = [];
+  if (ids.length) {
+    const { data, error } = await db
+      .from("work_order_photos")
+      .select("id, path, work_order_id, created_at")
+      .in("work_order_id", ids)
+      .order("created_at", { ascending: true })
+      .limit(400);
+    if (error) throw new Error("De foto's konden niet geladen worden.");
+    const rows = ((data ?? []) as { id: string; path: string; work_order_id: string; created_at: string }[])
+      .map((r) => ({ ...r, byCustomer: r.path.includes("/klant-") }))
+      .filter((r) => r.byCustomer || finished.has(r.work_order_id));
+    if (rows.length) {
+      const { data: signed, error: signError } = await db.storage
+        .from("werkbon-fotos")
+        .createSignedUrls(
+          rows.map((r) => r.path),
+          3600,
+        );
+      if (signError) throw new Error("De foto's konden niet geladen worden.");
+      const byPath = new Map<string, string>();
+      for (const s of (signed ?? []) as { path: string | null; signedUrl: string | null }[])
+        if (s.path && s.signedUrl) byPath.set(s.path, s.signedUrl);
+      photos = rows
+        .filter((r) => byPath.has(r.path))
+        .map((r) => ({
+          id: r.id,
+          workOrderId: r.work_order_id,
+          url: byPath.get(r.path)!,
+          createdAt: r.created_at,
+          byCustomer: r.byCustomer,
+        }));
+    }
+  }
+  if (demo.portalDemoEnabled(access.email, access.preview)) photos = [...demo.demoPhotos(), ...photos];
+  return { photos };
 }

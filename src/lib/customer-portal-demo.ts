@@ -126,6 +126,8 @@ export function demoInvoices(now = new Date()) {
     openAmount: i.kind === "creditnota" ? 0 : Math.max(0, Math.round((i.total - i.paid) * 100) / 100),
     state: i.state,
     workOrderNumber: i.workOrderNumber,
+    workOrderId: i.workOrderNumber === 4198 ? `${DEMO_PREFIX}wo-afvoer` : null,
+    paymentClaimedAt: null as string | null,
   }));
 }
 
@@ -248,5 +250,18 @@ export function demoMaintenance(now = new Date()) {
       lastDate: day(-350, now),
       dueDate: day(15, now),
     },
+  ];
+}
+
+/** Two drawn placeholder photos for the finished example work order; no real files are involved. */
+export function demoPhotos(now = new Date()) {
+  const svg = (title: string, hue: number) =>
+    `data:image/svg+xml;utf8,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="hsl(${hue},25%,88%)"/><circle cx="400" cy="270" r="120" fill="none" stroke="hsl(${hue},30%,45%)" stroke-width="18"/><text x="400" y="480" font-family="Helvetica,Arial" font-size="38" text-anchor="middle" fill="hsl(${hue},30%,30%)">${title}</text><text x="400" y="530" font-family="Helvetica,Arial" font-size="24" text-anchor="middle" fill="hsl(${hue},20%,40%)">Voorbeeldfoto</text></svg>`,
+    )}`;
+  const at = `${day(-6, now)}T10:30:00Z`;
+  return [
+    { id: `${DEMO_PREFIX}photo-1`, workOrderId: `${DEMO_PREFIX}wo-afvoer`, url: svg("Afvoer keuken — voor", 205), createdAt: at, byCustomer: false },
+    { id: `${DEMO_PREFIX}photo-2`, workOrderId: `${DEMO_PREFIX}wo-afvoer`, url: svg("Afvoer keuken — na", 150), createdAt: at, byCustomer: false },
   ];
 }

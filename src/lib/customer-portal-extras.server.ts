@@ -15,6 +15,7 @@ export type PortalEventKind =
   | "quote_approved"
   | "quote_declined"
   | "payment_viewed"
+  | "payment_claimed"
   | "problem"
   | "reminder_appointment"
   | "review_request"
