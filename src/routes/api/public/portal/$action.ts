@@ -286,11 +286,6 @@ export const Route = createFileRoute("/api/public/portal/$action")({
             if (!parsed.success) return reply({ error: "Ongeldige factuur." }, 400);
             return reply(await portal.portalInvoicePayment(supabaseAdmin, userId, email, parsed.data.invoiceId));
           }
-          if (params.action === "payment-claimed") {
-            const parsed = paymentInput.safeParse(body);
-            if (!parsed.success) return reply({ error: "Ongeldige factuur." }, 400);
-            return reply(await portal.claimPortalPayment(supabaseAdmin, userId, email, parsed.data.invoiceId));
-          }
           if (params.action === "documents") {
             return reply(await portal.portalDocumentVault(supabaseAdmin, userId, email));
           }

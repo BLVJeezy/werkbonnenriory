@@ -127,7 +127,6 @@ export function demoInvoices(now = new Date()) {
     state: i.state,
     workOrderNumber: i.workOrderNumber,
     workOrderId: i.workOrderNumber === 4198 ? `${DEMO_PREFIX}wo-afvoer` : null,
-    paymentClaimedAt: null as string | null,
   }));
 }
 
