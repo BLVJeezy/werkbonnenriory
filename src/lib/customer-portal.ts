@@ -95,6 +95,8 @@ export const PORTAL_DEMO_ONLY_EMAILS: readonly string[] = ["test@mail.com"];
 
 export const PORTAL_TEST_ALLOWLIST: readonly string[] | null = [
   "jasonbalongo@gmail.com",
+  // Jason's own test login as an ordinary customer (no admin role, no demo data): klantnr 003239.
+  "jasonbalongo14@gmail.com",
   ...PORTAL_DEMO_ONLY_EMAILS,
   // First five real customers (Nov 2026): their portal account is created on their first login
   // and everything with their e-mail address is linked automatically.
