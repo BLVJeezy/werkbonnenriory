@@ -506,6 +506,7 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
       services: PORTAL_SERVICES.map((sv) => ({ key: sv.key, label: sv.label })),
       customer: demo.DEMO_CUSTOMER,
       customers: [demo.DEMO_CUSTOMER],
+      projects: [],
       workOrders: demo.demoWorkOrders(today, demoAddress(demo.DEMO_CUSTOMER)),
       invoices: demo.demoInvoices(today),
       quotes: demo.demoQuotes(today),
@@ -587,6 +588,7 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
     services: PORTAL_SERVICES.map((sv) => ({ key: sv.key, label: sv.label })),
     customer: withChange[0] ?? null,
     customers: withChange,
+    projects: await portalProjects(db, access.customerIds).catch(() => []),
     workOrders: scope.workOrders.map((w: any) => ({
       id: w.id as string,
       number: (w.number ?? null) as number | null,
@@ -777,6 +779,8 @@ export type PortalAppointmentRequest = {
   worksitePostalCode?: string | undefined;
   worksiteCity?: string | undefined;
   projectName?: string | undefined;
+  /** A werf/project of one of the customer's records; its address becomes the work address. */
+  projectId?: string | undefined;
   customerId?: string | undefined;
   service?: string | undefined;
   /** Up to 4 JPEG data URLs (compressed in the browser). */
@@ -804,10 +808,32 @@ export async function createPortalAppointment(
       .maybeSingle();
     activityId = (act?.id as string | undefined) ?? null;
   }
-  const customerId =
-    data.customerId && access.customerIds.includes(data.customerId)
+  type PortalProject = {
+    id: string;
+    customer_id: string;
+    name: string;
+    street: string | null;
+    house_number: string | null;
+    postal_code: string | null;
+    city: string | null;
+  };
+  let project = null as PortalProject | null;
+  if (data.projectId) {
+    const { data: pr } = await db
+      .from("customer_projects")
+      .select("id, customer_id, name, street, house_number, postal_code, city")
+      .eq("id", data.projectId)
+      .in("customer_id", access.customerIds)
+      .maybeSingle();
+    if (!pr) throw new Error("Deze werf werd niet gevonden.");
+    project = pr as PortalProject;
+  }
+  const customerId = project
+    ? project.customer_id
+    : data.customerId && access.customerIds.includes(data.customerId)
       ? data.customerId
       : access.primaryCustomerId;
+  const projectSite = !!project && !data.worksiteDifferent && !!(project.street && project.city);
   const { data: customer, error: custErr } = await db
     .from("customers")
     .select(
@@ -828,12 +854,21 @@ export async function createPortalAppointment(
       house_number: customer.house_number,
       postal_code: customer.postal_code,
       city: customer.city,
-      site_street: data.worksiteDifferent ? data.worksiteStreet || null : null,
-      site_house_number: data.worksiteDifferent ? data.worksiteHouseNumber || null : null,
-      site_postal_code: data.worksiteDifferent ? data.worksitePostalCode || null : null,
-      site_city: data.worksiteDifferent ? data.worksiteCity || null : null,
-      use_site_address: !!data.worksiteDifferent,
-      project_name: data.projectName?.trim() || null,
+      site_street: data.worksiteDifferent ? data.worksiteStreet || null : projectSite ? project!.street : null,
+      site_house_number: data.worksiteDifferent
+        ? data.worksiteHouseNumber || null
+        : projectSite
+          ? project!.house_number
+          : null,
+      site_postal_code: data.worksiteDifferent
+        ? data.worksitePostalCode || null
+        : projectSite
+          ? project!.postal_code
+          : null,
+      site_city: data.worksiteDifferent ? data.worksiteCity || null : projectSite ? project!.city : null,
+      use_site_address: !!data.worksiteDifferent || projectSite,
+      project_id: project?.id ?? null,
+      project_name: project?.name ?? (data.projectName?.trim() || null),
       activity_id: activityId,
       description: buildPortalAppointmentDescription({
         description: service ? `Dienst: ${service.label}\n${data.description}` : data.description,
@@ -1617,4 +1652,27 @@ export async function portalDocumentVault(db: Db, userId: string, claimsEmail: u
   }
   if (demo.portalDemoEnabled(access.email, access.preview)) photos = [...demo.demoPhotos(), ...photos];
   return { photos };
+}
+
+/** Open werven/projects of the customer's records, to pick as work address for a new appointment. */
+async function portalProjects(db: Db, customerIds: string[]) {
+  if (!customerIds.length) return [];
+  const { data, error } = await db
+    .from("customer_projects")
+    .select("id, customer_id, name, number, reference, street, house_number, postal_code, city, status")
+    .in("customer_id", customerIds)
+    .in("status", ["lopend", "nog niet gestart"])
+    .order("name", { ascending: true })
+    .limit(200);
+  if (error) throw error;
+  return ((data ?? []) as any[]).map((p) => ({
+    id: p.id as string,
+    customerId: p.customer_id as string,
+    name: p.name as string,
+    reference: ((p.reference || p.number) ?? null) as string | null,
+    address:
+      [[p.street, p.house_number].filter(Boolean).join(" "), [p.postal_code, p.city].filter(Boolean).join(" ")]
+        .filter(Boolean)
+        .join(", ") || null,
+  }));
 }
