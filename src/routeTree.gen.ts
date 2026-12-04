@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AdminUitnodigingRouteImport } from './routes/admin-uitnodiging'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as BedrijvenRouteImport } from './routes/bedrijven'
 import { Route as KlantportaalGoogleRouteImport } from './routes/klantportaal-google'
 import { Route as PloegUitnodigingRouteImport } from './routes/ploeg-uitnodiging'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -48,6 +49,8 @@ import { Route as AuthenticatedPloegvoorraadRouteImport } from './routes/_authen
 import { Route as AuthenticatedProductenRouteImport } from './routes/_authenticated/producten'
 import { Route as AuthenticatedSyndiciRouteImport } from './routes/_authenticated/syndici'
 import { Route as AuthenticatedTikklokBeheerRouteImport } from './routes/_authenticated/tikklok-beheer'
+import { Route as BedrijvenIndexRouteImport } from './routes/bedrijven.index'
+import { Route as BedrijvenCompanyIdRouteImport } from './routes/bedrijven.$companyId'
 import { Route as DocumentTokenRouteImport } from './routes/document.$token'
 import { Route as OfferteTokenRouteImport } from './routes/offerte.$token'
 import { Route as VideoTokenRouteImport } from './routes/video.$token'
@@ -57,6 +60,12 @@ import { Route as AuthenticatedWerkbonnenIndexRouteImport } from './routes/_auth
 import { Route as AuthenticatedWerkbonnenIdRouteImport } from './routes/_authenticated/werkbonnen.$id'
 import { Route as AfspraakKlantTokenRouteImport } from './routes/afspraak.klant.$token'
 import { Route as AfspraakPloegTokenRouteImport } from './routes/afspraak.ploeg.$token'
+import { Route as BedrijvenCompanyIdIndexRouteImport } from './routes/bedrijven.$companyId.index'
+import { Route as BedrijvenCompanyIdActiviteitenRouteImport } from './routes/bedrijven.$companyId.activiteiten'
+import { Route as BedrijvenCompanyIdInstellingenRouteImport } from './routes/bedrijven.$companyId.instellingen'
+import { Route as BedrijvenCompanyIdKlantenRouteImport } from './routes/bedrijven.$companyId.klanten'
+import { Route as BedrijvenCompanyIdMijnWerkRouteImport } from './routes/bedrijven.$companyId.mijn-werk'
+import { Route as BedrijvenCompanyIdTeamRouteImport } from './routes/bedrijven.$companyId.team'
 import { Route as NieuwsbriefUitschrijvenTokenRouteImport } from './routes/nieuwsbrief.uitschrijven.$token'
 import { Route as ApiOauthMicrosoft_outlookReturnRouteImport } from './routes/api/oauth/microsoft_outlook/return'
 import { Route as ApiPublicAankoopfacturenImportRouteImport } from './routes/api/public/aankoopfacturen/import'
@@ -97,6 +106,11 @@ const AdminUitnodigingRoute = AdminUitnodigingRouteImport.update({
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
   path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BedrijvenRoute = BedrijvenRouteImport.update({
+  id: '/bedrijven',
+  path: '/bedrijven',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KlantportaalGoogleRoute = KlantportaalGoogleRouteImport.update({
@@ -290,6 +304,16 @@ const AuthenticatedTikklokBeheerRoute =
     path: '/tikklok-beheer',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const BedrijvenIndexRoute = BedrijvenIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => BedrijvenRoute,
+} as any)
+const BedrijvenCompanyIdRoute = BedrijvenCompanyIdRouteImport.update({
+  id: '/$companyId',
+  path: '/$companyId',
+  getParentRoute: () => BedrijvenRoute,
+} as any)
 const DocumentTokenRoute = DocumentTokenRouteImport.update({
   id: '/document/$token',
   path: '/document/$token',
@@ -337,6 +361,40 @@ const AfspraakPloegTokenRoute = AfspraakPloegTokenRouteImport.update({
   id: '/afspraak/ploeg/$token',
   path: '/afspraak/ploeg/$token',
   getParentRoute: () => rootRouteImport,
+} as any)
+const BedrijvenCompanyIdIndexRoute = BedrijvenCompanyIdIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => BedrijvenCompanyIdRoute,
+} as any)
+const BedrijvenCompanyIdActiviteitenRoute =
+  BedrijvenCompanyIdActiviteitenRouteImport.update({
+    id: '/activiteiten',
+    path: '/activiteiten',
+    getParentRoute: () => BedrijvenCompanyIdRoute,
+  } as any)
+const BedrijvenCompanyIdInstellingenRoute =
+  BedrijvenCompanyIdInstellingenRouteImport.update({
+    id: '/instellingen',
+    path: '/instellingen',
+    getParentRoute: () => BedrijvenCompanyIdRoute,
+  } as any)
+const BedrijvenCompanyIdKlantenRoute =
+  BedrijvenCompanyIdKlantenRouteImport.update({
+    id: '/klanten',
+    path: '/klanten',
+    getParentRoute: () => BedrijvenCompanyIdRoute,
+  } as any)
+const BedrijvenCompanyIdMijnWerkRoute =
+  BedrijvenCompanyIdMijnWerkRouteImport.update({
+    id: '/mijn-werk',
+    path: '/mijn-werk',
+    getParentRoute: () => BedrijvenCompanyIdRoute,
+  } as any)
+const BedrijvenCompanyIdTeamRoute = BedrijvenCompanyIdTeamRouteImport.update({
+  id: '/team',
+  path: '/team',
+  getParentRoute: () => BedrijvenCompanyIdRoute,
 } as any)
 const NieuwsbriefUitschrijvenTokenRoute =
   NieuwsbriefUitschrijvenTokenRouteImport.update({
@@ -470,6 +528,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin-uitnodiging': typeof AdminUitnodigingRoute
   '/auth': typeof AuthRoute
+  '/bedrijven': typeof BedrijvenRouteWithChildren
   '/klantportaal-google': typeof KlantportaalGoogleRoute
   '/ploeg-uitnodiging': typeof PloegUitnodigingRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -505,16 +564,24 @@ export interface FileRoutesByFullPath {
   '/producten': typeof AuthenticatedProductenRoute
   '/syndici': typeof AuthenticatedSyndiciRoute
   '/tikklok-beheer': typeof AuthenticatedTikklokBeheerRoute
+  '/bedrijven/$companyId': typeof BedrijvenCompanyIdRouteWithChildren
   '/document/$token': typeof DocumentTokenRoute
   '/offerte/$token': typeof OfferteTokenRoute
   '/video/$token': typeof VideoTokenRoute
   '/werkbon-tekenen/$id': typeof WerkbonTekenenIdRoute
+  '/bedrijven/': typeof BedrijvenIndexRoute
   '/aankoopfacturen/$id': typeof AuthenticatedAankoopfacturenIdRoute
   '/werkbonnen/$id': typeof AuthenticatedWerkbonnenIdRoute
   '/afspraak/klant/$token': typeof AfspraakKlantTokenRoute
   '/afspraak/ploeg/$token': typeof AfspraakPloegTokenRoute
+  '/bedrijven/$companyId/activiteiten': typeof BedrijvenCompanyIdActiviteitenRoute
+  '/bedrijven/$companyId/instellingen': typeof BedrijvenCompanyIdInstellingenRoute
+  '/bedrijven/$companyId/klanten': typeof BedrijvenCompanyIdKlantenRoute
+  '/bedrijven/$companyId/mijn-werk': typeof BedrijvenCompanyIdMijnWerkRoute
+  '/bedrijven/$companyId/team': typeof BedrijvenCompanyIdTeamRoute
   '/nieuwsbrief/uitschrijven/$token': typeof NieuwsbriefUitschrijvenTokenRoute
   '/werkbonnen/': typeof AuthenticatedWerkbonnenIndexRoute
+  '/bedrijven/$companyId/': typeof BedrijvenCompanyIdIndexRoute
   '/api/oauth/microsoft_outlook/return': typeof ApiOauthMicrosoft_outlookReturnRoute
   '/api/public/aankoopfacturen/import': typeof ApiPublicAankoopfacturenImportRoute
   '/api/public/aankoopfacturen/lovable': typeof ApiPublicAankoopfacturenLovableRoute
@@ -580,12 +647,19 @@ export interface FileRoutesByTo {
   '/offerte/$token': typeof OfferteTokenRoute
   '/video/$token': typeof VideoTokenRoute
   '/werkbon-tekenen/$id': typeof WerkbonTekenenIdRoute
+  '/bedrijven': typeof BedrijvenIndexRoute
   '/aankoopfacturen/$id': typeof AuthenticatedAankoopfacturenIdRoute
   '/werkbonnen/$id': typeof AuthenticatedWerkbonnenIdRoute
   '/afspraak/klant/$token': typeof AfspraakKlantTokenRoute
   '/afspraak/ploeg/$token': typeof AfspraakPloegTokenRoute
+  '/bedrijven/$companyId/activiteiten': typeof BedrijvenCompanyIdActiviteitenRoute
+  '/bedrijven/$companyId/instellingen': typeof BedrijvenCompanyIdInstellingenRoute
+  '/bedrijven/$companyId/klanten': typeof BedrijvenCompanyIdKlantenRoute
+  '/bedrijven/$companyId/mijn-werk': typeof BedrijvenCompanyIdMijnWerkRoute
+  '/bedrijven/$companyId/team': typeof BedrijvenCompanyIdTeamRoute
   '/nieuwsbrief/uitschrijven/$token': typeof NieuwsbriefUitschrijvenTokenRoute
   '/werkbonnen': typeof AuthenticatedWerkbonnenIndexRoute
+  '/bedrijven/$companyId': typeof BedrijvenCompanyIdIndexRoute
   '/api/oauth/microsoft_outlook/return': typeof ApiOauthMicrosoft_outlookReturnRoute
   '/api/public/aankoopfacturen/import': typeof ApiPublicAankoopfacturenImportRoute
   '/api/public/aankoopfacturen/lovable': typeof ApiPublicAankoopfacturenLovableRoute
@@ -614,6 +688,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/admin-uitnodiging': typeof AdminUitnodigingRoute
   '/auth': typeof AuthRoute
+  '/bedrijven': typeof BedrijvenRouteWithChildren
   '/klantportaal-google': typeof KlantportaalGoogleRoute
   '/ploeg-uitnodiging': typeof PloegUitnodigingRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -649,16 +724,24 @@ export interface FileRoutesById {
   '/_authenticated/producten': typeof AuthenticatedProductenRoute
   '/_authenticated/syndici': typeof AuthenticatedSyndiciRoute
   '/_authenticated/tikklok-beheer': typeof AuthenticatedTikklokBeheerRoute
+  '/bedrijven/$companyId': typeof BedrijvenCompanyIdRouteWithChildren
   '/document/$token': typeof DocumentTokenRoute
   '/offerte/$token': typeof OfferteTokenRoute
   '/video/$token': typeof VideoTokenRoute
   '/werkbon-tekenen/$id': typeof WerkbonTekenenIdRoute
+  '/bedrijven/': typeof BedrijvenIndexRoute
   '/_authenticated/aankoopfacturen_/$id': typeof AuthenticatedAankoopfacturenIdRoute
   '/_authenticated/werkbonnen/$id': typeof AuthenticatedWerkbonnenIdRoute
   '/afspraak/klant/$token': typeof AfspraakKlantTokenRoute
   '/afspraak/ploeg/$token': typeof AfspraakPloegTokenRoute
+  '/bedrijven/$companyId/activiteiten': typeof BedrijvenCompanyIdActiviteitenRoute
+  '/bedrijven/$companyId/instellingen': typeof BedrijvenCompanyIdInstellingenRoute
+  '/bedrijven/$companyId/klanten': typeof BedrijvenCompanyIdKlantenRoute
+  '/bedrijven/$companyId/mijn-werk': typeof BedrijvenCompanyIdMijnWerkRoute
+  '/bedrijven/$companyId/team': typeof BedrijvenCompanyIdTeamRoute
   '/nieuwsbrief/uitschrijven/$token': typeof NieuwsbriefUitschrijvenTokenRoute
   '/_authenticated/werkbonnen/': typeof AuthenticatedWerkbonnenIndexRoute
+  '/bedrijven/$companyId/': typeof BedrijvenCompanyIdIndexRoute
   '/api/oauth/microsoft_outlook/return': typeof ApiOauthMicrosoft_outlookReturnRoute
   '/api/public/aankoopfacturen/import': typeof ApiPublicAankoopfacturenImportRoute
   '/api/public/aankoopfacturen/lovable': typeof ApiPublicAankoopfacturenLovableRoute
@@ -687,6 +770,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin-uitnodiging'
     | '/auth'
+    | '/bedrijven'
     | '/klantportaal-google'
     | '/ploeg-uitnodiging'
     | '/reset-password'
@@ -722,16 +806,24 @@ export interface FileRouteTypes {
     | '/producten'
     | '/syndici'
     | '/tikklok-beheer'
+    | '/bedrijven/$companyId'
     | '/document/$token'
     | '/offerte/$token'
     | '/video/$token'
     | '/werkbon-tekenen/$id'
+    | '/bedrijven/'
     | '/aankoopfacturen/$id'
     | '/werkbonnen/$id'
     | '/afspraak/klant/$token'
     | '/afspraak/ploeg/$token'
+    | '/bedrijven/$companyId/activiteiten'
+    | '/bedrijven/$companyId/instellingen'
+    | '/bedrijven/$companyId/klanten'
+    | '/bedrijven/$companyId/mijn-werk'
+    | '/bedrijven/$companyId/team'
     | '/nieuwsbrief/uitschrijven/$token'
     | '/werkbonnen/'
+    | '/bedrijven/$companyId/'
     | '/api/oauth/microsoft_outlook/return'
     | '/api/public/aankoopfacturen/import'
     | '/api/public/aankoopfacturen/lovable'
@@ -797,12 +889,19 @@ export interface FileRouteTypes {
     | '/offerte/$token'
     | '/video/$token'
     | '/werkbon-tekenen/$id'
+    | '/bedrijven'
     | '/aankoopfacturen/$id'
     | '/werkbonnen/$id'
     | '/afspraak/klant/$token'
     | '/afspraak/ploeg/$token'
+    | '/bedrijven/$companyId/activiteiten'
+    | '/bedrijven/$companyId/instellingen'
+    | '/bedrijven/$companyId/klanten'
+    | '/bedrijven/$companyId/mijn-werk'
+    | '/bedrijven/$companyId/team'
     | '/nieuwsbrief/uitschrijven/$token'
     | '/werkbonnen'
+    | '/bedrijven/$companyId'
     | '/api/oauth/microsoft_outlook/return'
     | '/api/public/aankoopfacturen/import'
     | '/api/public/aankoopfacturen/lovable'
@@ -830,6 +929,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/admin-uitnodiging'
     | '/auth'
+    | '/bedrijven'
     | '/klantportaal-google'
     | '/ploeg-uitnodiging'
     | '/reset-password'
@@ -865,16 +965,24 @@ export interface FileRouteTypes {
     | '/_authenticated/producten'
     | '/_authenticated/syndici'
     | '/_authenticated/tikklok-beheer'
+    | '/bedrijven/$companyId'
     | '/document/$token'
     | '/offerte/$token'
     | '/video/$token'
     | '/werkbon-tekenen/$id'
+    | '/bedrijven/'
     | '/_authenticated/aankoopfacturen_/$id'
     | '/_authenticated/werkbonnen/$id'
     | '/afspraak/klant/$token'
     | '/afspraak/ploeg/$token'
+    | '/bedrijven/$companyId/activiteiten'
+    | '/bedrijven/$companyId/instellingen'
+    | '/bedrijven/$companyId/klanten'
+    | '/bedrijven/$companyId/mijn-werk'
+    | '/bedrijven/$companyId/team'
     | '/nieuwsbrief/uitschrijven/$token'
     | '/_authenticated/werkbonnen/'
+    | '/bedrijven/$companyId/'
     | '/api/oauth/microsoft_outlook/return'
     | '/api/public/aankoopfacturen/import'
     | '/api/public/aankoopfacturen/lovable'
@@ -903,6 +1011,7 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AdminUitnodigingRoute: typeof AdminUitnodigingRoute
   AuthRoute: typeof AuthRoute
+  BedrijvenRoute: typeof BedrijvenRouteWithChildren
   KlantportaalGoogleRoute: typeof KlantportaalGoogleRoute
   PloegUitnodigingRoute: typeof PloegUitnodigingRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -965,6 +1074,13 @@ declare module '@tanstack/react-router' {
       path: '/auth'
       fullPath: '/auth'
       preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/bedrijven': {
+      id: '/bedrijven'
+      path: '/bedrijven'
+      fullPath: '/bedrijven'
+      preLoaderRoute: typeof BedrijvenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/klantportaal-google': {
@@ -1212,6 +1328,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTikklokBeheerRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/bedrijven/': {
+      id: '/bedrijven/'
+      path: '/'
+      fullPath: '/bedrijven/'
+      preLoaderRoute: typeof BedrijvenIndexRouteImport
+      parentRoute: typeof BedrijvenRoute
+    }
+    '/bedrijven/$companyId': {
+      id: '/bedrijven/$companyId'
+      path: '/$companyId'
+      fullPath: '/bedrijven/$companyId'
+      preLoaderRoute: typeof BedrijvenCompanyIdRouteImport
+      parentRoute: typeof BedrijvenRoute
+    }
     '/document/$token': {
       id: '/document/$token'
       path: '/document/$token'
@@ -1274,6 +1404,48 @@ declare module '@tanstack/react-router' {
       fullPath: '/afspraak/ploeg/$token'
       preLoaderRoute: typeof AfspraakPloegTokenRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/bedrijven/$companyId/': {
+      id: '/bedrijven/$companyId/'
+      path: '/'
+      fullPath: '/bedrijven/$companyId/'
+      preLoaderRoute: typeof BedrijvenCompanyIdIndexRouteImport
+      parentRoute: typeof BedrijvenCompanyIdRoute
+    }
+    '/bedrijven/$companyId/activiteiten': {
+      id: '/bedrijven/$companyId/activiteiten'
+      path: '/activiteiten'
+      fullPath: '/bedrijven/$companyId/activiteiten'
+      preLoaderRoute: typeof BedrijvenCompanyIdActiviteitenRouteImport
+      parentRoute: typeof BedrijvenCompanyIdRoute
+    }
+    '/bedrijven/$companyId/instellingen': {
+      id: '/bedrijven/$companyId/instellingen'
+      path: '/instellingen'
+      fullPath: '/bedrijven/$companyId/instellingen'
+      preLoaderRoute: typeof BedrijvenCompanyIdInstellingenRouteImport
+      parentRoute: typeof BedrijvenCompanyIdRoute
+    }
+    '/bedrijven/$companyId/klanten': {
+      id: '/bedrijven/$companyId/klanten'
+      path: '/klanten'
+      fullPath: '/bedrijven/$companyId/klanten'
+      preLoaderRoute: typeof BedrijvenCompanyIdKlantenRouteImport
+      parentRoute: typeof BedrijvenCompanyIdRoute
+    }
+    '/bedrijven/$companyId/mijn-werk': {
+      id: '/bedrijven/$companyId/mijn-werk'
+      path: '/mijn-werk'
+      fullPath: '/bedrijven/$companyId/mijn-werk'
+      preLoaderRoute: typeof BedrijvenCompanyIdMijnWerkRouteImport
+      parentRoute: typeof BedrijvenCompanyIdRoute
+    }
+    '/bedrijven/$companyId/team': {
+      id: '/bedrijven/$companyId/team'
+      path: '/team'
+      fullPath: '/bedrijven/$companyId/team'
+      preLoaderRoute: typeof BedrijvenCompanyIdTeamRouteImport
+      parentRoute: typeof BedrijvenCompanyIdRoute
     }
     '/nieuwsbrief/uitschrijven/$token': {
       id: '/nieuwsbrief/uitschrijven/$token'
@@ -1510,11 +1682,47 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
 const AuthenticatedRouteRouteWithChildren =
   AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
+interface BedrijvenCompanyIdRouteChildren {
+  BedrijvenCompanyIdActiviteitenRoute: typeof BedrijvenCompanyIdActiviteitenRoute
+  BedrijvenCompanyIdInstellingenRoute: typeof BedrijvenCompanyIdInstellingenRoute
+  BedrijvenCompanyIdKlantenRoute: typeof BedrijvenCompanyIdKlantenRoute
+  BedrijvenCompanyIdMijnWerkRoute: typeof BedrijvenCompanyIdMijnWerkRoute
+  BedrijvenCompanyIdTeamRoute: typeof BedrijvenCompanyIdTeamRoute
+  BedrijvenCompanyIdIndexRoute: typeof BedrijvenCompanyIdIndexRoute
+}
+
+const BedrijvenCompanyIdRouteChildren: BedrijvenCompanyIdRouteChildren = {
+  BedrijvenCompanyIdActiviteitenRoute: BedrijvenCompanyIdActiviteitenRoute,
+  BedrijvenCompanyIdInstellingenRoute: BedrijvenCompanyIdInstellingenRoute,
+  BedrijvenCompanyIdKlantenRoute: BedrijvenCompanyIdKlantenRoute,
+  BedrijvenCompanyIdMijnWerkRoute: BedrijvenCompanyIdMijnWerkRoute,
+  BedrijvenCompanyIdTeamRoute: BedrijvenCompanyIdTeamRoute,
+  BedrijvenCompanyIdIndexRoute: BedrijvenCompanyIdIndexRoute,
+}
+
+const BedrijvenCompanyIdRouteWithChildren =
+  BedrijvenCompanyIdRoute._addFileChildren(BedrijvenCompanyIdRouteChildren)
+
+interface BedrijvenRouteChildren {
+  BedrijvenCompanyIdRoute: typeof BedrijvenCompanyIdRouteWithChildren
+  BedrijvenIndexRoute: typeof BedrijvenIndexRoute
+}
+
+const BedrijvenRouteChildren: BedrijvenRouteChildren = {
+  BedrijvenCompanyIdRoute: BedrijvenCompanyIdRouteWithChildren,
+  BedrijvenIndexRoute: BedrijvenIndexRoute,
+}
+
+const BedrijvenRouteWithChildren = BedrijvenRoute._addFileChildren(
+  BedrijvenRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AdminUitnodigingRoute: AdminUitnodigingRoute,
   AuthRoute: AuthRoute,
+  BedrijvenRoute: BedrijvenRouteWithChildren,
   KlantportaalGoogleRoute: KlantportaalGoogleRoute,
   PloegUitnodigingRoute: PloegUitnodigingRoute,
   ResetPasswordRoute: ResetPasswordRoute,

@@ -1,0 +1,4 @@
+- The /bedrijven pilot is a separate product area with its own backend and auth: code under `src/lib/bedrijven`, `src/components/bedrijven` and `src/routes/bedrijven*` never imports `src/integrations`, legacy server functions or legacy tables, because legacy data has no tenant boundary.
+- `config.ts` decides whether the pilot may open (own backend, publishable key, allowed origin, never a legacy origin); there is no fallback, so missing configuration means closed.
+- Screens reach data only through `PilotTransport` (table reads + named RPCs); writes exist only as database functions in `drizzle/pending/bedrijven_pilot.sql` that check the caller's role, so UI role checks (`rules.ts`) are display-only.
+- That SQL file belongs to the pilot backend only and refuses to run on the legacy database; never add it to the migration journal or apply it with the migration tool.
