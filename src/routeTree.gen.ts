@@ -62,8 +62,10 @@ import { Route as AfspraakKlantTokenRouteImport } from './routes/afspraak.klant.
 import { Route as AfspraakPloegTokenRouteImport } from './routes/afspraak.ploeg.$token'
 import { Route as BedrijvenCompanyIdIndexRouteImport } from './routes/bedrijven.$companyId.index'
 import { Route as BedrijvenCompanyIdActiviteitenRouteImport } from './routes/bedrijven.$companyId.activiteiten'
+import { Route as BedrijvenCompanyIdBestellingenRouteImport } from './routes/bedrijven.$companyId.bestellingen'
 import { Route as BedrijvenCompanyIdInstellingenRouteImport } from './routes/bedrijven.$companyId.instellingen'
 import { Route as BedrijvenCompanyIdKlantenRouteImport } from './routes/bedrijven.$companyId.klanten'
+import { Route as BedrijvenCompanyIdLeverbonnenRouteImport } from './routes/bedrijven.$companyId.leverbonnen'
 import { Route as BedrijvenCompanyIdMijnWerkRouteImport } from './routes/bedrijven.$companyId.mijn-werk'
 import { Route as BedrijvenCompanyIdTeamRouteImport } from './routes/bedrijven.$companyId.team'
 import { Route as NieuwsbriefUitschrijvenTokenRouteImport } from './routes/nieuwsbrief.uitschrijven.$token'
@@ -373,6 +375,12 @@ const BedrijvenCompanyIdActiviteitenRoute =
     path: '/activiteiten',
     getParentRoute: () => BedrijvenCompanyIdRoute,
   } as any)
+const BedrijvenCompanyIdBestellingenRoute =
+  BedrijvenCompanyIdBestellingenRouteImport.update({
+    id: '/bestellingen',
+    path: '/bestellingen',
+    getParentRoute: () => BedrijvenCompanyIdRoute,
+  } as any)
 const BedrijvenCompanyIdInstellingenRoute =
   BedrijvenCompanyIdInstellingenRouteImport.update({
     id: '/instellingen',
@@ -383,6 +391,12 @@ const BedrijvenCompanyIdKlantenRoute =
   BedrijvenCompanyIdKlantenRouteImport.update({
     id: '/klanten',
     path: '/klanten',
+    getParentRoute: () => BedrijvenCompanyIdRoute,
+  } as any)
+const BedrijvenCompanyIdLeverbonnenRoute =
+  BedrijvenCompanyIdLeverbonnenRouteImport.update({
+    id: '/leverbonnen',
+    path: '/leverbonnen',
     getParentRoute: () => BedrijvenCompanyIdRoute,
   } as any)
 const BedrijvenCompanyIdMijnWerkRoute =
@@ -575,8 +589,10 @@ export interface FileRoutesByFullPath {
   '/afspraak/klant/$token': typeof AfspraakKlantTokenRoute
   '/afspraak/ploeg/$token': typeof AfspraakPloegTokenRoute
   '/bedrijven/$companyId/activiteiten': typeof BedrijvenCompanyIdActiviteitenRoute
+  '/bedrijven/$companyId/bestellingen': typeof BedrijvenCompanyIdBestellingenRoute
   '/bedrijven/$companyId/instellingen': typeof BedrijvenCompanyIdInstellingenRoute
   '/bedrijven/$companyId/klanten': typeof BedrijvenCompanyIdKlantenRoute
+  '/bedrijven/$companyId/leverbonnen': typeof BedrijvenCompanyIdLeverbonnenRoute
   '/bedrijven/$companyId/mijn-werk': typeof BedrijvenCompanyIdMijnWerkRoute
   '/bedrijven/$companyId/team': typeof BedrijvenCompanyIdTeamRoute
   '/nieuwsbrief/uitschrijven/$token': typeof NieuwsbriefUitschrijvenTokenRoute
@@ -653,8 +669,10 @@ export interface FileRoutesByTo {
   '/afspraak/klant/$token': typeof AfspraakKlantTokenRoute
   '/afspraak/ploeg/$token': typeof AfspraakPloegTokenRoute
   '/bedrijven/$companyId/activiteiten': typeof BedrijvenCompanyIdActiviteitenRoute
+  '/bedrijven/$companyId/bestellingen': typeof BedrijvenCompanyIdBestellingenRoute
   '/bedrijven/$companyId/instellingen': typeof BedrijvenCompanyIdInstellingenRoute
   '/bedrijven/$companyId/klanten': typeof BedrijvenCompanyIdKlantenRoute
+  '/bedrijven/$companyId/leverbonnen': typeof BedrijvenCompanyIdLeverbonnenRoute
   '/bedrijven/$companyId/mijn-werk': typeof BedrijvenCompanyIdMijnWerkRoute
   '/bedrijven/$companyId/team': typeof BedrijvenCompanyIdTeamRoute
   '/nieuwsbrief/uitschrijven/$token': typeof NieuwsbriefUitschrijvenTokenRoute
@@ -735,8 +753,10 @@ export interface FileRoutesById {
   '/afspraak/klant/$token': typeof AfspraakKlantTokenRoute
   '/afspraak/ploeg/$token': typeof AfspraakPloegTokenRoute
   '/bedrijven/$companyId/activiteiten': typeof BedrijvenCompanyIdActiviteitenRoute
+  '/bedrijven/$companyId/bestellingen': typeof BedrijvenCompanyIdBestellingenRoute
   '/bedrijven/$companyId/instellingen': typeof BedrijvenCompanyIdInstellingenRoute
   '/bedrijven/$companyId/klanten': typeof BedrijvenCompanyIdKlantenRoute
+  '/bedrijven/$companyId/leverbonnen': typeof BedrijvenCompanyIdLeverbonnenRoute
   '/bedrijven/$companyId/mijn-werk': typeof BedrijvenCompanyIdMijnWerkRoute
   '/bedrijven/$companyId/team': typeof BedrijvenCompanyIdTeamRoute
   '/nieuwsbrief/uitschrijven/$token': typeof NieuwsbriefUitschrijvenTokenRoute
@@ -817,8 +837,10 @@ export interface FileRouteTypes {
     | '/afspraak/klant/$token'
     | '/afspraak/ploeg/$token'
     | '/bedrijven/$companyId/activiteiten'
+    | '/bedrijven/$companyId/bestellingen'
     | '/bedrijven/$companyId/instellingen'
     | '/bedrijven/$companyId/klanten'
+    | '/bedrijven/$companyId/leverbonnen'
     | '/bedrijven/$companyId/mijn-werk'
     | '/bedrijven/$companyId/team'
     | '/nieuwsbrief/uitschrijven/$token'
@@ -895,8 +917,10 @@ export interface FileRouteTypes {
     | '/afspraak/klant/$token'
     | '/afspraak/ploeg/$token'
     | '/bedrijven/$companyId/activiteiten'
+    | '/bedrijven/$companyId/bestellingen'
     | '/bedrijven/$companyId/instellingen'
     | '/bedrijven/$companyId/klanten'
+    | '/bedrijven/$companyId/leverbonnen'
     | '/bedrijven/$companyId/mijn-werk'
     | '/bedrijven/$companyId/team'
     | '/nieuwsbrief/uitschrijven/$token'
@@ -976,8 +1000,10 @@ export interface FileRouteTypes {
     | '/afspraak/klant/$token'
     | '/afspraak/ploeg/$token'
     | '/bedrijven/$companyId/activiteiten'
+    | '/bedrijven/$companyId/bestellingen'
     | '/bedrijven/$companyId/instellingen'
     | '/bedrijven/$companyId/klanten'
+    | '/bedrijven/$companyId/leverbonnen'
     | '/bedrijven/$companyId/mijn-werk'
     | '/bedrijven/$companyId/team'
     | '/nieuwsbrief/uitschrijven/$token'
@@ -1419,6 +1445,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BedrijvenCompanyIdActiviteitenRouteImport
       parentRoute: typeof BedrijvenCompanyIdRoute
     }
+    '/bedrijven/$companyId/bestellingen': {
+      id: '/bedrijven/$companyId/bestellingen'
+      path: '/bestellingen'
+      fullPath: '/bedrijven/$companyId/bestellingen'
+      preLoaderRoute: typeof BedrijvenCompanyIdBestellingenRouteImport
+      parentRoute: typeof BedrijvenCompanyIdRoute
+    }
     '/bedrijven/$companyId/instellingen': {
       id: '/bedrijven/$companyId/instellingen'
       path: '/instellingen'
@@ -1431,6 +1464,13 @@ declare module '@tanstack/react-router' {
       path: '/klanten'
       fullPath: '/bedrijven/$companyId/klanten'
       preLoaderRoute: typeof BedrijvenCompanyIdKlantenRouteImport
+      parentRoute: typeof BedrijvenCompanyIdRoute
+    }
+    '/bedrijven/$companyId/leverbonnen': {
+      id: '/bedrijven/$companyId/leverbonnen'
+      path: '/leverbonnen'
+      fullPath: '/bedrijven/$companyId/leverbonnen'
+      preLoaderRoute: typeof BedrijvenCompanyIdLeverbonnenRouteImport
       parentRoute: typeof BedrijvenCompanyIdRoute
     }
     '/bedrijven/$companyId/mijn-werk': {
@@ -1684,8 +1724,10 @@ const AuthenticatedRouteRouteWithChildren =
 
 interface BedrijvenCompanyIdRouteChildren {
   BedrijvenCompanyIdActiviteitenRoute: typeof BedrijvenCompanyIdActiviteitenRoute
+  BedrijvenCompanyIdBestellingenRoute: typeof BedrijvenCompanyIdBestellingenRoute
   BedrijvenCompanyIdInstellingenRoute: typeof BedrijvenCompanyIdInstellingenRoute
   BedrijvenCompanyIdKlantenRoute: typeof BedrijvenCompanyIdKlantenRoute
+  BedrijvenCompanyIdLeverbonnenRoute: typeof BedrijvenCompanyIdLeverbonnenRoute
   BedrijvenCompanyIdMijnWerkRoute: typeof BedrijvenCompanyIdMijnWerkRoute
   BedrijvenCompanyIdTeamRoute: typeof BedrijvenCompanyIdTeamRoute
   BedrijvenCompanyIdIndexRoute: typeof BedrijvenCompanyIdIndexRoute
@@ -1693,8 +1735,10 @@ interface BedrijvenCompanyIdRouteChildren {
 
 const BedrijvenCompanyIdRouteChildren: BedrijvenCompanyIdRouteChildren = {
   BedrijvenCompanyIdActiviteitenRoute: BedrijvenCompanyIdActiviteitenRoute,
+  BedrijvenCompanyIdBestellingenRoute: BedrijvenCompanyIdBestellingenRoute,
   BedrijvenCompanyIdInstellingenRoute: BedrijvenCompanyIdInstellingenRoute,
   BedrijvenCompanyIdKlantenRoute: BedrijvenCompanyIdKlantenRoute,
+  BedrijvenCompanyIdLeverbonnenRoute: BedrijvenCompanyIdLeverbonnenRoute,
   BedrijvenCompanyIdMijnWerkRoute: BedrijvenCompanyIdMijnWerkRoute,
   BedrijvenCompanyIdTeamRoute: BedrijvenCompanyIdTeamRoute,
   BedrijvenCompanyIdIndexRoute: BedrijvenCompanyIdIndexRoute,

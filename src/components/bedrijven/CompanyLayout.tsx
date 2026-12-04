@@ -8,6 +8,8 @@ import { CenterCard } from "./parts";
 const PATHS = {
   planning: "/bedrijven/$companyId",
   "mijn-werk": "/bedrijven/$companyId/mijn-werk",
+  leverbonnen: "/bedrijven/$companyId/leverbonnen",
+  bestellingen: "/bedrijven/$companyId/bestellingen",
   klanten: "/bedrijven/$companyId/klanten",
   activiteiten: "/bedrijven/$companyId/activiteiten",
   team: "/bedrijven/$companyId/team",

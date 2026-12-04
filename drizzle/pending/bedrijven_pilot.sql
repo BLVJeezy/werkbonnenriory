@@ -34,6 +34,11 @@ CREATE TABLE public.companies (
   name text NOT NULL CHECK (name = btrim(name) AND length(name) BETWEEN 2 AND 120),
   org_number text CHECK (org_number IS NULL OR (org_number = btrim(org_number) AND length(org_number) BETWEEN 1 AND 40)),
   work_order_prefix text NOT NULL DEFAULT 'WB' CHECK (work_order_prefix ~ '^[A-Z0-9]{1,6}$'),
+  -- Waarmee het bedrijf werkt: alleen werkbonnen (standaard), alleen leverbonnen of beide.
+  document_mode text NOT NULL DEFAULT 'werkbonnen' CHECK (document_mode IN ('werkbonnen', 'leverbonnen', 'beide')),
+  delivery_note_prefix text NOT NULL DEFAULT 'LB' CHECK (delivery_note_prefix ~ '^[A-Z0-9]{1,6}$'),
+  -- Webshopbestellingen staan uit tot de zaakvoerder ze aanzet.
+  shop_orders_enabled boolean NOT NULL DEFAULT false,
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -41,7 +46,9 @@ CREATE TABLE public.companies (
 -- Teller per bedrijf; niemand leest of schrijft dit rechtstreeks.
 CREATE TABLE public.company_counters (
   company_id uuid PRIMARY KEY REFERENCES public.companies(id) ON DELETE CASCADE,
-  next_work_order_number integer NOT NULL DEFAULT 1 CHECK (next_work_order_number >= 1)
+  next_work_order_number integer NOT NULL DEFAULT 1 CHECK (next_work_order_number >= 1),
+  -- Leverbonnen hebben een eigen reeks, los van de werkbonnen.
+  next_delivery_note_number integer NOT NULL DEFAULT 1 CHECK (next_delivery_note_number >= 1)
 );
 
 CREATE TABLE public.company_members (
@@ -309,6 +316,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE _number integer; _out uuid;
 BEGIN
   PERFORM public.company_require(_company, ARRAY['owner', 'planner']);
+  IF (SELECT document_mode FROM public.companies WHERE id = _company) = 'leverbonnen' THEN
+    RAISE EXCEPTION 'Dit bedrijf werkt alleen met leverbonnen' USING ERRCODE = '22023';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM public.company_customers WHERE company_id = _company AND id = _customer) THEN
     RAISE EXCEPTION 'Kies een klant van het eigen bedrijf' USING ERRCODE = '42501';
   END IF;
@@ -442,3 +452,566 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.platform_add_member(uuid, uuid, text, text), public.platform_create_company(text, text, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.platform_add_member(uuid, uuid, text, text), public.platform_create_company(text, text, uuid, text) TO service_role;
+
+
+-- =====================================================================================
+-- Leverbonnen en webshopbestellingen (vervolg, zelfde aparte pilotbackend)
+--
+--   * een leverbon is een eigen document met een eigen nummerreeks en ZONDER prijzen;
+--   * een bestelling uit een webshop komt binnen in één platformneutraal formaat
+--     (docs/bedrijven-pilot.md) en is uniek per bedrijf + winkel + bestelnummer van de winkel;
+--   * een volledige, bevestigde bestelling geeft precies één conceptfactuur met de bedragen
+--     zoals de winkel ze aanleverde; al het andere komt in "Te controleren";
+--   * bedragen, bestellingen en conceptfacturen zijn alleen leesbaar voor de zaakvoerder;
+--   * er is geen openbaar intakepunt: inlezen kan alleen de ingelogde zaakvoerder of, later,
+--     een serverkoppeling per platform via platform_intake_shop_order.
+-- =====================================================================================
+
+CREATE TABLE public.company_shop_sources (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (name = btrim(name) AND length(name) BETWEEN 1 AND 80),
+  platform text NOT NULL DEFAULT 'onbekend' CHECK (platform = btrim(platform) AND length(platform) BETWEEN 1 AND 40),
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company_id, id)
+);
+CREATE UNIQUE INDEX company_shop_sources_name_idx ON public.company_shop_sources (company_id, lower(name));
+
+CREATE TABLE public.company_shop_orders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  source_id uuid NOT NULL,
+  external_order_id text NOT NULL CHECK (length(external_order_id) BETWEEN 1 AND 200),
+  order_reference text NOT NULL DEFAULT '',
+  status text NOT NULL CHECK (status IN ('te_controleren', 'concept_klaar', 'elders_gefactureerd')),
+  review_reasons text[] NOT NULL DEFAULT '{}',
+  currency text NOT NULL DEFAULT '',
+  grand_total numeric,
+  customer_name text NOT NULL DEFAULT '',
+  customer_email text NOT NULL DEFAULT '',
+  customer_id uuid,
+  -- De bestelling precies zoals ze binnenkwam; wordt nooit herrekend.
+  payload jsonb NOT NULL,
+  payload_hash text NOT NULL,
+  duplicate_events integer NOT NULL DEFAULT 0,
+  received_via text NOT NULL CHECK (received_via IN ('handmatig', 'koppeling')),
+  received_by uuid,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company_id, id),
+  -- De duurzame sleutel tegen dubbels: dezelfde bestelling van dezelfde winkel bestaat één keer per bedrijf.
+  UNIQUE (company_id, source_id, external_order_id),
+  FOREIGN KEY (company_id, source_id) REFERENCES public.company_shop_sources (company_id, id),
+  FOREIGN KEY (company_id, customer_id) REFERENCES public.company_customers (company_id, id)
+);
+CREATE INDEX company_shop_orders_list_idx ON public.company_shop_orders (company_id, received_at DESC);
+CREATE INDEX company_shop_orders_customer_idx ON public.company_shop_orders (company_id, customer_id);
+
+-- Uitsluitend concept: deze omgeving maakt geen echte factuur, kent geen factuurnummer en verstuurt niets.
+CREATE TABLE public.company_draft_invoices (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  shop_order_id uuid NOT NULL,
+  status text NOT NULL DEFAULT 'concept' CHECK (status = 'concept'),
+  order_reference text NOT NULL,
+  currency text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+  customer_id uuid,
+  customer_name text NOT NULL,
+  customer_email text NOT NULL DEFAULT '',
+  customer_vat_number text NOT NULL DEFAULT '',
+  street text NOT NULL DEFAULT '',
+  house_number text NOT NULL DEFAULT '',
+  postal_code text NOT NULL DEFAULT '',
+  city text NOT NULL DEFAULT '',
+  country text NOT NULL DEFAULT '',
+  shipping_description text NOT NULL DEFAULT '',
+  shipping_net numeric, shipping_tax_rate numeric, shipping_tax numeric, shipping_total numeric,
+  discount_description text NOT NULL DEFAULT '',
+  discount_net numeric, discount_tax numeric, discount_total numeric,
+  net_total numeric NOT NULL,
+  tax_total numeric NOT NULL,
+  grand_total numeric NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company_id, id),
+  -- Eén bestelling geeft hoogstens één conceptfactuur, ook bij gelijktijdige meldingen.
+  UNIQUE (company_id, shop_order_id),
+  FOREIGN KEY (company_id, shop_order_id) REFERENCES public.company_shop_orders (company_id, id),
+  FOREIGN KEY (company_id, customer_id) REFERENCES public.company_customers (company_id, id)
+);
+CREATE INDEX company_draft_invoices_customer_idx ON public.company_draft_invoices (company_id, customer_id);
+
+CREATE TABLE public.company_draft_invoice_lines (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  draft_invoice_id uuid NOT NULL,
+  position integer NOT NULL CHECK (position >= 1),
+  sku text NOT NULL DEFAULT '',
+  description text NOT NULL,
+  quantity numeric NOT NULL,
+  unit_price numeric,
+  discount numeric,
+  tax_rate numeric NOT NULL,
+  net numeric NOT NULL,
+  tax numeric NOT NULL,
+  total numeric NOT NULL,
+  UNIQUE (company_id, draft_invoice_id, position),
+  FOREIGN KEY (company_id, draft_invoice_id) REFERENCES public.company_draft_invoices (company_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE public.company_delivery_notes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  number integer NOT NULL CHECK (number >= 1),
+  customer_id uuid NOT NULL,
+  street text NOT NULL DEFAULT '',
+  house_number text NOT NULL DEFAULT '',
+  postal_code text NOT NULL DEFAULT '',
+  city text NOT NULL DEFAULT '',
+  delivery_date date,
+  order_reference text NOT NULL DEFAULT '' CHECK (length(order_reference) <= 120),
+  notes text NOT NULL DEFAULT '' CHECK (length(notes) <= 4000),
+  status text NOT NULL DEFAULT 'concept' CHECK (status IN ('concept', 'klaar', 'geleverd')),
+  delivered_at timestamptz,
+  -- Gevuld wanneer de leverbon uit een webshopbestelling komt; hoogstens één leverbon per bestelling.
+  shop_order_id uuid,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company_id, id),
+  UNIQUE (company_id, number),
+  UNIQUE (company_id, shop_order_id),
+  FOREIGN KEY (company_id, customer_id) REFERENCES public.company_customers (company_id, id),
+  FOREIGN KEY (company_id, created_by) REFERENCES public.company_members (company_id, user_id),
+  FOREIGN KEY (company_id, shop_order_id) REFERENCES public.company_shop_orders (company_id, id),
+  CHECK ((status = 'geleverd') = (delivered_at IS NOT NULL))
+);
+CREATE INDEX company_delivery_notes_customer_idx ON public.company_delivery_notes (company_id, customer_id);
+CREATE INDEX company_delivery_notes_date_idx ON public.company_delivery_notes (company_id, delivery_date);
+
+-- Bewust geen prijskolom: een leverbon draagt artikelen en aantallen, nooit bedragen.
+CREATE TABLE public.company_delivery_note_lines (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  delivery_note_id uuid NOT NULL,
+  position integer NOT NULL CHECK (position >= 1),
+  sku text NOT NULL DEFAULT '' CHECK (length(sku) <= 80),
+  description text NOT NULL CHECK (description = btrim(description) AND length(description) BETWEEN 1 AND 400),
+  quantity numeric NOT NULL CHECK (quantity > 0),
+  unit text NOT NULL DEFAULT 'stuk' CHECK (length(unit) BETWEEN 1 AND 20),
+  UNIQUE (company_id, delivery_note_id, position),
+  FOREIGN KEY (company_id, delivery_note_id) REFERENCES public.company_delivery_notes (company_id, id) ON DELETE CASCADE
+);
+
+REVOKE ALL ON public.company_shop_sources, public.company_shop_orders, public.company_draft_invoices, public.company_draft_invoice_lines,
+  public.company_delivery_notes, public.company_delivery_note_lines FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.company_shop_sources, public.company_shop_orders, public.company_draft_invoices, public.company_draft_invoice_lines,
+  public.company_delivery_notes, public.company_delivery_note_lines TO authenticated;
+GRANT ALL ON public.company_shop_sources, public.company_shop_orders, public.company_draft_invoices, public.company_draft_invoice_lines,
+  public.company_delivery_notes, public.company_delivery_note_lines TO service_role;
+
+ALTER TABLE public.company_shop_sources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.company_shop_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.company_draft_invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.company_draft_invoice_lines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.company_delivery_notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.company_delivery_note_lines ENABLE ROW LEVEL SECURITY;
+
+-- Winkels, bestellingen en conceptfacturen (met bedragen en klantgegevens van de winkel): alleen de zaakvoerder.
+CREATE POLICY "winkels lezen" ON public.company_shop_sources FOR SELECT TO authenticated
+  USING (company_id IN (SELECT public.my_owner_company_ids()));
+CREATE POLICY "bestellingen lezen" ON public.company_shop_orders FOR SELECT TO authenticated
+  USING (company_id IN (SELECT public.my_owner_company_ids()));
+CREATE POLICY "conceptfacturen lezen" ON public.company_draft_invoices FOR SELECT TO authenticated
+  USING (company_id IN (SELECT public.my_owner_company_ids()));
+CREATE POLICY "conceptfactuurregels lezen" ON public.company_draft_invoice_lines FOR SELECT TO authenticated
+  USING (company_id IN (SELECT public.my_owner_company_ids()));
+-- Leverbonnen (zonder prijzen): zaakvoerder en planner. Uitvoerders hebben in deze versie geen leverbonnen.
+CREATE POLICY "leverbonnen lezen" ON public.company_delivery_notes FOR SELECT TO authenticated
+  USING (company_id IN (SELECT public.my_manager_company_ids()));
+CREATE POLICY "leverbonregels lezen" ON public.company_delivery_note_lines FOR SELECT TO authenticated
+  USING (company_id IN (SELECT public.my_manager_company_ids()));
+
+-- ---------- Instellingen ----------
+
+-- Zaakvoerder: documentmodus, voorvoegsel van de leverbonnummers en webshopbestellingen aan of uit.
+-- Bestaande bonnen en bestellingen blijven bestaan en leesbaar.
+CREATE FUNCTION public.company_set_document_mode(_company uuid, _mode text, _delivery_prefix text, _shop_orders boolean) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM public.company_require(_company, ARRAY['owner']);
+  IF _mode IS NULL OR _mode NOT IN ('werkbonnen', 'leverbonnen', 'beide') THEN RAISE EXCEPTION 'Onbekende documentkeuze' USING ERRCODE = '22023'; END IF;
+  IF upper(btrim(coalesce(_delivery_prefix, ''))) !~ '^[A-Z0-9]{1,6}$' THEN RAISE EXCEPTION 'Het voorvoegsel bestaat uit 1 tot 6 letters of cijfers' USING ERRCODE = '22023'; END IF;
+  UPDATE public.companies SET document_mode = _mode, delivery_note_prefix = upper(btrim(_delivery_prefix)),
+         shop_orders_enabled = coalesce(_shop_orders, false) WHERE id = _company;
+  PERFORM public.company_log(_company, 'documentkeuze_gewijzigd', _company);
+END $$;
+
+-- Zaakvoerder: een winkel (bron van bestellingen) toevoegen of wijzigen.
+CREATE FUNCTION public.company_save_shop_source(_company uuid, _id uuid, _name text, _platform text, _active boolean) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE _out uuid;
+BEGIN
+  PERFORM public.company_require(_company, ARRAY['owner']);
+  IF length(btrim(coalesce(_name, ''))) < 1 THEN RAISE EXCEPTION 'Vul de naam van de winkel in' USING ERRCODE = '22023'; END IF;
+  IF EXISTS (SELECT 1 FROM public.company_shop_sources WHERE company_id = _company AND lower(name) = lower(btrim(_name)) AND id IS DISTINCT FROM _id) THEN
+    RAISE EXCEPTION 'Er bestaat al een winkel met deze naam' USING ERRCODE = '23505';
+  END IF;
+  IF _id IS NULL THEN
+    INSERT INTO public.company_shop_sources (company_id, name, platform, active)
+    VALUES (_company, btrim(_name), coalesce(nullif(btrim(coalesce(_platform, '')), ''), 'onbekend'), coalesce(_active, true)) RETURNING id INTO _out;
+  ELSE
+    UPDATE public.company_shop_sources SET name = btrim(_name), platform = coalesce(nullif(btrim(coalesce(_platform, '')), ''), 'onbekend'),
+           active = coalesce(_active, true)
+     WHERE company_id = _company AND id = _id RETURNING id INTO _out;
+    IF _out IS NULL THEN RAISE EXCEPTION 'Deze winkel hoort niet bij dit bedrijf' USING ERRCODE = '42501'; END IF;
+  END IF;
+  PERFORM public.company_log(_company, 'winkel_bewaard', _out);
+  RETURN _out;
+END $$;
+
+-- ---------- Bestellingen lezen uit het neutrale formaat ----------
+
+-- Een bedrag of aantal uit de bestelling, als getal of als tekst met een punt; iets anders telt als ontbrekend.
+CREATE FUNCTION public.company_amount(_v jsonb) RETURNS numeric
+LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+  SELECT CASE WHEN jsonb_typeof(_v) = 'number' THEN (_v #>> '{}')::numeric
+              WHEN jsonb_typeof(_v) = 'string' AND (_v #>> '{}') ~ '^-?[0-9]{1,12}(\.[0-9]{1,6})?$' THEN (_v #>> '{}')::numeric END
+$$;
+CREATE FUNCTION public.company_text(_v jsonb) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+  SELECT CASE WHEN jsonb_typeof(_v) IN ('string', 'number') THEN btrim(_v #>> '{}') ELSE '' END
+$$;
+
+-- Alles wat een bestelling onvolledig of afwijkend maakt. Leeg = volledig en sluitend.
+-- Er wordt niets herrekend of afgerond: de bedragen van de winkel moeten zelf optellen tot het totaal.
+CREATE FUNCTION public.company_order_problems(_p jsonb) RETURNS text[]
+LANGUAGE plpgsql IMMUTABLE SET search_path = '' AS $$
+DECLARE
+  _out text[] := '{}'; _line jsonb; _part jsonb; _i integer := 0; _sums boolean := true;
+  _net numeric := 0; _tax numeric := 0; _total numeric := 0; _n numeric; _t numeric; _g numeric;
+BEGIN
+  IF jsonb_typeof(_p) IS DISTINCT FROM 'object' THEN RETURN ARRAY['De bestelling is geen geldig record']; END IF;
+  IF public.company_amount(_p -> 'version') IS DISTINCT FROM 1 THEN _out := _out || 'Onbekende versie van het bestelformaat'::text; END IF;
+  IF public.company_text(_p -> 'order_reference') = '' THEN _out := _out || 'Bestelreferentie ontbreekt'::text; END IF;
+  IF (_p -> 'confirmed') IS DISTINCT FROM 'true'::jsonb THEN _out := _out || 'De bestelling is niet bevestigd'::text; END IF;
+  IF public.company_text(_p -> 'currency') !~ '^[A-Z]{3}$' THEN _out := _out || 'Munteenheid ontbreekt of is ongeldig'::text; END IF;
+  IF public.company_text(_p #> '{customer,name}') = '' THEN _out := _out || 'Naam van de klant ontbreekt'::text; END IF;
+
+  IF jsonb_typeof(_p -> 'lines') IS DISTINCT FROM 'array' OR jsonb_array_length(_p -> 'lines') = 0 THEN
+    _out := _out || 'Artikelen ontbreken'::text; _sums := false;
+  ELSIF jsonb_array_length(_p -> 'lines') > 500 THEN
+    _out := _out || 'Te veel artikelen'::text; _sums := false;
+  ELSE
+    FOR _line IN SELECT value FROM jsonb_array_elements(_p -> 'lines') LOOP
+      _i := _i + 1;
+      _n := public.company_amount(_line -> 'net'); _t := public.company_amount(_line -> 'tax'); _g := public.company_amount(_line -> 'total');
+      IF public.company_text(_line -> 'description') = '' THEN _out := _out || format('Artikel %s: omschrijving ontbreekt', _i); END IF;
+      IF coalesce(public.company_amount(_line -> 'quantity'), 0) <= 0 THEN _out := _out || format('Artikel %s: aantal ontbreekt of is niet positief', _i); END IF;
+      IF public.company_amount(_line -> 'tax_rate') IS NULL THEN _out := _out || format('Artikel %s: btw-tarief ontbreekt', _i); END IF;
+      IF _n IS NULL OR _t IS NULL OR _g IS NULL THEN
+        _out := _out || format('Artikel %s: bedrag ontbreekt', _i); _sums := false;
+      ELSE
+        IF _n + _t <> _g THEN _out := _out || format('Artikel %s: netto en btw geven niet het totaal', _i); END IF;
+        IF _n < 0 OR _g < 0 THEN _out := _out || format('Artikel %s: negatief bedrag', _i); END IF;
+        _net := _net + _n; _tax := _tax + _t; _total := _total + _g;
+      END IF;
+    END LOOP;
+  END IF;
+
+  _part := _p -> 'shipping';
+  IF jsonb_typeof(_part) = 'object' THEN
+    _n := public.company_amount(_part -> 'net'); _t := public.company_amount(_part -> 'tax'); _g := public.company_amount(_part -> 'total');
+    IF _n IS NULL OR _t IS NULL OR _g IS NULL THEN _out := _out || 'Verzending: bedrag ontbreekt'::text; _sums := false;
+    ELSE
+      IF _n + _t <> _g THEN _out := _out || 'Verzending: netto en btw geven niet het totaal'::text; END IF;
+      IF _n < 0 OR _g < 0 THEN _out := _out || 'Verzending: negatief bedrag'::text; END IF;
+      _net := _net + _n; _tax := _tax + _t; _total := _total + _g;
+    END IF;
+  ELSIF jsonb_typeof(_part) IS NOT NULL AND jsonb_typeof(_part) <> 'null' THEN
+    _out := _out || 'Verzending is niet leesbaar'::text; _sums := false;
+  END IF;
+
+  -- Korting op de hele bestelling: positieve bedragen die van het totaal afgaan.
+  _part := _p -> 'discount';
+  IF jsonb_typeof(_part) = 'object' THEN
+    _n := public.company_amount(_part -> 'net'); _t := public.company_amount(_part -> 'tax'); _g := public.company_amount(_part -> 'total');
+    IF _n IS NULL OR _t IS NULL OR _g IS NULL THEN _out := _out || 'Korting: bedrag ontbreekt'::text; _sums := false;
+    ELSE
+      IF _n + _t <> _g THEN _out := _out || 'Korting: netto en btw geven niet het totaal'::text; END IF;
+      IF _n < 0 OR _g < 0 THEN _out := _out || 'Korting: negatief bedrag'::text; END IF;
+      _net := _net - _n; _tax := _tax - _t; _total := _total - _g;
+    END IF;
+  ELSIF jsonb_typeof(_part) IS NOT NULL AND jsonb_typeof(_part) <> 'null' THEN
+    _out := _out || 'Korting is niet leesbaar'::text; _sums := false;
+  END IF;
+
+  _n := public.company_amount(_p #> '{totals,net}'); _t := public.company_amount(_p #> '{totals,tax}'); _g := public.company_amount(_p #> '{totals,total}');
+  IF _n IS NULL OR _t IS NULL OR _g IS NULL THEN
+    _out := _out || 'Totalen ontbreken'::text;
+  ELSE
+    IF _g < 0 THEN _out := _out || 'Negatief totaal wordt niet automatisch verwerkt'::text; END IF;
+    IF _sums THEN
+      IF _n <> _net THEN _out := _out || 'Nettototaal wijkt af van de som van de regels'::text; END IF;
+      IF _t <> _tax THEN _out := _out || 'Btw-totaal wijkt af van de som van de regels'::text; END IF;
+      IF _g <> _total THEN _out := _out || 'Eindtotaal wijkt af van de som van de regels'::text; END IF;
+    END IF;
+  END IF;
+  RETURN _out;
+END $$;
+
+-- Interne kern van het inlezen. Eén bewerking: bestelling vastleggen, dubbels herkennen en zo nodig de conceptfactuur maken.
+--   * nieuwe, volledige, bevestigde bestelling  -> 'concept_klaar' met precies één conceptfactuur;
+--   * onvolledig, afwijkend of niet bevestigd   -> 'te_controleren', geen conceptfactuur;
+--   * al elders gefactureerd                    -> 'elders_gefactureerd', geen conceptfactuur;
+--   * dezelfde bestelling opnieuw               -> teller omhoog; een bestelling die nog te controleren was neemt de
+--     nieuwste melding over (en krijgt dan haar conceptfactuur); een verwerkte bestelling verandert nooit meer,
+--     een afwijkende herhaling wordt alleen als opmerking genoteerd.
+CREATE FUNCTION public.company_ingest_order(_company uuid, _source uuid, _payload jsonb, _via text, _actor uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  _ext text; _hash text; _problems text[]; _status text; _email text; _customer uuid; _draft uuid;
+  _order public.company_shop_orders%ROWTYPE; _duplicate boolean := false;
+  _changed constant text := 'Een latere melding van de winkel wijkt af van de bewaarde bestelling';
+BEGIN
+  IF NOT (SELECT shop_orders_enabled FROM public.companies WHERE id = _company) THEN
+    RAISE EXCEPTION 'Webshopbestellingen staan uit voor dit bedrijf' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.company_shop_sources WHERE company_id = _company AND id = _source AND active) THEN
+    RAISE EXCEPTION 'Kies een actieve winkel van het eigen bedrijf' USING ERRCODE = '42501';
+  END IF;
+  IF _payload IS NULL OR jsonb_typeof(_payload) <> 'object' THEN RAISE EXCEPTION 'De bestelling is geen geldig record' USING ERRCODE = '22023'; END IF;
+  IF length(_payload::text) > 200000 THEN RAISE EXCEPTION 'De bestelling is te groot' USING ERRCODE = '22023'; END IF;
+  -- Zonder het bestelnummer van de winkel is een dubbel niet te herkennen; zo'n melding wordt geweigerd, niet bewaard.
+  _ext := public.company_text(_payload -> 'external_order_id');
+  IF _ext = '' OR length(_ext) > 200 THEN RAISE EXCEPTION 'Het bestelnummer van de winkel ontbreekt' USING ERRCODE = '22023'; END IF;
+
+  _hash := md5(_payload::text);
+  _problems := public.company_order_problems(_payload);
+  _status := CASE
+    WHEN (_payload -> 'invoiced_elsewhere') = 'true'::jsonb OR public.company_text(_payload -> 'external_invoice_reference') <> '' THEN 'elders_gefactureerd'
+    WHEN cardinality(_problems) > 0 THEN 'te_controleren'
+    ELSE 'concept_klaar' END;
+  _email := public.company_text(_payload #> '{customer,email}');
+  -- Koppelen aan een bestaande klant alleen bij precies één klant met hetzelfde e-mailadres.
+  IF _email <> '' AND (SELECT count(*) FROM public.company_customers WHERE company_id = _company AND lower(email) = lower(_email)) = 1 THEN
+    SELECT id INTO _customer FROM public.company_customers WHERE company_id = _company AND lower(email) = lower(_email);
+  END IF;
+
+  INSERT INTO public.company_shop_orders (company_id, source_id, external_order_id, order_reference, status, review_reasons, currency,
+         grand_total, customer_name, customer_email, customer_id, payload, payload_hash, received_via, received_by)
+  VALUES (_company, _source, _ext, left(public.company_text(_payload -> 'order_reference'), 120), _status, _problems,
+          left(public.company_text(_payload -> 'currency'), 10), public.company_amount(_payload #> '{totals,total}'),
+          left(public.company_text(_payload #> '{customer,name}'), 160), left(_email, 200), _customer, _payload, _hash, _via, _actor)
+  ON CONFLICT (company_id, source_id, external_order_id) DO NOTHING
+  RETURNING * INTO _order;
+
+  IF _order.id IS NULL THEN
+    _duplicate := true;
+    SELECT * INTO _order FROM public.company_shop_orders
+     WHERE company_id = _company AND source_id = _source AND external_order_id = _ext FOR UPDATE;
+    IF _order.status = 'te_controleren' THEN
+      UPDATE public.company_shop_orders SET order_reference = left(public.company_text(_payload -> 'order_reference'), 120), status = _status,
+             review_reasons = _problems, currency = left(public.company_text(_payload -> 'currency'), 10),
+             grand_total = public.company_amount(_payload #> '{totals,total}'), customer_name = left(public.company_text(_payload #> '{customer,name}'), 160),
+             customer_email = left(_email, 200), customer_id = _customer, payload = _payload, payload_hash = _hash,
+             duplicate_events = duplicate_events + 1
+       WHERE id = _order.id RETURNING * INTO _order;
+    ELSE
+      UPDATE public.company_shop_orders SET duplicate_events = duplicate_events + 1,
+             review_reasons = CASE WHEN payload_hash <> _hash AND NOT (_changed = ANY (review_reasons)) THEN review_reasons || _changed ELSE review_reasons END
+       WHERE id = _order.id RETURNING * INTO _order;
+      RETURN jsonb_build_object('order', _order.id, 'status', _order.status, 'duplicate', true);
+    END IF;
+  END IF;
+
+  IF _order.status = 'concept_klaar' THEN
+    INSERT INTO public.company_draft_invoices (company_id, shop_order_id, order_reference, currency, customer_id, customer_name, customer_email,
+           customer_vat_number, street, house_number, postal_code, city, country,
+           shipping_description, shipping_net, shipping_tax_rate, shipping_tax, shipping_total,
+           discount_description, discount_net, discount_tax, discount_total, net_total, tax_total, grand_total)
+    VALUES (_company, _order.id, _order.order_reference, _order.currency, _order.customer_id, _order.customer_name, _order.customer_email,
+           public.company_text(_payload #> '{customer,vat_number}'),
+           public.company_text(_payload #> '{shipping_address,street}'), public.company_text(_payload #> '{shipping_address,house_number}'),
+           public.company_text(_payload #> '{shipping_address,postal_code}'), public.company_text(_payload #> '{shipping_address,city}'),
+           public.company_text(_payload #> '{shipping_address,country}'),
+           public.company_text(_payload #> '{shipping,description}'), public.company_amount(_payload #> '{shipping,net}'),
+           public.company_amount(_payload #> '{shipping,tax_rate}'), public.company_amount(_payload #> '{shipping,tax}'), public.company_amount(_payload #> '{shipping,total}'),
+           public.company_text(_payload #> '{discount,description}'), public.company_amount(_payload #> '{discount,net}'),
+           public.company_amount(_payload #> '{discount,tax}'), public.company_amount(_payload #> '{discount,total}'),
+           public.company_amount(_payload #> '{totals,net}'), public.company_amount(_payload #> '{totals,tax}'), public.company_amount(_payload #> '{totals,total}'))
+    RETURNING id INTO _draft;
+    INSERT INTO public.company_draft_invoice_lines (company_id, draft_invoice_id, position, sku, description, quantity, unit_price, discount, tax_rate, net, tax, total)
+    SELECT _company, _draft, l.ordinality, public.company_text(l.value -> 'sku'), public.company_text(l.value -> 'description'),
+           public.company_amount(l.value -> 'quantity'), public.company_amount(l.value -> 'unit_price'), public.company_amount(l.value -> 'discount'),
+           public.company_amount(l.value -> 'tax_rate'), public.company_amount(l.value -> 'net'), public.company_amount(l.value -> 'tax'),
+           public.company_amount(l.value -> 'total')
+      FROM jsonb_array_elements(_payload -> 'lines') WITH ORDINALITY AS l(value, ordinality);
+  END IF;
+  INSERT INTO public.company_audit (company_id, actor, action, subject_id) VALUES (_company, _actor, 'bestelling_' || _order.status, _order.id);
+  RETURN jsonb_build_object('order', _order.id, 'status', _order.status, 'duplicate', _duplicate);
+END $$;
+REVOKE ALL ON FUNCTION public.company_amount(jsonb), public.company_text(jsonb), public.company_order_problems(jsonb),
+  public.company_ingest_order(uuid, uuid, jsonb, text, uuid) FROM PUBLIC, anon, authenticated;
+
+-- Zaakvoerder: een bevestigde bestelling in het neutrale formaat zelf inlezen (proef en noodgeval).
+CREATE FUNCTION public.company_intake_shop_order(_company uuid, _source uuid, _payload jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM public.company_require(_company, ARRAY['owner']);
+  RETURN public.company_ingest_order(_company, _source, _payload, 'handmatig', (SELECT auth.uid()));
+END $$;
+
+-- ---------- Leverbonnen ----------
+
+-- Interne controle en opslag van de regels van een leverbon: artikel en aantal, nooit een prijs.
+CREATE FUNCTION public.company_put_delivery_lines(_company uuid, _note uuid, _lines jsonb) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE _line jsonb; _i integer := 0;
+BEGIN
+  IF _lines IS NULL OR jsonb_typeof(_lines) <> 'array' OR jsonb_array_length(_lines) = 0 THEN
+    RAISE EXCEPTION 'Voeg minstens één artikel toe' USING ERRCODE = '22023';
+  END IF;
+  IF jsonb_array_length(_lines) > 200 THEN RAISE EXCEPTION 'Te veel artikelen op één leverbon' USING ERRCODE = '22023'; END IF;
+  FOR _line IN SELECT value FROM jsonb_array_elements(_lines) LOOP
+    _i := _i + 1;
+    IF public.company_text(_line -> 'description') = '' OR length(public.company_text(_line -> 'description')) > 400 THEN
+      RAISE EXCEPTION 'Vul bij elk artikel een omschrijving in' USING ERRCODE = '22023';
+    END IF;
+    IF coalesce(public.company_amount(_line -> 'quantity'), 0) <= 0 THEN
+      RAISE EXCEPTION 'Vul bij elk artikel een aantal groter dan nul in' USING ERRCODE = '22023';
+    END IF;
+    INSERT INTO public.company_delivery_note_lines (company_id, delivery_note_id, position, sku, description, quantity, unit)
+    VALUES (_company, _note, _i, left(public.company_text(_line -> 'sku'), 80), public.company_text(_line -> 'description'),
+            public.company_amount(_line -> 'quantity'), coalesce(nullif(left(public.company_text(_line -> 'unit'), 20), ''), 'stuk'));
+  END LOOP;
+END $$;
+REVOKE ALL ON FUNCTION public.company_put_delivery_lines(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+
+-- Interne aanmaak: nummer en leverbon in dezelfde bewerking, eigen reeks per bedrijf.
+CREATE FUNCTION public.company_new_delivery_note(_company uuid, _customer uuid, _street text, _house_number text, _postal_code text, _city text,
+  _delivery_date date, _order_reference text, _notes text, _lines jsonb, _order uuid) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE _number integer; _out uuid;
+BEGIN
+  IF (SELECT document_mode FROM public.companies WHERE id = _company) = 'werkbonnen' THEN
+    RAISE EXCEPTION 'Dit bedrijf werkt niet met leverbonnen' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.company_customers WHERE company_id = _company AND id = _customer) THEN
+    RAISE EXCEPTION 'Kies een klant van het eigen bedrijf' USING ERRCODE = '42501';
+  END IF;
+  IF length(coalesce(_order_reference, '')) > 120 OR length(coalesce(_notes, '')) > 4000 THEN RAISE EXCEPTION 'De tekst is te lang' USING ERRCODE = '22023'; END IF;
+  UPDATE public.company_counters SET next_delivery_note_number = next_delivery_note_number + 1
+   WHERE company_id = _company RETURNING next_delivery_note_number - 1 INTO _number;
+  IF _number IS NULL THEN RAISE EXCEPTION 'Nummering ontbreekt voor dit bedrijf' USING ERRCODE = '55000'; END IF;
+  INSERT INTO public.company_delivery_notes (company_id, number, customer_id, street, house_number, postal_code, city, delivery_date,
+         order_reference, notes, shop_order_id, created_by)
+  VALUES (_company, _number, _customer, btrim(coalesce(_street, '')), btrim(coalesce(_house_number, '')), btrim(coalesce(_postal_code, '')),
+          btrim(coalesce(_city, '')), _delivery_date, btrim(coalesce(_order_reference, '')), btrim(coalesce(_notes, '')), _order, (SELECT auth.uid()))
+  RETURNING id INTO _out;
+  PERFORM public.company_put_delivery_lines(_company, _out, _lines);
+  PERFORM public.company_log(_company, 'leverbon_aangemaakt', _out);
+  RETURN _out;
+END $$;
+REVOKE ALL ON FUNCTION public.company_new_delivery_note(uuid, uuid, text, text, text, text, date, text, text, jsonb, uuid) FROM PUBLIC, anon, authenticated;
+
+-- Zaakvoerder of planner: leverbon aanmaken (_id leeg) of wijzigen zolang hij niet geleverd is. Een planning is niet nodig.
+CREATE FUNCTION public.company_save_delivery_note(_company uuid, _id uuid, _customer uuid, _street text, _house_number text, _postal_code text,
+  _city text, _delivery_date date, _order_reference text, _notes text, _lines jsonb) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE _status text;
+BEGIN
+  PERFORM public.company_require(_company, ARRAY['owner', 'planner']);
+  IF _id IS NULL THEN
+    RETURN public.company_new_delivery_note(_company, _customer, _street, _house_number, _postal_code, _city, _delivery_date, _order_reference, _notes, _lines, NULL);
+  END IF;
+  SELECT status INTO _status FROM public.company_delivery_notes WHERE company_id = _company AND id = _id FOR UPDATE;
+  IF _status IS NULL THEN RAISE EXCEPTION 'Deze leverbon hoort niet bij dit bedrijf' USING ERRCODE = '42501'; END IF;
+  IF _status = 'geleverd' THEN RAISE EXCEPTION 'Een geleverde leverbon kan niet meer gewijzigd worden' USING ERRCODE = '22023'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.company_customers WHERE company_id = _company AND id = _customer) THEN
+    RAISE EXCEPTION 'Kies een klant van het eigen bedrijf' USING ERRCODE = '42501';
+  END IF;
+  IF length(coalesce(_order_reference, '')) > 120 OR length(coalesce(_notes, '')) > 4000 THEN RAISE EXCEPTION 'De tekst is te lang' USING ERRCODE = '22023'; END IF;
+  UPDATE public.company_delivery_notes SET customer_id = _customer, street = btrim(coalesce(_street, '')), house_number = btrim(coalesce(_house_number, '')),
+         postal_code = btrim(coalesce(_postal_code, '')), city = btrim(coalesce(_city, '')), delivery_date = _delivery_date,
+         order_reference = btrim(coalesce(_order_reference, '')), notes = btrim(coalesce(_notes, ''))
+   WHERE company_id = _company AND id = _id;
+  DELETE FROM public.company_delivery_note_lines WHERE company_id = _company AND delivery_note_id = _id;
+  PERFORM public.company_put_delivery_lines(_company, _id, _lines);
+  PERFORM public.company_log(_company, 'leverbon_gewijzigd', _id);
+  RETURN _id;
+END $$;
+
+-- Zaakvoerder of planner: status van een leverbon. 'geleverd' is definitief.
+CREATE FUNCTION public.company_set_delivery_note_status(_company uuid, _id uuid, _status text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE _current text;
+BEGIN
+  PERFORM public.company_require(_company, ARRAY['owner', 'planner']);
+  IF _status IS NULL OR _status NOT IN ('concept', 'klaar', 'geleverd') THEN RAISE EXCEPTION 'Onbekende status' USING ERRCODE = '22023'; END IF;
+  SELECT status INTO _current FROM public.company_delivery_notes WHERE company_id = _company AND id = _id FOR UPDATE;
+  IF _current IS NULL THEN RAISE EXCEPTION 'Deze leverbon hoort niet bij dit bedrijf' USING ERRCODE = '42501'; END IF;
+  IF _current = 'geleverd' THEN RAISE EXCEPTION 'Deze leverbon is al geleverd' USING ERRCODE = '22023'; END IF;
+  UPDATE public.company_delivery_notes SET status = _status, delivered_at = CASE WHEN _status = 'geleverd' THEN now() END
+   WHERE company_id = _company AND id = _id;
+  PERFORM public.company_log(_company, 'leverbon_' || _status, _id);
+END $$;
+
+-- Zaakvoerder: leverbon uit een verwerkte bestelling (artikelen en aantallen, geen bedragen). Bestaat hij al, dan komt dezelfde terug.
+-- Is de bestelling nog niet aan een klant gekoppeld, dan ontstaat de klant uit de gegevens van de bestelling.
+CREATE FUNCTION public.company_delivery_note_from_order(_company uuid, _order uuid) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE _o public.company_shop_orders%ROWTYPE; _out uuid; _customer uuid;
+BEGIN
+  PERFORM public.company_require(_company, ARRAY['owner']);
+  SELECT * INTO _o FROM public.company_shop_orders WHERE company_id = _company AND id = _order FOR UPDATE;
+  IF _o.id IS NULL THEN RAISE EXCEPTION 'Deze bestelling hoort niet bij dit bedrijf' USING ERRCODE = '42501'; END IF;
+  SELECT id INTO _out FROM public.company_delivery_notes WHERE company_id = _company AND shop_order_id = _order;
+  IF _out IS NOT NULL THEN RETURN _out; END IF;
+  IF _o.status = 'te_controleren' OR cardinality(public.company_order_problems(_o.payload)) > 0 THEN
+    RAISE EXCEPTION 'Deze bestelling moet eerst gecontroleerd worden' USING ERRCODE = '22023';
+  END IF;
+  _customer := _o.customer_id;
+  IF _customer IS NULL THEN
+    INSERT INTO public.company_customers (company_id, name, street, house_number, postal_code, city, email)
+    VALUES (_company, _o.customer_name, public.company_text(_o.payload #> '{shipping_address,street}'),
+            public.company_text(_o.payload #> '{shipping_address,house_number}'), public.company_text(_o.payload #> '{shipping_address,postal_code}'),
+            public.company_text(_o.payload #> '{shipping_address,city}'), _o.customer_email)
+    RETURNING id INTO _customer;
+    UPDATE public.company_shop_orders SET customer_id = _customer WHERE id = _o.id;
+    UPDATE public.company_draft_invoices SET customer_id = _customer WHERE company_id = _company AND shop_order_id = _o.id;
+  END IF;
+  RETURN public.company_new_delivery_note(_company, _customer,
+    public.company_text(_o.payload #> '{shipping_address,street}'), public.company_text(_o.payload #> '{shipping_address,house_number}'),
+    public.company_text(_o.payload #> '{shipping_address,postal_code}'), public.company_text(_o.payload #> '{shipping_address,city}'),
+    NULL, _o.order_reference, '',
+    (SELECT jsonb_agg(jsonb_build_object('sku', l.value -> 'sku', 'description', l.value -> 'description', 'quantity', l.value -> 'quantity') ORDER BY l.ordinality)
+       FROM jsonb_array_elements(_o.payload -> 'lines') WITH ORDINALITY AS l(value, ordinality)),
+    _o.id);
+END $$;
+
+REVOKE ALL ON FUNCTION
+  public.company_set_document_mode(uuid, text, text, boolean),
+  public.company_save_shop_source(uuid, uuid, text, text, boolean),
+  public.company_intake_shop_order(uuid, uuid, jsonb),
+  public.company_save_delivery_note(uuid, uuid, uuid, text, text, text, text, date, text, text, jsonb),
+  public.company_set_delivery_note_status(uuid, uuid, text),
+  public.company_delivery_note_from_order(uuid, uuid)
+FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION
+  public.company_set_document_mode(uuid, text, text, boolean),
+  public.company_save_shop_source(uuid, uuid, text, text, boolean),
+  public.company_intake_shop_order(uuid, uuid, jsonb),
+  public.company_save_delivery_note(uuid, uuid, uuid, text, text, text, text, date, text, text, jsonb),
+  public.company_set_delivery_note_status(uuid, uuid, text),
+  public.company_delivery_note_from_order(uuid, uuid)
+TO authenticated;
+
+-- Ingang voor een latere serverkoppeling per platform (na controle van de handtekening van dat platform).
+-- Niet uitvoerbaar voor ingelogde gebruikers of bezoekers; er is in deze versie geen enkele aanroeper.
+CREATE FUNCTION public.platform_intake_shop_order(_company uuid, _source uuid, _payload jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.companies WHERE id = _company AND active) THEN RAISE EXCEPTION 'Onbekend bedrijf'; END IF;
+  RETURN public.company_ingest_order(_company, _source, _payload, 'koppeling', NULL);
+END $$;
+REVOKE ALL ON FUNCTION public.platform_intake_shop_order(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.platform_intake_shop_order(uuid, uuid, jsonb) TO service_role;

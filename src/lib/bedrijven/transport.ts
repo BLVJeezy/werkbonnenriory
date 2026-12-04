@@ -3,7 +3,11 @@
  * Lezen gaat per tabel (de database bepaalt welke rijen zichtbaar zijn), schrijven uitsluitend
  * via de benoemde databasefuncties. Er bestaat bewust geen vrije schrijfbewerking.
  */
-export const PILOT_TABLES = ["companies", "company_members", "company_customers", "company_activities", "company_work_orders"] as const;
+export const PILOT_TABLES = [
+  "companies", "company_members", "company_customers", "company_activities", "company_work_orders",
+  "company_delivery_notes", "company_delivery_note_lines", "company_shop_sources", "company_shop_orders",
+  "company_draft_invoices", "company_draft_invoice_lines",
+] as const;
 export type PilotTable = (typeof PILOT_TABLES)[number];
 
 export const PILOT_RPCS = [
@@ -15,6 +19,12 @@ export const PILOT_RPCS = [
   "company_plan_work_order",
   "company_job_action",
   "company_my_jobs",
+  "company_set_document_mode",
+  "company_save_delivery_note",
+  "company_set_delivery_note_status",
+  "company_delivery_note_from_order",
+  "company_save_shop_source",
+  "company_intake_shop_order",
 ] as const;
 export type PilotRpc = (typeof PILOT_RPCS)[number];
 

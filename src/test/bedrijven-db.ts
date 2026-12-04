@@ -114,6 +114,7 @@ const literal = (value: unknown): string => {
   if (value === null || value === undefined) return "NULL";
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "object") return `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
   return `'${String(value).replaceAll("'", "''")}'`;
 };
 
