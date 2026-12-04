@@ -2,3 +2,6 @@
 - `config.ts` decides whether the pilot may open (own backend, publishable key, allowed origin, never a legacy origin); there is no fallback, so missing configuration means closed.
 - Screens reach data only through `PilotTransport` (table reads + named RPCs); writes exist only as database functions in `drizzle/pending/bedrijven_pilot.sql` that check the caller's role, so UI role checks (`rules.ts`) are display-only.
 - That SQL file belongs to the pilot backend only and refuses to run on the legacy database; never add it to the migration journal or apply it with the migration tool.
+- `src/bedrijven-app` is the pilot's own build target (`bun run bedrijven:build` → `dist/bedrijven`, plain Vite, own HTML/router, `envPrefix` `VITE_PILOT_`); its entry may only reach pilot code plus `components/ui/{button,sonner}`, `lib/utils` and `styles.css`, and `build.ts` fails the build on any trace of the legacy app or the demo, so a marketed deployment never ships legacy code or names.
+- The legacy host list lives in `legacy-hosts.ts` and is always imported as `@/lib/bedrijven/legacy-hosts`: the standalone build swaps it for an empty list and applies the real list before building instead, so keep that import path.
+- The in-memory test database (`src/test/bedrijven-db.ts`) is reachable only from tests and `src/bedrijven-app/demo.tsx` (dev server only, never a build input).

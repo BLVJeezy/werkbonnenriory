@@ -5,6 +5,8 @@
  * Zonder volledige, geldige instellingen blijft ze dicht: er is geen terugval op de bestaande
  * verbinding, sleutel of login. Alle controles zijn zuiver en getest in config.test.ts.
  */
+import { LEGACY_HOSTS, LEGACY_HOST_PARTS } from "@/lib/bedrijven/legacy-hosts";
+
 export type PilotEnv = {
   /** Backend van de pilot (VITE_PILOT_SUPABASE_URL). */
   pilotUrl?: string | undefined;
@@ -30,9 +32,6 @@ export type PilotConfig =
   | { ok: true; url: string; key: string; storageKey: string }
   | { ok: false; reason: PilotConfigReason };
 
-/** Adressen van de bestaande app: daar mag de bedrijvenomgeving nooit draaien, wat er ook is ingesteld. */
-const LEGACY_HOSTS = ["werkbonnen.riory.be", "werkbonnenriory.lovable.app"];
-const LEGACY_HOST_PARTS = ["d4b05ecd-ea89-4f24-9817-165f0d3e017a", "riory."];
 
 const host = (value: string): string | null => {
   try {

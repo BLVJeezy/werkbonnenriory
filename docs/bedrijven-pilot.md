@@ -61,7 +61,10 @@ is geen toegangsregeling. Externe gebruikers mogen daarom nooit in het bestaande
 - `src/components/bedrijven/{context.tsx,parts.tsx,Shell.tsx,CompanyLayout.tsx,Planning.tsx,MyJobs.tsx,Customers.tsx,Activities.tsx,Team.tsx,Settings.tsx}`
 - `src/routes/bedrijven.tsx`, `bedrijven.index.tsx`, `bedrijven.$companyId.tsx`, `bedrijven.$companyId.index.tsx`,
   `bedrijven.$companyId.{mijn-werk,klanten,activiteiten,team,instellingen}.tsx`
-- `src/test/{bedrijven-db.ts,bedrijven-pilot.test.ts,bedrijven-concurrency.test.ts,bedrijven-browser.fixture.tsx}`
+- `src/test/{bedrijven-db.ts,bedrijven-pilot.test.ts,bedrijven-concurrency.test.ts,bedrijven-standalone.test.ts}`
+- los bouwdoel: `src/bedrijven-app/{index.html,main.tsx,router.tsx,vite.config.ts,build.ts,build-rules.ts,csp.ts,no-legacy-hosts.ts,demo.html,demo.tsx,public/_redirects}`,
+  `src/lib/bedrijven/legacy-hosts.ts`; gedeeld: drie regels `bedrijven:*` in `package.json`
+  (de vroegere testpagina `src/test/bedrijven-browser.fixture.tsx` is vervangen door `demo.tsx`)
 - `docs/bedrijven-pilot.md`
 - gedeeld: `src/routeTree.gen.ts` (automatisch gegenereerd, alleen de nieuwe adressen), `docs/release-manifest.md` (één rij)
 
@@ -81,7 +84,7 @@ voor een afzonderlijke uitgave: neem precies de bestanden hierboven over op een 
 - `BEDRIJVEN_LOCAL_PG_SOCKET=/tmp/bedrijven-pg/socket bunx vitest run src/test/bedrijven-concurrency.test.ts` — 3 tests op een lokale
   PostgreSQL 17 met echte gelijktijdige sessies: acht gelijktijdige aanmaken geven 1–8; twee zaakvoerders die elkaar tegelijk terugzetten:
   precies één lukt; afwerken tegenover opnieuw toewijzen: één wint. Zonder die variabele worden deze drie overgeslagen.
-- Browser (390×844 en 1280×1800), de echte schermen op een losse testpagina tegen de database in het geheugen, alle externe verzoeken
+- Browser (390×844 en 1280×1800), de echte schermen op de lokale demopagina tegen de database in het geheugen, alle externe verzoeken
   geblokkeerd: fout wachtwoord; login zonder bedrijf; zaakvoerder maakt activiteit, klant en werkbon; adres van het andere bedrijf geeft
   "Geen toegang"; uitvoerder ziet alleen eigen werk zonder tarief en werkt af; planner ziet de bon vergrendeld; tweede bedrijf met eigen
   nummering en eigen team; lid van twee bedrijven wisselt.
@@ -92,29 +95,94 @@ voor een afzonderlijke uitgave: neem precies de bestanden hierboven over op een 
 - Een echte aparte backend: het databasebestand draaide op PGlite en lokale PostgreSQL 17, niet op een beheerd project. De echte
   verbinding (`client.ts`, ± 40 regels: lezen per tabel en functies aanroepen) en echt aanmelden zijn dus niet uitgevoerd; de testpagina
   vervangt alleen die verbinding, niet de rechten.
-- Een aparte uitrol op een eigen adres, twee sessies naast elkaar in één browser op twee adressen.
+- Een aparte uitrol op een eigen adres (het artefact is alleen lokaal geserveerd), twee sessies naast elkaar op twee adressen.
 - Sessieverloop, wachtwoord wijzigen of herstellen (bestaat niet in de pilot).
 
-## Aparte staging — exacte stappen (nog niet uitgevoerd)
+## Los bouwdoel (`src/bedrijven-app`) — eigen artefact zonder de bestaande app
 
-1. Maak een **nieuw, leeg** backendproject aan dat niets met het bestaande deelt. Zet in de loginsinstellingen registratie uit en
-   e-mailbevestiging aan; geen sociale login.
+`bun run bedrijven:build` maakt in `dist/bedrijven` een statisch artefact (startpagina, één script, één opmaakbestand,
+`_redirects`, `404.html`) met **alleen** de schermen van de bedrijvenomgeving. Het gebruikt een kale Vite-instelling, niet die van de
+hoofdapp: geen serverdeel, geen routes, buitenlaag, verbinding, pictogrammen of instellingen van de bestaande app.
+
+- **Zelfde schermen:** `router.tsx` hangt de echte routebestanden `src/routes/bedrijven*` in een eigen boom; `/` gaat naar `/bedrijven`,
+  elk ander adres toont "Pagina niet gevonden". De hoofdapp is niet gewijzigd; `/bedrijven` blijft daar gesloten.
+- **Alleen `VITE_PILOT_*`** komt in het artefact (`envPrefix`), uit de omgeving of uit `src/bedrijven-app/.env.local` (niet in git).
+  Instellingen van de bestaande app worden nooit meegebouwd, ook niet als ze in de omgeving staan.
+- **Vóór het bouwen** keurt `build.ts` de instellingen met de volledige regels, inclusief backend, sleutel en adressen van de bestaande
+  app. Niets ingesteld → een **gesloten** artefact ("Niet beschikbaar"); half of fout ingesteld → de bouw wordt geweigerd.
+  Omdat die keuring vooraf gebeurt, bevat het artefact zelf de lijst met bestaande adressen niet (`no-legacy-hosts.ts`); tijdens het
+  draaien telt alleen een adres dat letterlijk in `VITE_PILOT_ORIGINS` staat.
+- **Na het bouwen** doorzoekt `build.ts` elk bestand (dus ook later geladen delen): geen naam, adres, route, backend of sleutel van de
+  bestaande app, niets van de lokale demo, geen onverwacht bestand, geen ontbrekende verwijzing, geen extern adres in opmaak of
+  startpagina. Eén vondst = de bouw mislukt.
+- **De browser zelf** laat via de ingebouwde beveiligingsregel (CSP) alleen verzoeken toe naar het eigen adres en de pilotbackend;
+  zonder instellingen naar niets.
+- Lettertypes worden niet van buiten geladen: het artefact gebruikt de systeemletter. De kleuren zijn die van de gedeelde opmaak.
+
+### Lokale demo (niet in het artefact)
+
+`bun run bedrijven:demo` opent `http://localhost:4173/demo.html`: de echte schermen tegen de testdatabase in het geheugen met twee
+verzonnen bedrijven (logins en wachtwoord staan onderaan de pagina). Herladen wist alles. `demo.html` is geen invoer van de bouw;
+de keuring weigert elk spoor ervan in het artefact.
+
+### Geïsoleerde uitrol — exacte stappen (nog niet uitgevoerd)
+
+1. Maak een **nieuw, leeg** backendproject aan dat niets met het bestaande deelt. Zet registratie uit, e-mailbevestiging aan, geen
+   sociale login.
 2. Voer `drizzle/pending/bedrijven_pilot.sql` uit in de databaseconsole van dat project. Op de bestaande database stopt het vanzelf.
-3. Maak twee à drie verzonnen logins aan in het loginbeheer van dat project (bv. `zaakvoerder@voorbeeld.test`).
-4. Koppel ze in de databaseconsole:
+3. Maak twee à drie verzonnen logins aan in het loginbeheer van dat project en koppel ze in de databaseconsole:
    `select public.platform_create_company('Voorbeeld bv', null, '<login-id zaakvoerder>', 'Naam');`
    `select public.platform_add_member('<bedrijf-id>', '<login-id>', 'planner' | 'technician', 'Naam');`
-5. Rol dezelfde broncode uit op een **eigen adres** (niet het adres van de bestaande app) met
-   `VITE_PILOT_SUPABASE_URL`, `VITE_PILOT_SUPABASE_PUBLISHABLE_KEY` (alleen de publieke sleutel) en `VITE_PILOT_ORIGINS=https://<dat adres>`.
-6. Open `https://<dat adres>/bedrijven`, loop de browserdoorloop van hierboven na met twee bedrijven.
+4. Kies een **eigen adres** op een eigen statische host (niet het project of domein van de bestaande app), bv. `https://app.<eigen-domein>`.
+5. Bouw met drie instellingen (alleen de publieke sleutel):
+   `VITE_PILOT_SUPABASE_URL=https://<pilotproject> VITE_PILOT_SUPABASE_PUBLISHABLE_KEY=<publieke sleutel> VITE_PILOT_ORIGINS=https://app.<eigen-domein> bun run bedrijven:build`
+   De uitvoer moet eindigen op "Artefact goedgekeurd".
+6. Zet de inhoud van `dist/bedrijven` op die host. Elk onbekend pad moet `index.html` teruggeven: `_redirects` regelt dat op
+   Cloudflare Pages en Netlify, `404.html` op hosts die daarop terugvallen. Lokaal nakijken kan met `bun run bedrijven:preview`
+   (poort 4174; zet dan `http://localhost:4174` in `VITE_PILOT_ORIGINS`).
+
+### Echte aanmeldcontrole na de uitrol (nog niet uitgevoerd)
+
+Met de netwerkweergave van de browser open, op het eigen adres:
+
+1. `/` gaat naar `/bedrijven` en toont "Aanmelden"; paginabron en tabblad tonen alleen "Werkbonnen voor bedrijven".
+2. Fout wachtwoord → foutmelding; juiste login van de zaakvoerder → eigen bedrijfsnaam.
+3. Alle verzoeken gaan naar het eigen adres of het pilotproject, nergens anders.
+4. In de opslag van de browser staat alleen een sleutel `bedrijven-pilot-…`.
+5. Herladen houdt de sessie; afmelden wist de sleutel en toont weer "Aanmelden".
+6. Loop de werkstroom na met twee bedrijven: activiteit, klant, werkbon, uitvoerder werkt af, adres van het andere bedrijf geeft
+   "Geen toegang", login zonder bedrijf geeft "Nog geen toegang".
+7. `/auth`, `/tikklok` en `/aankoopfacturen` geven "Pagina niet gevonden".
+
+### Getest voor het losse bouwdoel (verzonnen gegevens, alles lokaal)
+
+- `bunx vitest run src/test/bedrijven-standalone.test.ts` — 21 tests: gesloten zonder instellingen, weigering van halve instellingen,
+  bestaande backend/sleutel/adressen, geheime sleutel, adres zonder https; verzoekregel; keuring van het artefact (naam, route,
+  backend, demo, extern adres, ontbrekend deel, onverwacht bestand); de ingang bereikt in de bron alleen de bedrijvenomgeving,
+  `components/ui/{button,sonner}`, `lib/utils` en `styles.css`, de testdatabase alleen via de demo.
+- `bun run bedrijven:build` zonder instellingen: goedgekeurd, 5 bestanden, één script (± 614 kB) en één opmaakbestand (± 118 kB),
+  **geen later geladen delen**. Met verzonnen instellingen: goedgekeurd. Met de bestaande backend en het bestaande adres: geweigerd.
+- Browser tegen het **gebouwde** artefact zonder instellingen (390×844), elk verzoek buiten het eigen adres geblokkeerd en geteld:
+  `/`, `/bedrijven` en een bedrijfsadres tonen "Niet beschikbaar" zonder aanmeldscherm; `/auth`, `/aankoopfacturen`, `/tikklok` en
+  `/api/public/portal/login` tonen "Pagina niet gevonden"; opslag leeg; 0 externe verzoeken; geen fout van de verzoekregel.
+- Browser tegen het gebouwde artefact met verzonnen instellingen en een **nagebootste** pilotbackend (antwoorden in de test zelf):
+  sessie onder `bedrijven-pilot-pilot-backend-invalid`, een andere login-sleutel in dezelfde browser blijft onaangeroerd, verzoeken
+  alleen naar het eigen adres en de pilotbackend met de pilotsleutel, afmelden wist de eigen sleutel; hetzelfde artefact op een
+  niet-toegelaten adres blijft dicht met 0 verzoeken.
+- Browser tegen de lokale demo (390×844 en 1280×1800), externe verzoeken geblokkeerd (0): fout wachtwoord; zaakvoerder maakt
+  activiteit, klant en werkbon `-0001`; adres van het andere bedrijf geeft "Geen toegang"; uitvoerder ziet alleen eigen werk zonder
+  tarief en werkt af; het tweede bedrijf ziet niets van het eerste.
+- Hoofdapp: `http://localhost:8080/bedrijven` blijft "Niet beschikbaar".
 
 ## Nog nodig vóór een proef met echte bedrijven
 
-1. **Eigen uitrol zonder de bestaande app erin.** De gedeelde buitenlaag (`src/routes/__root.tsx`, bewust niet aangeraakt) laadt de
-   verbinding van de bestaande app en zet haar titel en pictogram in de broncode van elke pagina. De pilot overschrijft titel en
-   pictogram in de browser en doet zelf geen enkel verzoek naar de bestaande backend, maar een buitenstaander kan de bestaande naam nog
-   in de paginabron en de andere adressen (`/auth`, …) in dezelfde uitrol vinden. Voor echte bedrijven: een buitenlaag met neutrale
-   naam en zonder bestaande verbinding, en de bestaande adressen niet meeleveren.
+1. **Uitrol en echte aanmeldcontrole uitvoeren.** Het losse artefact bestaat en is lokaal gekeurd, maar er is geen pilotbackend
+   aangemaakt, geen eigen adres gekozen en niets geüpload; de echte verbinding (`client.ts`) is alleen tegen een nagebootste backend
+   gelopen. Sessieverloop en -vernieuwing zijn dus niet gezien. De host moet zelf nog vaste beveiligingskoppen zetten die niet in de
+   pagina kunnen (`frame-ancestors`, HSTS).
+   **Team = losse personen.** Een werkbon wordt aan één teamlid toegewezen; ploegen, ploegplanning of meerdere uitvoerders per bon
+   bestaan in de pilot niet. Dat is bewust niet toegevoegd in dit vervolg en mag niet verward worden met de ploegenplanning van
+   de bestaande app.
 2. Uitnodigen en wachtwoord kiezen door de zaakvoerder zelf (nu via de platformbeheerder), wachtwoordherstel, tweestapsverificatie.
 3. Per bedrijf: gegevens exporteren, verwijderen op verzoek, back-up en herstel, bewaartermijnen, verwerkersovereenkomst, inzage in het logboek.
 4. Verwijderen/archiveren van klanten en werkbonnen, heropenen van een afgewerkte bon, foto's en handtekening.

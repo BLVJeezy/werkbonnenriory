@@ -11,7 +11,10 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "bedrijven:build": "bun src/bedrijven-app/build.ts",
+    "bedrijven:preview": "vite preview --config src/bedrijven-app/vite.config.ts",
+    "bedrijven:demo": "vite --config src/bedrijven-app/vite.config.ts --open /demo.html"
   },
   "overrides": {
     "rolldown": "1.2.1"
