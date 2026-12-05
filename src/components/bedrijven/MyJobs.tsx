@@ -2,9 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { jobAction, myJobs, type Job } from "@/lib/bedrijven/api";
-import { addressLine, dayLabel, STATUS_LABEL, workOrderLabel } from "@/lib/bedrijven/rules";
+import { addressLine, canOpen, dayLabel, STATUS_LABEL, workOrderLabel } from "@/lib/bedrijven/rules";
 import { useCompany, usePilot, useSave } from "./context";
-import { inputClass, Message, Panel } from "./parts";
+import { inputClass, Message, NoAccess, Panel } from "./parts";
 
 function JobCard({ job }: { job: Job }) {
   const { transport } = usePilot();
@@ -44,8 +44,10 @@ function JobCard({ job }: { job: Job }) {
 /** Uitvoering: alleen de werkbonnen die aan de ingelogde persoon zijn toegewezen. */
 export function MyJobsScreen() {
   const { transport } = usePilot();
-  const { company } = useCompany();
-  const jobs = useQuery({ queryKey: ["bedrijven", company.id, "mijn-werk"], queryFn: () => myJobs(transport, company.id) });
+  const { company, role } = useCompany();
+  const allowed = canOpen(role, "mijn-werk", company);
+  const jobs = useQuery({ queryKey: ["bedrijven", company.id, "mijn-werk"], queryFn: () => myJobs(transport, company.id), enabled: allowed });
+  if (!allowed) return <NoAccess />;
   const open = (jobs.data ?? []).filter((j) => j.status !== "afgewerkt");
   const done = (jobs.data ?? []).filter((j) => j.status === "afgewerkt");
   return (

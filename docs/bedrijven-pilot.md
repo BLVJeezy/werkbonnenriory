@@ -16,7 +16,7 @@ Een afgescheiden deel van dezelfde broncode waarin een ander bedrijf met zijn ei
 - "Mijn werk": de toegewezen persoon start, noteert en werkt af;
 - een eigen doorlopende werkbonnummering per bedrijf.
 
-Bewust **niet** aanwezig, ook niet als lege knop: facturen, personeel/HR, documenten, Ponto, Peppol, Stripe, mail- of sms-automatisering,
+Bewust **niet** aanwezig, ook niet als lege knop: definitieve facturen, personeel/HR, documenten, Ponto, Peppol, Stripe, mail- of sms-automatisering,
 betaalacties, foto's, handtekening, offertes.
 
 ## Waarom een aparte backend
@@ -189,3 +189,28 @@ Met de netwerkweergave van de browser open, op het eigen adres:
 5. Toekomstige koppelingen, elk afzonderlijk en per bedrijf in te schakelen met eigen sleutels: facturatie, Peppol, bankkoppeling,
    online betalen, mail/sms, personeel en documenten. Geen ervan bestaat in de pilot.
 6. Abonnement en facturatie van het platform zelf, voorwaarden, ondersteuning.
+
+### Leverbonnen en webshopbestellingen
+
+De zaakvoerder kiest in **Instellingen → Documenten en webshop** voor werkbonnen,
+leverbonnen of beide. Werkbonnen blijven de standaard. Leverbonnen hebben een aparte
+nummerreeks; drukken kan vanuit de gekozen leverbon, zonder prijs of factuurtotaal.
+Een planner kan leverbonnen beheren; bestellingen/conceptfacturen zijn voor zaakvoerders.
+
+Webshopbestellingen zijn standaard uit. In de proef vult een zaakvoerder één
+genormaliseerd JSON-object in bij Bestellingen. Zie de fictieve voorbeeldorder
+in `src/bedrijven-app/demo.tsx` en volledigere cases in
+`src/test/bedrijven-leverbonnen.test.ts`. Schema versie 1 gebruikt de externe
+order-ID per winkel, bevestiging, munteenheid, klant en leveradres, orderregels,
+eventuele korting/verzending en oorspronkelijke totalen. Een ontbrekende
+betaal- of orderbevestiging wordt niet zelf ingevuld. De database voorkomt
+dubbele concepten; externe facturatie en niet-sluitende gegevens maken geen
+concept aan. Er is geen definitief factuurnummer, Peppol of mail.
+
+Een echte webshopadapter hoort uitsluitend op de afzonderlijke pilotbackend.
+Verifieer eerst het platform, ondertekende events, winkel-tot-bedrijf-koppeling,
+de gewenste trigger, eventuele bestaande facturatie en de fiscale behandeling.
+De backend gebruikt dan de afgeschermde platformintake; de browser krijgt nooit
+platformcredentials. Alleen een geverifieerde winkel- en factuurstatus mag bij
+toekomstige live activering een echte factuur opleveren. De huidige demo
+bundelt uitsluitend fictieve gegevens en hoort niet in het live artefact.

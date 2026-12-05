@@ -29,11 +29,11 @@ export function CompanyLayout({ companyId, children }: { companyId: string; chil
       </CenterCard>
     );
   }
-  const pages = pagesFor(membership.role).filter((page) => !(membership.role === "technician" && page === "planning"));
+  const pages = pagesFor(membership.role, membership.company);
   return (
     <CompanyContext.Provider value={membership}>
       <div className="min-h-dvh bg-background text-foreground">
-        <header className="border-b border-border bg-card">
+        <header className="border-b border-border bg-card print:hidden">
           <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
             <div className="min-w-0">
               <p className="truncate text-xl font-black" data-testid="bedrijfsnaam">{membership.company.name}</p>
@@ -70,7 +70,7 @@ export function CompanyLayout({ companyId, children }: { companyId: string; chil
             ))}
           </nav>
         </header>
-        <main className="mx-auto max-w-5xl space-y-4 px-4 py-4">{children}</main>
+        <main key={companyId} className="mx-auto max-w-5xl space-y-4 px-4 py-4">{children}</main>
       </div>
     </CompanyContext.Provider>
   );

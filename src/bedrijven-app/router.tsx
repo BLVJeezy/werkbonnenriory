@@ -15,6 +15,8 @@ import { Route as Jobs } from "@/routes/bedrijven.$companyId.mijn-werk";
 import { Route as Customers } from "@/routes/bedrijven.$companyId.klanten";
 import { Route as Activities } from "@/routes/bedrijven.$companyId.activiteiten";
 import { Route as Team } from "@/routes/bedrijven.$companyId.team";
+import { Route as Delivery } from "@/routes/bedrijven.$companyId.leverbonnen";
+import { Route as Orders } from "@/routes/bedrijven.$companyId.bestellingen";
 import { Route as Settings } from "@/routes/bedrijven.$companyId.instellingen";
 
 function NotFound() {
@@ -57,6 +59,8 @@ export function createBedrijvenRouter(makeShell: (parent: () => AnyRoute) => Any
         Customers.update({ getParentRoute: () => company, path: "klanten" } as never),
         Activities.update({ getParentRoute: () => company, path: "activiteiten" } as never),
         Team.update({ getParentRoute: () => company, path: "team" } as never),
+        Delivery.update({ getParentRoute: () => company, path: "leverbonnen" } as never),
+        Orders.update({ getParentRoute: () => company, path: "bestellingen" } as never),
         Settings.update({ getParentRoute: () => company, path: "instellingen" } as never),
       ]),
     ]),

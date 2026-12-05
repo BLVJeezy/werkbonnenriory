@@ -13,7 +13,7 @@ export function ActivitiesScreen() {
   const { transport } = usePilot();
   const { company, role } = useCompany();
   const save = useSave(company.id);
-  const allowed = canOpen(role, "activiteiten");
+  const allowed = canOpen(role, "activiteiten", company);
   const [draft, setDraft] = useState<Draft | null>(null);
   const activities = useQuery({ queryKey: ["bedrijven", company.id, "activiteiten"], queryFn: () => listActivities(transport, company.id), enabled: allowed });
   if (!allowed) return <NoAccess />;

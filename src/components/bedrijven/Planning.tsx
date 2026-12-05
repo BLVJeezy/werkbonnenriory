@@ -17,7 +17,7 @@ export function PlanningScreen() {
   const days = weekDays(anchor);
   const from = days[0] ?? anchor;
   const to = days[6] ?? anchor;
-  const allowed = canOpen(role, "planning");
+  const allowed = canOpen(role, "planning", company);
 
   const planning = useQuery({ queryKey: ["bedrijven", company.id, "planning", from, to], queryFn: () => listPlanning(transport, company.id, from, to), enabled: allowed });
   const customers = useQuery({ queryKey: ["bedrijven", company.id, "klanten"], queryFn: () => listCustomers(transport, company.id), enabled: allowed });
