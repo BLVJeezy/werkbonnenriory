@@ -21,7 +21,7 @@ describe("buildPain001", () => {
     const xml = buildPain001({ ...debtor, bic: null }, [{ creditorName: "Test", creditorIban: "BE68539007547034", amount: 1, remittance: null, executionDate: "2026-11-13", endToEndId: "E" }], "M1");
     expect(xml).toContain("<DbtrAgt><FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId></DbtrAgt>");
   });
-  it("groepeert betalingen per vervaldag met juiste totalen", () => {
+  it("maakt verschillende betaalblokken op dezelfde dag met afzonderlijke bedragen", () => {
     const xml = buildPain001(debtor, [
       { creditorName: "Desco", creditorIban: "BE71 0961 2345 6769", amount: 30.25, remittance: "factuur 2026-1042", executionDate: "2026-11-03", endToEndId: "PI-1" },
       { creditorName: "Sonepar", creditorIban: "BE68 5390 0754 7034", amount: 100, remittance: "+++123/4567/89002+++", executionDate: "2026-11-03", endToEndId: "PI-2" },
@@ -30,7 +30,7 @@ describe("buildPain001", () => {
     expect(xml).toContain('xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"');
     expect(xml).toContain("<NbOfTxs>3</NbOfTxs>");
     expect(xml).toContain("<CtrlSum>140.25</CtrlSum>");
-    expect(xml.match(/<ReqdExctnDt>/g)).toHaveLength(2);
+    expect(xml.match(/<ReqdExctnDt>/g)).toHaveLength(3);
     expect(xml).toContain("<ReqdExctnDt>2026-11-03</ReqdExctnDt>");
     expect(xml).toContain("<ReqdExctnDt>2026-11-10</ReqdExctnDt>");
     expect(xml).toContain("<IBAN>BE71096123456769</IBAN>");
@@ -40,20 +40,23 @@ describe("buildPain001", () => {
     expect(xml.match(/<Document\b/g)).toHaveLength(1);
     expect(xml).toContain("<MsgId>RIORY-20261027</MsgId>");
     const blocks = xml.match(/<PmtInf>[\s\S]*?<\/PmtInf>/g) ?? [];
-    expect(blocks).toHaveLength(2);
+    expect(blocks).toHaveLength(3);
     for (const block of blocks) {
       expect(block.match(/<BtchBookg>false<\/BtchBookg>/g)).toHaveLength(1);
       expect(block).toContain("<PmtMtd>TRF</PmtMtd><BtchBookg>false</BtchBookg><NbOfTxs>");
     }
-    const [sameDay, otherDay] = blocks;
-    expect(sameDay).toContain("<PmtInfId>RIORY-20261027-1</PmtInfId>");
-    expect(sameDay).toContain("<ReqdExctnDt>2026-11-03</ReqdExctnDt>");
-    expect(sameDay).toContain("<NbOfTxs>2</NbOfTxs><CtrlSum>130.25</CtrlSum>");
-    expect(otherDay).toContain("<PmtInfId>RIORY-20261027-2</PmtInfId>");
-    expect(otherDay).toContain("<ReqdExctnDt>2026-11-10</ReqdExctnDt>");
-    expect(otherDay).toContain("<NbOfTxs>1</NbOfTxs><CtrlSum>10.00</CtrlSum>");
+    const [first, second, third] = blocks;
+    expect(first).toContain("<PmtInfId>RIORY-20261027-1</PmtInfId>");
+    expect(first).toContain("<ReqdExctnDt>2026-11-03</ReqdExctnDt>");
+    expect(first).toContain("<NbOfTxs>1</NbOfTxs><CtrlSum>30.25</CtrlSum>");
+    expect(second).toContain("<PmtInfId>RIORY-20261027-2</PmtInfId>");
+    expect(second).toContain("<ReqdExctnDt>2026-11-03</ReqdExctnDt>");
+    expect(second).toContain("<NbOfTxs>1</NbOfTxs><CtrlSum>100.00</CtrlSum>");
+    expect(third).toContain("<PmtInfId>RIORY-20261027-3</PmtInfId>");
+    expect(third).toContain("<ReqdExctnDt>2026-11-10</ReqdExctnDt>");
+    expect(third).toContain("<NbOfTxs>1</NbOfTxs><CtrlSum>10.00</CtrlSum>");
     const transactions = blocks.map(block => block.match(/<CdtTrfTxInf>[\s\S]*?<\/CdtTrfTxInf>/g) ?? []);
-    expect(transactions.map(group => group.length)).toEqual([2, 1]);
+    expect(transactions.map(group => group.length)).toEqual([1, 1, 1]);
     const [desco, sonepar, gazet] = transactions.flat();
     for (const [transaction, name, account, amount, id] of [
       [desco, "Desco", "BE71096123456769", "30.25", "PI-1"],
@@ -68,6 +71,20 @@ describe("buildPain001", () => {
     expect(desco).toContain("<RmtInf><Ustrd>factuur 2026-1042</Ustrd></RmtInf>");
     expect(sonepar).toContain("<Issr>BBA</Issr></Tp><Ref>123456789002</Ref>");
     expect(gazet).not.toContain("<RmtInf>");
+  });
+
+  it("groepeert ook meerdere betalingen aan dezelfde begunstigde niet", () => {
+    const p = { creditorName: "Proefleverancier", creditorIban: "BE68539007547034", amount: 0.1, remittance: "Test", executionDate: "2026-12-16", endToEndId: "E-1" };
+    const entries = [{...p, executionDate:"2026-12-30", amount:0.2, endToEndId:"E-2"},p,{...p,amount:0.3,endToEndId:"E-3"}];
+    const xml = buildPain001(debtor,entries,"PROEF");
+    expect(xml).toContain("<NbOfTxs>3</NbOfTxs><CtrlSum>0.60</CtrlSum>");
+    const blocks = xml.match(/<PmtInf>[\s\S]*?<\/PmtInf>/g) ?? [];
+    expect(blocks).toHaveLength(3);
+    const order = blocks.map(b => b.match(/<EndToEndId>(.*?)<\/EndToEndId>/)?.[1]);
+    expect(order).toEqual(["E-1","E-3","E-2"]);
+    const blockTotals = blocks.map(b => b.match(/<NbOfTxs>1<\/NbOfTxs><CtrlSum>(.*?)<\/CtrlSum>/)?.[1]);
+    expect(blockTotals).toEqual(["0.10","0.30","0.20"]);
+    expect(entries[0]?.endToEndId).toBe("E-2");
   });
 
   it("escapet XML in namen", () => {
