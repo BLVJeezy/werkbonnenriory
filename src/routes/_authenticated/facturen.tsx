@@ -15,7 +15,6 @@ import { AccountantPackage } from "@/components/AccountantPackage";
 import { InvoiceDownload } from "@/components/InvoiceDownload";
 import { createCreditNote, createInvoices, createSubcontractInvoices, invoicePdf, sendInvoiceByPost, sendInvoiceCopy, sendInvoices } from "@/lib/invoices.functions";
 import { downloadInvoiceUbl, sendInvoiceToAccountant } from "@/lib/accountant-package.functions";
-import { sendConfirmText } from "@/lib/invoice-delivery";
 import { isInvoiceEditable } from "@/lib/invoice";
 import { QrCode, Trash2 } from "lucide-react";
 import { deleteSelectedWorkOrders } from "@/lib/delete-task";
@@ -32,7 +31,7 @@ import { invoicePaymentReference } from '@/lib/invoice-payment-reference';
 import { CreditNoteSettle } from '@/components/CreditNoteSettle';
 
 export const Route = createFileRoute("/_authenticated/facturen")({
-  head: () => ({ meta: [{ title: "Facturen — Riory Werkbonnen" }, { name: "description", content: "Riory-facturen als PDF naar klanten en als UBL naar OkiOki." }, { property: "og:title", content: "Facturen — Riory Werkbonnen" }, { property: "og:description", content: "Riory-facturen als PDF naar klanten en als UBL naar OkiOki." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: () => ({ meta: [{ title: "Facturen — Riory Werkbonnen" }, { name: "description", content: "Riory-facturen opvolgen en verzenden via klantmail en Peppol." }, { property: "og:title", content: "Facturen — Riory Werkbonnen" }, { property: "og:description", content: "Riory-facturen opvolgen en verzenden via klantmail en Peppol." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: Facturen,
 });
 
@@ -178,7 +177,7 @@ function Facturen() {
     refresh();
   }
   async function sendSel(ids: string[]) {
-    if (!confirm(sendConfirmText(ids.length, Boolean(data?.settings?.peppol_active)))) return;
+    if (!confirm(`${ids.length} factuur/facturen nu verzenden? De klant krijgt de PDF.`)) return;
     setBusy(true);
     try {
       const r = await send({ data: { invoiceIds: ids } });
@@ -450,9 +449,8 @@ function Facturen() {
                                 : (other ? `Verrekend met CN ${other.number}` : "Verrekend met creditnota");
                               return <span key={al.id} className="rounded bg-accent/60 px-1.5 font-medium text-accent-foreground">{label}: {euro(Number(al.amount))} ({new Date(al.allocated_date).toLocaleDateString("nl-BE")})</span>;
                             })}
-                            {i.sent_via && <span>Via {i.sent_via === "okioki" ? "PDF + OkiOki" : i.sent_via === "peppol" ? "Peppol" : "e-mail"}</span>}
+                            {i.sent_via && <span>Via {i.sent_via === "peppol" ? "Peppol" : "e-mail"}</span>}
                             {i.pdf_sent_at && <span>PDF gemaild</span>}
-                            {i.okioki_sent_at && <span>UBL naar OkiOki gemaild</span>}
                             {i.pdf_sent_at && (data.opens?.[i.id]
                               ? <span className="rounded bg-primary/15 px-1.5 font-semibold text-foreground">Geopend {new Date(data.opens[i.id]!.last).toLocaleString("nl-BE", { dateStyle: "short", timeStyle: "short" })}{data.opens[i.id]!.count > 1 ? ` · ${data.opens[i.id]!.count}×` : ""}</span>
                               : <span className="rounded bg-muted px-1.5">Nog niet geopend</span>)}

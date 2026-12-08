@@ -1092,10 +1092,6 @@ function Koppelingen({ c, bound, onDone }: { c: string; bound: boolean; onDone: 
   };
   return (
     <div className="grid gap-3 lg:grid-cols-2">
-      <Card title="OkiOki — niet gekoppeld voor ophalen">
-        <p className="text-sm">Er is nog geen ontvangstmethode ingesteld voor dit bedrijf. Ophalen wacht op een ondersteunde documentexport of doorstuurmethode vanuit OkiOki.</p>
-        <p className="mt-2 text-xs text-muted-foreground">Verkoopfacturen van Riory blijven via Peppyrus en klantmail verzonden; geen kopieën naar OkiOki.</p>
-      </Card>
       <Card title="Simpla — aankoopfacturen">
         <p className="text-sm">Losgekoppeld: aankoopfacturen komen niet meer uit Simpla, maar via Peppol, mail, scans en uploads. Eerder ingelezen facturen blijven bewaard.</p>
       </Card>

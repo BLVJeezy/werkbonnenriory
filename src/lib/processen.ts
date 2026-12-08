@@ -257,7 +257,6 @@ export const processen: Proces[] = [
       "Adres: facturatiemail van de werkbon → facturatiemail van de klant → algemeen adres.",
       "Betaalde facturen worden automatisch verzonden; openstaande verstuur je zelf.",
       "De mail vraagt een leesbevestiging en meet openen; dat bewijst niet dat de klant gelezen heeft.",
-      "Er gaat geen kopie meer naar OkiOki.",
       "'Kopie mailen' stuurt een factuur opnieuw naar het juiste adres.",
     ],
   },
