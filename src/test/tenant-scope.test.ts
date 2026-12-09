@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import { mergeResults, tenantDb, TENANT_HEADER } from "@/lib/tenant.server";
+import { ownSettings } from "@/lib/tenant-settings";
+
+const A = "11111111-1111-4111-8111-111111111111";
+const B = "22222222-2222-4222-8222-222222222222";
+
+type Call = { table: string; op: string; value?: unknown; filters: [string, unknown][]; headers: Record<string, string> };
+
+/** Nagebootste verbinding met volledige rechten: onthoudt elke aanvraag zoals ze naar de database zou gaan. */
+function fakeAdmin() {
+  const calls: Call[] = [];
+  const builder = (call: Call) => {
+    const b = {
+      eq: (column: string, value: unknown) => { call.filters.push([column, value]); return b; },
+      gt: (column: string, value: unknown) => { call.filters.push([`${column}>`, value]); return b; },
+      setHeader: (name: string, value: string) => { call.headers[name] = value; return b; },
+      select: () => b,
+    };
+    return b;
+  };
+  const start = (table: string, op: string, value?: unknown) => { const call: Call = { table, op, value, filters: [], headers: {} }; calls.push(call); return builder(call); };
+  return {
+    calls,
+    from: (table: string) => ({
+      select: () => start(table, "select"),
+      update: (value: unknown) => start(table, "update", value),
+      delete: () => start(table, "delete"),
+      insert: (value: unknown) => start(table, "insert", value),
+      upsert: (value: unknown) => start(table, "upsert", value),
+    }),
+    rpc: (name: string, args?: unknown) => start(name, "rpc", args),
+    storage: { marker: "opslag" },
+  };
+}
+
+describe("verbinding met volledige rechten, beperkt tot één bedrijf", () => {
+  it("leest, wijzigt en wist alleen binnen het eigen bedrijf", () => {
+    const admin = fakeAdmin();
+    const db = tenantDb(admin, A);
+    db.from("invoices").select().eq("status", "open");
+    db.from("invoices").update({ status: "betaald" }).eq("id", "x");
+    db.from("invoices").delete().eq("id", "x");
+    for (const call of admin.calls) {
+      expect(call.filters[0], call.op).toEqual(["tenant_id", A]);
+      expect(call.headers[TENANT_HEADER]).toBe(A);
+    }
+    expect(admin.calls.map((c) => c.op)).toEqual(["select", "update", "delete"]);
+  });
+
+  it("nieuwe rijen krijgen het eigen bedrijf, ook als de code een ander bedrijf meegeeft", () => {
+    const admin = fakeAdmin();
+    const db = tenantDb(admin, A);
+    db.from("work_orders").insert({ customer_name: "Fictief", tenant_id: B });
+    db.from("work_orders").upsert([{ customer_name: "Een" }, { customer_name: "Twee" }]);
+    expect(admin.calls[0]?.value).toEqual({ customer_name: "Fictief", tenant_id: A });
+    expect(admin.calls[1]?.value).toEqual([{ customer_name: "Een", tenant_id: A }, { customer_name: "Twee", tenant_id: A }]);
+  });
+
+  it("databasefuncties dragen het bedrijf mee, zodat hun rijen bij hetzelfde bedrijf belanden", () => {
+    const admin = fakeAdmin();
+    tenantDb(admin, A).rpc("ingest_purchase_document", { p: 1 });
+    expect(admin.calls[0]?.headers[TENANT_HEADER]).toBe(A);
+  });
+
+  it("twee bedrijven delen niets: elk ziet alleen zijn eigen filter", () => {
+    const admin = fakeAdmin();
+    tenantDb(admin, A).from("settings").select();
+    tenantDb(admin, B).from("settings").select();
+    expect(admin.calls.map((c) => c.filters[0]?.[1])).toEqual([A, B]);
+  });
+
+  it("de bedrijvenlijst zelf blijft leesbaar en de rest van de verbinding ongewijzigd", () => {
+    const admin = fakeAdmin();
+    const db = tenantDb(admin, A);
+    db.from("tenants").select().eq("status", "open");
+    expect(admin.calls[0]?.filters).toEqual([["status", "open"]]);
+    expect(db.storage).toEqual({ marker: "opslag" });
+  });
+
+  it("weigert te werken zonder geldig bedrijf", () => {
+    expect(() => tenantDb(fakeAdmin(), "")).toThrow("Bedrijf onbekend");
+    expect(() => tenantDb(fakeAdmin(), "1 or 1=1")).toThrow("Bedrijf onbekend");
+  });
+});
+
+describe("resultaten van geplande taken", () => {
+  it("één bedrijf: het resultaat blijft exact wat het was", () => {
+    const result = { matched: 2, errors: ["x"], skipped: "mailbox niet gekoppeld" };
+    expect(mergeResults([result])).toBe(result);
+  });
+  it("meerdere bedrijven: getallen opgeteld, lijsten aaneengeregen", () => {
+    expect(mergeResults([{ sent: 1, errors: ["a"] }, { sent: 2, errors: ["b"] }])).toEqual({ sent: 3, errors: ["a", "b"] });
+  });
+});
+
+describe("instellingen van het eigen bedrijf", () => {
+  const query = () => { const filters: unknown[][] = []; const q = { filters, eq: (c: string, v: unknown) => { filters.push([c, v]); return q; }, gt: (c: string, v: unknown) => { filters.push([`${c}>`, v]); return q; } }; return q; };
+  it("met een bedrijf: uitdrukkelijk die rij", () => {
+    expect(ownSettings(query(), A).filters).toEqual([["tenant_id", A]]);
+  });
+  it("zonder bedrijf: geen vaste rij 1, de database bepaalt welke rij zichtbaar is", () => {
+    expect(ownSettings(query()).filters).toEqual([["id>", 0]]);
+  });
+
+  it("geen enkel bestand verwijst nog naar een vaste instellingenrij of 'de eerste rij'", () => {
+    const root = path.resolve(__dirname, "..");
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+      const file = path.join(dir, name);
+      return statSync(file).isDirectory() ? walk(file) : [file];
+    });
+    const offenders = walk(root)
+      .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.|[\\/]integrations[\\/]|bedrijven|[\\/]test[\\/]/.test(f))
+      .filter((f) => /from\((["'])settings\1\)[^;]{0,600}?(\.eq\((["'])id\3,\s*1\)|\.limit\(1\))/.test(readFileSync(f, "utf8")))
+      .map((f) => path.relative(root, f));
+    expect(offenders).toEqual([]);
+  });
+
+  it("de nummering telt per bedrijf en nooit meer op rij 1", () => {
+    const sql = readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0189_tenant_numbering.sql"), "utf8").replace(/--.*$/gm, "");
+    expect(sql).not.toMatch(/WHERE\s+id\s*=\s*1/i);
+    expect(sql).not.toMatch(/nextval\(/i);
+    expect(sql.match(/WHERE tenant_id\s*=\s*t\b/gi)?.length).toBeGreaterThanOrEqual(4);
+    expect(sql).toMatch(/RAISE EXCEPTION 'tenant_numbering: tellers wijken af/);
+  });
+});

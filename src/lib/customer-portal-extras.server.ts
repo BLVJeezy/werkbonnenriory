@@ -4,6 +4,7 @@
  * Automatic mails only run when switched on in settings.portal_automations (all off by default).
  */
 import { sameEmail } from "./customer-portal";
+import { ownSettings } from "./tenant-settings";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -161,7 +162,7 @@ export async function portalPaymentData(
   reference: string;
   qr: string | null;
 }> {
-  const { data: s } = await db.from("settings").select("company_name, company_iban, company_bic").limit(1).maybeSingle();
+  const { data: s } = await ownSettings(db.from("settings").select("company_name, company_iban, company_bic")).maybeSingle();
   const iban = String(s?.company_iban ?? "").replace(/\s/g, "").toUpperCase();
   if (!iban) throw new Error("Betaalgegevens zijn niet beschikbaar. Bekijk de factuur-PDF.");
   const { buildSepaQr, openAmount } = await import("./sepa-qr");
@@ -193,7 +194,7 @@ export const DEFAULT_AUTOMATIONS: PortalAutomations = {
 };
 
 export async function readPortalAutomations(db: Db): Promise<PortalAutomations> {
-  const { data } = await db.from("settings").select("id, portal_automations").limit(1).maybeSingle();
+  const { data } = await ownSettings(db.from("settings").select("id, portal_automations")).maybeSingle();
   const v = (data?.portal_automations ?? {}) as Partial<PortalAutomations>;
   return {
     appointment_reminder: v.appointment_reminder === true,
@@ -431,7 +432,7 @@ export async function portalAdminStats(db: Db, now = new Date()) {
 }
 
 export async function savePortalAutomations(db: Db, value: PortalAutomations) {
-  const { data } = await db.from("settings").select("id").limit(1).maybeSingle();
+  const { data } = await ownSettings(db.from("settings").select("id")).maybeSingle();
   if (!data?.id) throw new Error("Instellingen niet gevonden.");
   const { error } = await db.from("settings").update({ portal_automations: value }).eq("id", data.id);
   if (error) throw new Error("Opslaan mislukt.");

@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 import { destinationAddress } from "@/lib/address";
 import { branchAddress, branchesByProximity } from "@/lib/branches";
+import { ownSettings } from "@/lib/tenant-settings";
 
 const UA = "RioryWerkbonnen/1.0 (info@riory.be)";
 
@@ -62,7 +63,7 @@ async function nearestOrigin(supabase: any, destination: string, forcedBranchId?
     }
     return best;
   }
-  const { data: s } = await supabase.from("settings").select("base_address").eq("id", 1).single();
+  const { data: s } = await ownSettings(supabase.from("settings").select("base_address")).single();
   const a = s ? await geocode(s.base_address) : null;
   return { km: a ? await routeKm(a, b) : null, branchId: null, branchName: null };
 }

@@ -29,6 +29,7 @@ import { sendWerkbonEmail } from '@/lib/werkbon-mail.functions';
 import { InvoicePaymentDetails } from '@/components/InvoicePaymentDetails';
 import { invoicePaymentReference } from '@/lib/invoice-payment-reference';
 import { CreditNoteSettle } from '@/components/CreditNoteSettle';
+import { ownSettings } from "@/lib/tenant-settings";
 
 export const Route = createFileRoute("/_authenticated/facturen")({
   head: () => ({ meta: [{ title: "Facturen — Riory Werkbonnen" }, { name: "description", content: "Riory-facturen opvolgen en verzenden via klantmail en Peppol." }, { property: "og:title", content: "Facturen — Riory Werkbonnen" }, { property: "og:description", content: "Riory-facturen opvolgen en verzenden via klantmail en Peppol." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -108,7 +109,7 @@ function Facturen() {
       const [w, i, s, a, o, allocs] = await Promise.all([
         supabase.from("work_orders").select("id, number, customer_name, signed_at, paid_amount, paid_at, vat_number, scheduled_date, scheduled_from, scheduled_until, activity_id, distance_km, vat_rate, warranty, no_invoice, subcontract_auto, time_entries(started_at, ended_at), materials(quantity, unit_price), technicians!work_orders_technician_id_fkey(name)").eq("status", "afgetekend").is("contract_id", null).order("signed_at", { ascending: false }),
         supabase.from("invoices").select("*").order("created_at", { ascending: false }),
-        supabase.from("settings").select("*").eq("id", 1).single(),
+        ownSettings(supabase.from("settings").select("*")).single(),
         supabase.from("activities").select("id, hourly_rate"),
         supabase.from("document_deliveries").select("document_id, document_open_events(opened_at)").in("document_type", ["factuur", "creditnota", "herinnering"]).not("sent_at", "is", null).order("created_at", { ascending: false }).limit(1000),
         supabase.from("credit_note_allocations").select("id, credit_note_id, invoice_id, allocation_type, amount, allocated_date").is("reversed_at", null),

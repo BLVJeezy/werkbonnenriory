@@ -6,6 +6,7 @@ import { INVOICE_MAILBOX_KEY, INVOICE_MAILBOX_ADDRESS, assertInvoiceMailbox } fr
 import { accountantWarnings, attachmentBatches, monthsInPeriod, normalizePeriod, periodLabel, periodSlug, ublFilename } from "@/lib/accountant-package";
 import { depreciationByYear, depreciationSchedule, missingDeprParams } from "@/lib/finance";
 import { statements, trialBalance, isBalanced } from "@/lib/boekhouding";
+import { ownSettings } from "@/lib/tenant-settings";
 
 type Ctx = { supabase: any; userId: string };
 /** The UI sends a start and end date; normalizePeriod explains what is wrong when they are not usable. onlyNew = only documents not yet sent to the accountant. */
@@ -94,10 +95,9 @@ export const checkAccountantPackage = createServerFn({ method: "POST" })
 const b64 = (s: string) => { const u = new TextEncoder().encode(s); let o = ""; for (let i = 0; i < u.length; i += 8192) o += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(o); };
 const file = (name: string, contentType: string, contentBytes: string) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name, contentType, contentBytes });
 
-async function mailer() {
+async function mailer(userId: string) {
   const { getConnectionKeyForUser } = await import("@/lib/appUserConnections.server");
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: admins } = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin");
+  const admins = await (await import("./tenant.server")).tenantAdmins({ userId });
   let key: string | null = null;
   for (const a of admins ?? []) { key = await getConnectionKeyForUser(a.user_id, INVOICE_MAILBOX_KEY); if (key) break; }
   if (!key) throw new Error(`Koppel eerst de mailbox ${INVOICE_MAILBOX_ADDRESS}`);
@@ -144,13 +144,13 @@ export const sendAccountantPackage = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { supabase } = context;
-    const { data: s } = await supabase.from("settings").select("*").eq("id", 1).single();
+    const { data: s } = await ownSettings(supabase.from("settings").select("*")).single();
     const mailTo = s?.accountant_email?.trim();
     if (!mailTo) throw new Error("Vul eerst het e-mailadres van de boekhouder in");
     const { from, to, onlyNew } = data;
     const label = periodLabel(from, to);
     const d = await loadPeriod(context, from, to, onlyNew);
-    const send = await mailer();
+    const send = await mailer(context.userId);
 
     // Prepare every source document before sending anything; no silent omission.
     const { accountantSalesUbl, accountantPurchaseUbl } = await import('./accountant-documents.server');
@@ -231,11 +231,11 @@ export const sendInvoiceToAccountant = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { supabase } = context;
-    const { data: s } = await supabase.from("settings").select("*").eq("id", 1).single();
+    const { data: s } = await ownSettings(supabase.from("settings").select("*")).single();
     const mailTo = s?.accountant_email?.trim();
     if (!mailTo) throw new Error("Vul eerst het e-mailadres van de boekhouder in");
     const { accountantSalesUbl, accountantPurchaseUbl } = await import('./accountant-documents.server');
-    const send = await mailer();
+    const send = await mailer(context.userId);
     let name: string;
     let attachment: unknown;
     if (data.kind === "sales") {
@@ -277,7 +277,7 @@ export const downloadInvoiceUbl = createServerFn({ method: "POST" })
       const label = inv.kind === "creditnota" ? "Creditnota" : "Factuur";
       return { xml, filename: ublFilename("Verkoop", label, inv.number) };
     }
-    const { data: s } = await supabase.from("settings").select("company_name, company_vat,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone").eq("id", 1).single();
+    const { data: s } = await ownSettings(supabase.from("settings").select("company_name, company_vat,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone")).single();
     const { data: p, error } = await supabase.from("purchase_invoices").select("*").eq("id", data.id).single();
     if (error || !p) throw new Error("Aankoopfactuur niet gevonden");
     const buyer = { name: s?.company_name || "Riory BV", vat: s?.company_vat || "BE0840931404", profile: companyProfile(s) };

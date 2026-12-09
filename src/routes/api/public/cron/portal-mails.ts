@@ -12,8 +12,10 @@ export const Route = createFileRoute("/api/public/cron/portal-mails")({
         const { processPortalAutomations } = await import("@/lib/customer-portal-extras.server");
         const { sendViaRioryMailbox } = await import("@/lib/customer-portal.server");
         try {
-          const result = await processPortalAutomations(supabaseAdmin, (to, subject, text) =>
-            sendViaRioryMailbox(supabaseAdmin, to, subject, text),
+          // Het klantportaal bestaat alleen bij Riory.
+          const { runForHomeTenant } = await import("@/lib/tenant.server");
+          const result = await runForHomeTenant(supabaseAdmin, (db) =>
+            processPortalAutomations(db, (to, subject, text) => sendViaRioryMailbox(db, to, subject, text)),
           );
           return Response.json(result, { status: result.errors.length ? 502 : 200 });
         } catch (e) {

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { euro } from "@/lib/billing";
 import { renameActivity } from "@/lib/activity-name";
+import { ownSettings } from "@/lib/tenant-settings";
 
 export function TarievenBeheer() {
   const qc = useQueryClient();
@@ -18,7 +19,7 @@ export function TarievenBeheer() {
     queryFn: async () => {
       const [a, s] = await Promise.all([
         supabase.from("activities").select("*").order("name"),
-        supabase.from("settings").select("*").eq("id", 1).single(),
+        ownSettings(supabase.from("settings").select("*")).single(),
       ]);
       return { acts: a.data ?? [], settings: s.data };
     },
@@ -38,7 +39,7 @@ export function TarievenBeheer() {
   }
 
   async function saveSetting(patch: { base_address?: string; km_rate?: number }) {
-    const { error } = await supabase.from("settings").update(patch).eq("id", 1);
+    const { error } = await ownSettings(supabase.from("settings").update(patch));
     if (error) toast.error(error.message);
     else toast.success("Opgeslagen");
     refresh();

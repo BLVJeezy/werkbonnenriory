@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { getRequest } from '@tanstack/react-start/server';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { newsletterAiInput, newsletterAiError } from './newsletter-ai';
+import { ownSettings } from "@/lib/tenant-settings";
 
 export const generateNewsletter = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
@@ -9,7 +10,7 @@ export const generateNewsletter = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) => {
     const { data: admin, error } = await context.supabase.rpc('is_admin_or_marketing');
     if (error || !admin) throw new Error('Alleen de beheerder kan nieuwsbrieven genereren.');
-    const { data: settings, error: settingsError } = await context.supabase.from('settings').select('newsletter_ai_denial').eq('id', 1).single();
+    const { data: settings, error: settingsError } = await ownSettings(context.supabase.from('settings').select('newsletter_ai_denial')).single();
     if (settingsError) throw new Error('AI-toegang kon niet gecontroleerd worden.');
     if (settings?.newsletter_ai_denial) {
       const blocked = settings.newsletter_ai_denial as { message?: string };
@@ -25,7 +26,7 @@ export const generateNewsletter = createServerFn({ method: 'POST' })
         const body = await response.clone().json().catch(() => null);
         failure = newsletterAiError(body, response.status);
         if (failure.providerDenied) {
-          const { error: persistError } = await context.supabase.from('settings').update({ newsletter_ai_denial: { message: failure.message, status: 403, at: new Date().toISOString() } }).eq('id', 1);
+          const { error: persistError } = await ownSettings(context.supabase.from('settings').update({ newsletter_ai_denial: { message: failure.message, status: 403, at: new Date().toISOString() } }));
           if (persistError) throw new Error('AI-toegang geweigerd; blokkering kon niet bewaard worden.');
         }
       });
@@ -36,7 +37,7 @@ export const generateNewsletter = createServerFn({ method: 'POST' })
         if (!res.ok || !b64) {
           const f = newsletterAiError(body, res.status);
           imageError = `Afbeelding niet gemaakt: ${f.message}`;
-          if (f.providerDenied) await context.supabase.from('settings').update({ newsletter_ai_denial: { message: f.message, status: 403, at: new Date().toISOString() } }).eq('id', 1);
+          if (f.providerDenied) await ownSettings(context.supabase.from('settings').update({ newsletter_ai_denial: { message: f.message, status: 403, at: new Date().toISOString() } }));
         } else {
           const name = `${crypto.randomUUID()}.png`;
           const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));

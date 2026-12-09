@@ -76,8 +76,7 @@ export const mailCustomerVideo = createServerFn({ method: "POST" })
       ? await context.supabase.from("customers").select("name").eq("id", wo.customer_id).maybeSingle()
       : { data: null };
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: admins } = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin");
+    const admins = await (await import("./tenant.server")).tenantAdmins({ userId: context.userId });
     let key: string | null = null;
     for (const a of admins ?? []) {
       key = await getConnectionKeyForUser(a.user_id, WERKBON_MAILBOX_KEY);

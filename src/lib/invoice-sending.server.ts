@@ -6,6 +6,7 @@ import { WERKBON_MAIL_SCOPES } from './outlook-scopes';
 import { INVOICE_MAILBOX_KEY, INVOICE_MAILBOX_ADDRESS, assertInvoiceMailbox } from './mail-senders';
 import { getConnectionKeyForUser } from './appUserConnections.server';
 import { deliverInvoice,invoiceMail,invoiceMailWithCc,OKIOKI_INVOICE_EMAIL } from './invoice-delivery';
+import { ownSettings } from "@/lib/tenant-settings";
 const SENDER_PEPPOL_ID='0208:0840931404';
 const PEPPYRUS_BASE = () => process.env['PEPPYRUS_LIVE'] === 'true' ? 'https://api.peppyrus.be/v1' : 'https://api.test.peppyrus.be/v1';
 /** The Peppol address this Peppyrus account sends from (isSender), e.g. 9925:BE0840931404; falls back to the 0208 constant. Never throws. */
@@ -22,7 +23,7 @@ const b64 = (bytes: Uint8Array) => { let s = ""; for (const b of bytes) s += Str
 
 export async function pdfData(supabase: any, inv: any): Promise<InvoicePdfData> {
   const [{ data: s }, { data: wo }] = await Promise.all([
-    supabase.from("settings").select("*").eq("id", 1).single(),
+    ownSettings(supabase.from("settings").select("*")).single(),
     inv.work_order_id ? supabase.from("work_orders").select("number").eq("id", inv.work_order_id).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   let extra: { title: string; reference: string } | null = null;
@@ -45,9 +46,8 @@ export async function pdfData(supabase: any, inv: any): Promise<InvoicePdfData> 
 }
 
 // ---- Mail via the dedicated invoice mailbox ----
-async function sendMail(to: string, number: string, contentBytes: string, format: "pdf" | "ubl", label = "Factuur", payload?: unknown) {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: admins } = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin");
+async function sendMail(tenantId: string | null | undefined, to: string, number: string, contentBytes: string, format: "pdf" | "ubl", label = "Factuur", payload?: unknown) {
+  const admins = await (await import("./tenant.server")).tenantAdmins({ tenantId });
   let key: string | null = null;
   for (const a of admins ?? []) { key = await getConnectionKeyForUser(a.user_id, INVOICE_MAILBOX_KEY); if (key) break; }
   if (!key) throw new Error(`Koppel eerst de mailbox ${INVOICE_MAILBOX_ADDRESS}`);
@@ -82,7 +82,7 @@ export async function sendOne(supabase: any, inv: any) {
   inv = claimed;
   try {
     const d = await pdfData(supabase, inv);
-    const { data: s } = await supabase.from("settings").select("peppol_active").eq("id", 1).maybeSingle();
+    const { data: s } = await ownSettings(supabase.from("settings").select("peppol_active")).maybeSingle();
     const peppolActive = Boolean(s?.peppol_active);
     const label = inv.kind === "creditnota" ? "Creditnota" : "Factuur";
     const { createInvoicePdf } = await import("@/lib/invoice-pdf");
@@ -103,9 +103,9 @@ export async function sendOne(supabase: any, inv: any) {
         const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, to, pdf);
         const { isFullyPaid } = await import("@/lib/invoice");
         const payload = invoiceMailWithCc(to, d.number, pdf, ubl, label, tracking.url, isFullyPaid(d.total, d.paidAmount), !peppolActive, d.company.profile);
-        await tracking.send(() => sendMail(to, d.number, pdf, "pdf", label, payload));
+        await tracking.send(() => sendMail(inv.tenant_id, to, d.number, pdf, "pdf", label, payload));
       },
-      sendUbl: (to) => sendMail(to, d.number, ubl, "ubl", label),
+      sendUbl: (to) => sendMail(inv.tenant_id, to, d.number, ubl, "ubl", label),
       record: async (leg) => {
         const { error } = await supabase.from("invoices").update({ [leg === "pdf" ? "pdf_sent_at" : "okioki_sent_at"]: new Date().toISOString() }).eq("id", inv.id);
         if (error) throw new Error(error.message);

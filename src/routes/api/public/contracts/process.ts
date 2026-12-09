@@ -4,5 +4,6 @@ export const Route=createFileRoute('/api/public/contracts/process')({server:{han
  const denied=await authenticateCronRequest(request);if(denied)return denied;
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
  const {processContractBilling}=await import('@/lib/contract-billing.server');
- return Response.json(await processContractBilling(supabaseAdmin));
+ const {runPerTenant,mergeResults}=await import('@/lib/tenant.server');
+ return Response.json(mergeResults(await runPerTenant(supabaseAdmin,(db)=>processContractBilling(db))));
 }}}});

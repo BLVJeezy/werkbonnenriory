@@ -44,6 +44,7 @@ import { materialChoices } from '@/lib/material-options';
 import { InsuranceReportPanel } from '@/components/InsuranceReportPanel';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { completionView, type CompletionChoice } from '@/lib/work-order-completion-view';
+import { ownSettings } from "@/lib/tenant-settings";
 
 export const Route = createFileRoute("/_authenticated/werkbonnen/$id")({
   head: () => ({ meta: [{ title: "Werkbon — Riory" }, { name: "description", content: "Klant en werfadres, tijdregistratie, materialen en aftekenen van een Riory-werkbon." }, { property: "og:title", content: "Werkbon — Riory" }, { property: "og:description", content: "Klant en werfadres, tijdregistratie, materialen en aftekenen van een Riory-werkbon." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -66,7 +67,7 @@ function Detail() {
         supabase.from("technicians").select("*").order("name"),
         supabase.from("products").select("*").order("name"),
         supabase.from("activities").select("*").order("name"),
-        supabase.from("settings").select("*").eq("id", 1).single(),
+        ownSettings(supabase.from("settings").select("*")).single(),
       ]);
       // Vrij beroep van de gekoppelde klant: die klant krijgt altijd 21% btw, ook met een btw-nummer.
       const cid = (w.data as { customer_id?: string | null } | null)?.customer_id;

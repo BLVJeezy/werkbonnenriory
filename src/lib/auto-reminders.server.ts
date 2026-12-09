@@ -2,6 +2,7 @@ import { companyProfile } from "./company-profile";
 import type { Json } from '@/integrations/supabase/types';
 import { brandedBody } from './mail-html';
 import { brusselsDate, buildReminder, type ReminderInvoice } from './payment-reminders';
+import { ownSettings } from "@/lib/tenant-settings";
 
 const b64 = (bytes: Uint8Array) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
 
@@ -12,7 +13,7 @@ const b64 = (bytes: Uint8Array) => { let s = ''; for (const b of bytes) s += Str
  */
 export async function processAutoReminders(supabaseAdmin: any) {
   const today = brusselsDate();
-  const { data: settings, error: sErr } = await supabaseAdmin.from('settings').select('*').eq('id', 1).single();
+  const { data: settings, error: sErr } = await ownSettings(supabaseAdmin.from('settings').select('*')).single();
   if (sErr || !settings) throw new Error(sErr?.message ?? 'Instellingen ontbreken');
   const { data: invoices, error } = await supabaseAdmin.from('invoices').select('*')
     .neq('kind', 'creditnota').not('pdf_sent_at', 'is', null).lt('due_date', today).limit(200);

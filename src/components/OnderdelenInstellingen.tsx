@@ -5,20 +5,21 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { MODULES, OPTIONS, disabledModules, modulePatch, type ModuleKey } from "@/lib/modules";
 import { MODULES_QUERY_KEY } from "@/lib/use-modules";
+import { ownSettings } from "@/lib/tenant-settings";
 
 export function OnderdelenInstellingen() {
   const qc = useQueryClient();
   const { data: stored } = useQuery({
     queryKey: [...MODULES_QUERY_KEY, "beheer"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("settings").select("disabled_modules").eq("id", 1).single();
+      const { data, error } = await ownSettings(supabase.from("settings").select("disabled_modules")).single();
       if (error) throw error;
       return data.disabled_modules;
     },
   });
 
   async function toggle(key: ModuleKey, label: string, on: boolean) {
-    const { error } = await supabase.from("settings").update(modulePatch(stored, key, on)).eq("id", 1);
+    const { error } = await ownSettings(supabase.from("settings").update(modulePatch(stored, key, on)));
     if (error) toast.error(error.message);
     else toast.success(on ? `${label} staat weer aan` : `${label} is verborgen`);
     await qc.invalidateQueries({ queryKey: MODULES_QUERY_KEY });

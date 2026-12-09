@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { bookableAccounts, learnedAccount, lineKey, type BookingRule } from './purchase-booking';
 import type { PurchaseLine } from './purchase-invoice';
+import { ownSettings } from "@/lib/tenant-settings";
 
 type Ctx = { supabase: any; userId: string };
 async function assertAdmin({ supabase, userId }: Ctx) {
@@ -138,7 +139,7 @@ export const importFromPeppyrus = createServerFn({ method: 'POST' }).middleware(
 export const sendPeppyrusTestInvoice = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context);
-    const { data: s } = await context.supabase.from('settings').select('company_name,company_vat,company_iban,company_bic').eq('id', 1).single();
+    const { data: s } = await ownSettings(context.supabase.from('settings').select('company_name,company_vat,company_iban,company_bic')).single();
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' });
     const { peppolTestInvoiceData, peppolTestInvoiceUbl, PEPPOL_INVOICE_PROCESS, PEPPOL_INVOICE_DOCUMENT } = await import('./peppol-test-invoice');
     const data = peppolTestInvoiceData({

@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CustomerPicker } from "@/components/CustomerPicker";
 import { SearchSelect } from "@/components/SearchSelect";
 import { QuickCustomer } from "@/components/QuickCustomer";
+import { ownSettings } from "@/lib/tenant-settings";
 
 type Line = { kind: "line"; title: string; detail: string; quantity: string; unit: string; unitPrice: string; vatRate: string; discount: string };
 type Title = { kind: "title"; title: string; hidePrice: boolean };
@@ -62,7 +63,7 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
   const { data: customers = [] } = useQuery({ queryKey: ["customers"], enabled: open, queryFn: () => allCustomers(supabase) });
   const { data: products = [] } = useQuery({ queryKey: ["products-invoice"], enabled: open, queryFn: async () => (await supabase.from("products").select("*").order("name")).data ?? [] });
   const { data: activities = [] } = useQuery({ queryKey: ["activities-invoice"], enabled: open, queryFn: async () => (await supabase.from("activities").select("id, name, hourly_rate").order("name")).data ?? [] });
-  const { data: settings } = useQuery({ queryKey: ["settings"], enabled: open, queryFn: async () => (await supabase.from("settings").select("km_rate, base_address").eq("id", 1).single()).data });
+  const { data: settings } = useQuery({ queryKey: ["settings"], enabled: open, queryFn: async () => (await ownSettings(supabase.from("settings").select("km_rate, base_address")).single()).data });
   const kmRate = Number(settings?.km_rate ?? 0);
 
   const parsed = useMemo(() => {

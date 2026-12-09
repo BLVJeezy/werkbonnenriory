@@ -9,7 +9,9 @@ export const Route = createFileRoute('/api/public/aankoopfacturen/peppol')({
     try {
       const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
       const { receivePeppolInvoices } = await import('@/lib/peppol-receive.server');
-      const result = await receivePeppolInvoices(supabaseAdmin);
+      // De Peppol-sleutel is er één voor de hele app (Riory): nooit voor een ander bedrijf inlezen.
+      const { runForHomeTenant } = await import('@/lib/tenant.server');
+      const result = await runForHomeTenant(supabaseAdmin, (db) => receivePeppolInvoices(db));
       return Response.json({ imported: result.imported, skipped: result.skipped, errors: result.errors.length }, { status: result.errors.length ? 500 : 200 });
     } catch {
       console.error('Automatische Peppol-ontvangst mislukt');

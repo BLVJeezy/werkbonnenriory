@@ -4539,6 +4539,33 @@ export type Database = {
           },
         ]
       }
+      tenant_counters: {
+        Row: {
+          name: string
+          tenant_id: string
+          value: number
+        }
+        ComputedFields: never
+        Insert: {
+          name: string
+          tenant_id: string
+          value?: number
+        }
+        Update: {
+          name?: string
+          tenant_id?: string
+          value?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tenant_counters_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tenants: {
         Row: {
           contact_email: string
@@ -7048,6 +7075,10 @@ export type Database = {
       my_technician_id: { Args: Record<PropertyKey, never>; Returns: string }
       next_invoice_number: { Args: Record<PropertyKey, never>; Returns: string }
       next_quote_number: { Args: Record<PropertyKey, never>; Returns: string }
+      next_tenant_number: {
+        Args: { p_name: string; p_tenant: string }
+        Returns: number
+      }
       owns_company: { Args: { _company: string }; Returns: boolean }
       owns_competitor: { Args: { _c: string }; Returns: boolean }
       owns_fin_invoice: { Args: { _inv: string }; Returns: boolean }

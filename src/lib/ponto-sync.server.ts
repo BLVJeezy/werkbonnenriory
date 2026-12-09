@@ -2,13 +2,14 @@ import { decryptConnectionKey } from "./connectionKeyCrypto.server";
 import { matchInvoice, type PontoTransaction } from "./ponto-match";
 import { matchPurchasePayment } from './purchase-payment';
 import { storePontoTransactions } from './ponto-store';
+import { ownSettings } from "@/lib/tenant-settings";
 
 const API = "https://api.myponto.com";
 
 type PontoCredentials = { clientId: string; clientSecret: string };
 
 async function getCredentials(supabase: any): Promise<PontoCredentials | null> {
-  const { data: s } = await supabase.from("settings").select("ponto_client_ciphertext").eq("id", 1).single();
+  const { data: s } = await ownSettings(supabase.from("settings").select("ponto_client_ciphertext")).single();
   if (!s?.ponto_client_ciphertext) return null;
   const raw = decryptConnectionKey(s.ponto_client_ciphertext);
   const [clientId, clientSecret] = raw.split("\n");
@@ -106,6 +107,6 @@ export async function syncPontoPayments(supabase: any) {
       if (applied) { matched.push(inv.number); usedKeys.add(tx.key); }
     }
   }
-  await supabase.from("settings").update({ ponto_last_sync: new Date().toISOString() }).eq("id", 1);
+  await ownSettings(supabase.from("settings").update({ ponto_last_sync: new Date().toISOString() }));
   return { checked: open.length + payable.length, matched, purchaseMatched };
 }

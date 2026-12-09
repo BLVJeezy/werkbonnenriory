@@ -1,8 +1,9 @@
 import { decryptConnectionKey } from "@/lib/connectionKeyCrypto.server";
+import { ownSettings } from "@/lib/tenant-settings";
 
 const API = "https://api.myponto.com";
 async function token(db: any) {
-  const { data, error } = await db.from("settings").select("ponto_client_ciphertext").eq("id", 1).single();
+  const { data, error } = await ownSettings(db.from("settings").select("ponto_client_ciphertext")).single();
   if (error || !data?.ponto_client_ciphertext) throw new Error("Koppel Ponto eerst bij Facturen");
   const [id, secret] = decryptConnectionKey(data.ponto_client_ciphertext).split("\n");
   if (!id || !secret) throw new Error("Ponto-koppeling onvolledig");

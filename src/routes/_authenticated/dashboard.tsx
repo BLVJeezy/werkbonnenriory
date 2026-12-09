@@ -25,6 +25,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { simplaDashboardProducts } from "@/lib/simpla-product-revenue.functions";
 import { groupOmzet, groupWeekOmzet, manualInvoiceRows, type InvoiceOmzetRow } from "@/lib/dashboard";
 import { closedDashboardRange, closedWeekRange, dailyOmzetRange, dashboardToday, lastClosedMonth, lastClosedWeek } from "@/lib/dashboard-period";
+import { ownSettings } from "@/lib/tenant-settings";
 import {
   ResponsiveContainer,
   BarChart,
@@ -54,14 +55,14 @@ function Dashboard() {
   const role = useRole();
   const qc = useQueryClient();
   const [groupsBusy, setGroupsBusy] = useState(false);
-  const { data: groupSettings } = useQuery({ queryKey: ["dashboard-product-groups"], enabled: role === "admin", queryFn: async () => { const { data, error } = await supabase.from("settings").select("dashboard_product_groups").eq("id", 1).single(); if (error) throw error; return data; } });
+  const { data: groupSettings } = useQuery({ queryKey: ["dashboard-product-groups"], enabled: role === "admin", queryFn: async () => { const { data, error } = await ownSettings(supabase.from("settings").select("dashboard_product_groups")).single(); if (error) throw error; return data; } });
   const groups = visibleProductGroups(groupSettings?.dashboard_product_groups);
   const chooseGroup = async (key: string, on: boolean) => {
     const selected = new Set(groups.map((group) => group.key));
     if (on) selected.add(key); else selected.delete(key);
     setGroupsBusy(true);
     try {
-      const { error } = await supabase.from("settings").update({ dashboard_product_groups: PRODUCT_GROUPS.map((group) => group.key).filter((value) => selected.has(value)) }).eq("id", 1);
+      const { error } = await ownSettings(supabase.from("settings").update({ dashboard_product_groups: PRODUCT_GROUPS.map((group) => group.key).filter((value) => selected.has(value)) }));
       if (error) throw error;
       await qc.invalidateQueries({ queryKey: ["dashboard-product-groups"] });
     } catch { toast.error("Productgroepen konden niet worden opgeslagen"); }
@@ -117,7 +118,7 @@ function Dashboard() {
       const early = new Date(`${omzetFrom}T12:00:00Z`); early.setUTCDate(early.getUTCDate() - 60);
       const [w, s, a] = await Promise.all([
         supabase.from("work_orders").select("id, scheduled_date, signed_at, paid_amount, activity_id, distance_km, vat_rate, warranty, no_invoice, no_intervention, time_entries(started_at, ended_at), materials(quantity, unit_price)").eq("status", "afgetekend").eq("no_invoice", false).gte("signed_at", early.toISOString()).limit(5000),
-        supabase.from("settings").select("km_rate").eq("id", 1).single(),
+        ownSettings(supabase.from("settings").select("km_rate")).single(),
         supabase.from("activities").select("id, hourly_rate, no_intervention_fee"),
       ]);
       if (w.error) throw w.error;

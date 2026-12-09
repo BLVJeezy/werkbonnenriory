@@ -1,3 +1,4 @@
+import { ownSettings } from "./tenant-settings";
 /**
  * Eén leespunt voor de contactgegevens van het bedrijf (adres, mail, website, telefoon).
  * Een leeg of ontbrekend veld valt terug op de waarde die vandaag vast in de documenten staat,
@@ -53,19 +54,21 @@ export const companyStreetLine = (p: CompanyProfile) => `${p.street} ${p.houseNu
 /** "Natveld 47, 3740 Bilzen" */
 export const companyAddressLine = (p: CompanyProfile) => `${companyStreetLine(p)}, ${p.postalCode} ${p.city}`;
 
-type SettingsReader = { from: (table: "settings") => { select: (columns: string) => { eq: (column: string, value: number) => { maybeSingle: () => PromiseLike<{ data: unknown }> } } } };
+type SettingsQuery = { maybeSingle: () => PromiseLike<{ data: unknown }> };
+type SettingsReader = { from: (table: "settings") => { select: (columns: string) => SettingsQuery } };
 
 /**
  * Leest de bedrijfsgegevens voor een document. Lukt het lezen niet, dan gelden de vaste waarden:
  * een document mag nooit mislukken of blijven hangen omdat deze gegevens niet opgehaald konden worden.
  */
-export async function loadCompanyProfile(client: unknown): Promise<CompanyProfile> {
+export async function loadCompanyProfile(client: unknown, tenantId?: string | null): Promise<CompanyProfile> {
   try {
-    const { data } = await (client as SettingsReader)
-      .from("settings")
-      .select("company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone")
-      .eq("id", 1)
-      .maybeSingle();
+    const { data } = await ownSettings(
+      (client as SettingsReader)
+        .from("settings")
+        .select("company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone"),
+      tenantId,
+    ).maybeSingle();
     return companyProfile(data as CompanyProfileSource | null);
   } catch {
     return companyProfile(null);

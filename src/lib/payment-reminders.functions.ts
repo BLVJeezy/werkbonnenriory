@@ -6,6 +6,7 @@ import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 import { brusselsDate, buildReminder, type ReminderInvoice } from './payment-reminders';
+import { ownSettings } from "@/lib/tenant-settings";
 
 const input = z.object({ invoiceId: z.string().uuid(), stage: z.union([z.literal(1), z.literal(2), z.literal(3)]), debtorKind: z.enum(['consumer', 'business']), termsAccepted: z.boolean(), undisputed: z.boolean() });
 type Input = z.infer<typeof input>;
@@ -17,7 +18,7 @@ async function admin(ctx: Ctx) {
 async function documentFor(ctx: Ctx, i: Input) {
   const [inv, settings, credit, history] = await Promise.all([
     ctx.supabase.from('invoices').select('*').eq('id', i.invoiceId).single(),
-    ctx.supabase.from('settings').select('*').eq('id', 1).single(),
+    ownSettings(ctx.supabase.from('settings').select('*')).single(),
     ctx.supabase.from('invoices').select('total').eq('credit_for', i.invoiceId).eq('kind', 'creditnota'),
     ctx.supabase.from('invoice_reminders').select('*').eq('invoice_id', i.invoiceId).order('stage'),
   ]);
@@ -45,12 +46,14 @@ export const sendPaymentReminder = createServerFn({ method: 'POST' }).middleware
   const document = await documentFor(context, data);
   if (await fingerprint(document) !== data.fingerprint) throw new Error('Saldo of gegevens gewijzigd. Open opnieuw het voorbeeld vóór verzending.');
   // Mail connection/PDF preflight occurs before claiming, so failures here are safe to try again.
-  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+  const { supabaseAdmin: fullAccess } = await import('@/integrations/supabase/client.server');
+  const { resolveTenantId, tenantAdmins, tenantDb } = await import('./tenant.server');
+  const tenantId = await resolveTenantId({ userId: context.userId });
+  const supabaseAdmin = tenantDb(fullAccess, tenantId);
   const { getConnectionKeyForUser } = await import('./appUserConnections.server');
   const { WERKBON_MAILBOX_KEY } = await import('./werkbon-mailbox.functions');
   const { WERKBON_MAIL_SCOPES } = await import('./outlook-scopes');
-  const { data: admins, error: adminsError } = await supabaseAdmin.from('user_roles').select('user_id').eq('role', 'admin');
-  if (adminsError) throw new Error(adminsError.message);
+  const admins = await tenantAdmins({ tenantId });
   let key: string | null = null;
   for (const a of admins ?? []) { key = await getConnectionKeyForUser(a.user_id, WERKBON_MAILBOX_KEY); if (key) break; }
   if (!key) throw new Error('Koppel eerst de mailbox info@riory.be.');

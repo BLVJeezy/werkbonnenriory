@@ -5,6 +5,7 @@ import { canExportPurchase } from '@/lib/purchase-payment';
 import { paymentCommunication, creditorBank } from '@/lib/purchase-booking';
 import { syncSupplierPaymentMethod } from './supplier-payment';
 import { z } from 'zod';
+import { ownSettings } from "@/lib/tenant-settings";
 
 type Ctx = { supabase: any; userId: string };
 
@@ -162,7 +163,7 @@ export const paymentFile = createServerFn({ method: "POST" })
     const bankOf = (r: any) => creditorBank(r, supById.get(r.supplier_id) as any);
     const missing = rows.filter((r: any) => !bankOf(r).iban || !r.due_date || !(Number(r.total) > 0));
     if (missing.length) throw new Error(`Onvolledige facturen: ${missing.map((r: any) => r.invoice_number ?? r.supplier_name).join(", ")} (IBAN, vervaldag en bedrag vereist)`);
-    const { data: s } = await context.supabase.from("settings").select("company_name, company_iban, company_bic").eq("id", 1).single();
+    const { data: s } = await ownSettings(context.supabase.from("settings").select("company_name, company_iban, company_bic")).single();
     if (!s?.company_iban) throw new Error("Vul eerst het IBAN van Riory in bij de factuurinstellingen");
     const { buildPain001 } = await import("@/lib/pain001");
     const messageId = `RIORY-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 8)}`;

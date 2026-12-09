@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import type { BankInvoice } from "@/lib/bank-link";
+import { ownSettings } from "@/lib/tenant-settings";
 
 type Ctx = { supabase: any; userId: string };
 
@@ -20,9 +21,9 @@ export const savePontoCredentials = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { encryptConnectionKey } = await import("@/lib/connectionKeyCrypto.server");
-    const { error } = await context.supabase.from("settings").update({
+    const { error } = await ownSettings(context.supabase.from("settings").update({
       ponto_client_ciphertext: encryptConnectionKey(`${data.clientId}\n${data.clientSecret}`),
-    }).eq("id", 1);
+    }));
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });
@@ -31,7 +32,7 @@ export const disconnectPonto = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context);
-    const { error } = await context.supabase.from("settings").update({ ponto_client_ciphertext: null, ponto_last_sync: null }).eq("id", 1);
+    const { error } = await ownSettings(context.supabase.from("settings").update({ ponto_client_ciphertext: null, ponto_last_sync: null }));
     if (error) throw new Error(error.message);
     return { ok: true as const };
   });
@@ -40,7 +41,7 @@ export const pontoStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context);
-    const { data: s } = await context.supabase.from("settings").select("ponto_client_ciphertext, ponto_last_sync").eq("id", 1).single();
+    const { data: s } = await ownSettings(context.supabase.from("settings").select("ponto_client_ciphertext, ponto_last_sync")).single();
     return { connected: Boolean(s?.ponto_client_ciphertext), lastSync: s?.ponto_last_sync ?? null };
   });
 

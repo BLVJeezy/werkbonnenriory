@@ -11,6 +11,7 @@ import { WERKBON_MAIL_SCOPES } from "@/lib/outlook-scopes";
 import { WERKBON_MAILBOX_KEY } from "@/lib/werkbon-mailbox.functions";
 import { getConnectionKeyForUser } from "@/lib/appUserConnections.server";
 import { PRODUCT_PHOTO_BUCKET, productPhotoPaths } from "./product-photos";
+import { ownSettings } from "@/lib/tenant-settings";
 
 type Ctx = { supabase: any; userId: string };
 
@@ -21,9 +22,11 @@ async function assertAdmin({ supabase, userId }: Ctx) {
 
 const b64 = (bytes: Uint8Array) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
 
-async function sendMail(to: string, subject: string, body: string, attachment: { name: string; contentType: string; contentBytes: string }) {
+async function sendMail(userId: string, to: string, subject: string, body: string, attachment: { name: string; contentType: string; contentBytes: string }) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: admins } = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin");
+  const { resolveTenantId, tenantAdmins } = await import("./tenant.server");
+  const tenantId = await resolveTenantId({ userId });
+  const admins = await tenantAdmins({ tenantId });
   let key: string | null = null;
   for (const a of admins ?? []) { key = await getConnectionKeyForUser(a.user_id, WERKBON_MAILBOX_KEY); if (key) break; }
   if (!key) throw new Error("Koppel eerst de mailbox info@riory.be");
@@ -32,7 +35,7 @@ async function sendMail(to: string, subject: string, body: string, attachment: {
     gatewayBaseUrl: "https://connector-gateway.lovable.dev", connectionAPIKey: key, connectorId: "microsoft_outlook", path: "/me/sendMail",
     init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: {
       subject,
-      body: brandedBody(body, undefined, await loadCompanyProfile(supabaseAdmin)),
+      body: brandedBody(body, undefined, await loadCompanyProfile(supabaseAdmin, tenantId)),
       toRecipients: [{ emailAddress: { address: to } }],
       attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", ...attachment }],
     } }) },
@@ -43,7 +46,7 @@ async function sendMail(to: string, subject: string, body: string, attachment: {
 }
 
 async function quotePdfData(supabase: any, q: any): Promise<QuotePdfData> {
-  const { data: s } = await supabase.from("settings").select("*").eq("id", 1).single();
+  const { data: s } = await ownSettings(supabase.from("settings").select("*")).single();
   const productPhotos: Record<string, Uint8Array> = {};
   for (const path of productPhotoPaths((q.lines as InvoiceLine[]).flatMap(l => l.photoPaths ?? []))) {
     const { data: file, error } = await supabase.storage.from(PRODUCT_PHOTO_BUCKET).download(path);
@@ -221,7 +224,7 @@ async function renderInsuranceReport(context: Ctx, workOrderId: string) {
     if (!wo) throw new Error("Werkbon niet gevonden");
     if (wo.status !== "afgetekend") throw new Error("Alleen van een afgewerkte werkbon kan een verslag gemaakt worden");
     const { report, customer, photos } = await workOrderReport(context.supabase, wo);
-    const { data: s } = await context.supabase.from("settings").select("company_name, company_vat,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone").eq("id", 1).single();
+    const { data: s } = await ownSettings(context.supabase.from("settings").select("company_name, company_vat,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone")).single();
     const today = new Date().toISOString().slice(0, 10);
     const { createQuotePdf } = await import("@/lib/quote-pdf");
     const pdf = await createQuotePdf({
@@ -247,7 +250,7 @@ export const sendInsuranceReport = createServerFn({ method: 'POST' })
   })
   .handler(async ({ data, context }) => {
     const pdf = await renderInsuranceReport(context, data.workOrderId);
-    await sendMail(data.email, 'Verslag voor de verzekering — Riory', 'Beste,\n\nIn bijlage vindt u het verslag van onze interventie voor uw verzekeringsdossier.\n\nMet vriendelijke groeten,\nRiory', { name: pdf.name, contentType: 'application/pdf', contentBytes: pdf.base64 });
+    await sendMail(context.userId, data.email, 'Verslag voor de verzekering — Riory', 'Beste,\n\nIn bijlage vindt u het verslag van onze interventie voor uw verzekeringsdossier.\n\nMet vriendelijke groeten,\nRiory', { name: pdf.name, contentType: 'application/pdf', contentBytes: pdf.base64 });
     return { accepted: true };
   });
 
@@ -293,7 +296,7 @@ export const bestekFromWorkOrder = createServerFn({ method: "POST" })
 /** Renders either a standard/insurance quote PDF or an airtight Riory maintenance contract PDF when kind === "contract". */
 async function renderQuotePdfBytes(supabase: any, q: any): Promise<Uint8Array> {
   if (q.kind === "contract") {
-    const { data: s } = await supabase.from("settings").select("company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone").eq("id", 1).maybeSingle();
+    const { data: s } = await ownSettings(supabase.from("settings").select("company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone")).maybeSingle();
     const { createContractPdf } = await import("@/lib/contract-pdf");
     const c = (q.customer ?? {}) as InvoiceCustomer;
     const lines = ((q.lines as InvoiceLine[]) ?? []).filter((l) => !l.optional && l.description.trim().length > 0).map((l) => ({
@@ -342,6 +345,7 @@ export const sendQuote = createServerFn({ method: "POST" })
     const tracking = await prepareDocument('offerte', q.id, `Offerte ${q.number}`, to, pdf);
     const docLabel = q.kind === "verzekering" ? "Bestek" : q.kind === "contract" ? "Onderhoudscontract" : "Offerte";
     await tracking.send(() => sendMail(
+      context.userId,
       to,
       `${docLabel} ${q.number} — Riory`,
       linkText(quoteMailText({ kind: q.kind, number: q.number as string, customerName: (q.customer as InvoiceCustomer).name, link, lines: (q.lines as InvoiceLine[]) ?? [] }), tracking.url),
@@ -436,7 +440,7 @@ async function renderPriceList(ctx: Ctx, sel: { productIds: string[]; activityId
   if (!sel.productIds.length && !sel.activityIds.length) throw new Error("Vink minstens één product of activiteit aan");
   await assertAdmin(ctx);
   const [{ data: s }, { data: acts }, { data: prods }] = await Promise.all([
-    ctx.supabase.from("settings").select("company_name,company_vat,km_rate,base_address,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone").eq("id", 1).single(),
+    ownSettings(ctx.supabase.from("settings").select("company_name,company_vat,km_rate,base_address,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone")).single(),
     ctx.supabase.from("activities").select("name,hourly_rate,description").in("id", sel.activityIds.length ? sel.activityIds : ["00000000-0000-0000-0000-000000000000"]).order("name"),
     ctx.supabase.from("products").select("name,unit,price,description").in("id", sel.productIds.length ? sel.productIds : ["00000000-0000-0000-0000-000000000000"]).order("name"),
   ]);
@@ -471,6 +475,6 @@ export const sendPriceList = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const pdf = await renderPriceList(context, data);
-    await sendMail(data.email, "Prijslijst — Riory", "Beste,\n\nIn bijlage vindt u onze actuele prijslijst.\n\nMet vriendelijke groeten,\nRiory", { name: pdf.name, contentType: "application/pdf", contentBytes: pdf.base64 });
+    await sendMail(context.userId, data.email, "Prijslijst — Riory", "Beste,\n\nIn bijlage vindt u onze actuele prijslijst.\n\nMet vriendelijke groeten,\nRiory", { name: pdf.name, contentType: "application/pdf", contentBytes: pdf.base64 });
     return { accepted: true };
   });

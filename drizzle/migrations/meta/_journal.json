@@ -1324,6 +1324,13 @@
       "when": 1796839719828,
       "tag": "0188_tenant_isolation",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1796840877072,
+      "tag": "0189_tenant_numbering",
+      "breakpoints": true
     }
   ]
 }

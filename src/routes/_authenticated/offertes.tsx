@@ -30,6 +30,7 @@ import { QuoteSectionsManager, quoteSectionsQuery } from '@/components/QuoteSect
 import { PdfPreview } from '@/components/PdfPreview';
 import { REPEAT_PRESETS, type RepeatUnit } from "@/lib/recurrence";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ownSettings } from "@/lib/tenant-settings";
 
 export const Route = createFileRoute("/_authenticated/offertes")({
   validateSearch: (s: Record<string, unknown>): { bewerk?: string } => (typeof s["bewerk"] === "string" ? { bewerk: s["bewerk"] } : {}),
@@ -113,7 +114,7 @@ function Offertes() {
   });
   const { data: settings } = useQuery({
     queryKey: ["settings"],
-    queryFn: async () => (await supabase.from("settings").select("km_rate, base_address").eq("id", 1).single()).data,
+    queryFn: async () => (await ownSettings(supabase.from("settings").select("km_rate, base_address")).single()).data,
   });
   const { data: sections = [] } = useQuery(quoteSectionsQuery);
   const [showSections, setShowSections] = useState(false);

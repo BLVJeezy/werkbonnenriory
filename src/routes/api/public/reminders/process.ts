@@ -4,5 +4,6 @@ export const Route = createFileRoute('/api/public/reminders/process')({ server: 
   const denied = await authenticateCronRequest(request); if (denied) return denied;
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
   const { processAutoReminders } = await import('@/lib/auto-reminders.server');
-  return Response.json(await processAutoReminders(supabaseAdmin));
+  const { runPerTenant, mergeResults } = await import('@/lib/tenant.server');
+  return Response.json(mergeResults(await runPerTenant(supabaseAdmin, (db) => processAutoReminders(db))));
 } } } });

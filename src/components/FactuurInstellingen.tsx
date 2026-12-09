@@ -5,16 +5,17 @@ import type { Database } from "@/integrations/supabase/types";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ownSettings } from "@/lib/tenant-settings";
 
 export function FactuurInstellingen() {
   const qc = useQueryClient();
   const { data: s } = useQuery({
     queryKey: ["factuurinstellingen"],
-    queryFn: async () => (await supabase.from("settings").select("*").eq("id", 1).single()).data,
+    queryFn: async () => (await ownSettings(supabase.from("settings").select("*")).single()).data,
   });
 
   async function saveSetting(patch: Database["public"]["Tables"]["settings"]["Update"]) {
-    const { error } = await supabase.from("settings").update(patch).eq("id", 1);
+    const { error } = await ownSettings(supabase.from("settings").update(patch));
     if (error) toast.error(error.message);
     else toast.success("Opgeslagen");
     qc.invalidateQueries({ queryKey: ["factuurinstellingen"] });

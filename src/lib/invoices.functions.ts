@@ -7,6 +7,7 @@ import { WERKBON_MAIL_SCOPES } from "@/lib/outlook-scopes";
 import { INVOICE_MAILBOX_KEY, INVOICE_MAILBOX_ADDRESS, assertInvoiceMailbox } from "@/lib/mail-senders";
 
 import { deliverInvoice, invoiceMail, invoiceMailWithCc, OKIOKI_INVOICE_EMAIL } from "@/lib/invoice-delivery";
+import { ownSettings } from "@/lib/tenant-settings";
 
 type Ctx = { supabase: any; userId: string };
 const SENDER_PEPPOL_ID = "9925:BE0840931404";
@@ -23,7 +24,7 @@ export const createInvoices = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { supabase } = context;
-    const { data: s } = await supabase.from("settings").select("*").eq("id", 1).single();
+    const { data: s } = await ownSettings(supabase.from("settings").select("*")).single();
     const { data: acts } = await supabase.from("activities").select("*");
     const created: string[] = [], skipped: (number | null)[] = [];
     let sent = 0, failed = 0;
@@ -86,7 +87,7 @@ export const createSubcontractInvoices = createServerFn({ method: "POST" })
     await assertAdmin(context);
     const { supabase } = context;
     const { quoteInvoiceLines } = await import("./subcontract");
-    const { data: s } = await supabase.from("settings").select("payment_days").eq("id", 1).single();
+    const { data: s } = await ownSettings(supabase.from("settings").select("payment_days")).single();
     const created: string[] = [], problems: string[] = [];
     for (const id of data.workOrderIds) {
       const { data: wo } = await supabase.from("work_orders").select("*").eq("id", id).single();
@@ -144,7 +145,7 @@ export const createManualInvoice = createServerFn({ method: "POST" })
       if (!m?.name?.trim()) throw new Error("Kies een klant of vul een naam in");
       customer = { name: m.name.trim(), address: null, siteAddress: null, vatNumber: m.vatNumber?.trim() || null, email: m.email?.trim() || null, street: m.street?.trim() || null, houseNumber: m.houseNumber?.trim() || null, postalCode: m.postalCode?.trim() || null, city: m.city?.trim() || null };
     }
-    const { data: s } = await supabase.from("settings").select("payment_days").eq("id", 1).single();
+    const { data: s } = await ownSettings(supabase.from("settings").select("payment_days")).single();
     const issue = new Date().toISOString().slice(0, 10);
     const dueDate = data.creditNote
       ? addDays(issue, Number(s?.payment_days ?? 14))
@@ -248,11 +249,10 @@ export const sendInvoiceCopy = createServerFn({ method: "POST" })
     const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, data.to, pdf);
     const { invoiceMailWithCc, OKIOKI_INVOICE_EMAIL } = await import('./invoice-delivery');
     const { isFullyPaid } = await import("@/lib/invoice");
-    const { data: st } = await context.supabase.from("settings").select("peppol_active").eq("id", 1).maybeSingle();
+    const { data: st } = await ownSettings(context.supabase.from("settings").select("peppol_active")).maybeSingle();
     const peppolActive = Boolean(st?.peppol_active);
     const payload = invoiceMailWithCc(data.to, d.number, pdf, ubl, label, tracking.url, isFullyPaid(d.total, d.paidAmount), !peppolActive);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: admins } = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin");
+    const admins = await (await import("./tenant.server")).tenantAdmins({ userId: context.userId });
     const { getConnectionKeyForUser } = await import('./appUserConnections.server');
     const { INVOICE_MAILBOX_KEY, INVOICE_MAILBOX_ADDRESS, assertInvoiceMailbox } = await import('./mail-senders');
     let key: string | null = null;
@@ -315,7 +315,7 @@ export const sendAllToAccountant = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     await assertAdmin(context);
     const { supabase } = context;
-    const { data: s } = await supabase.from("settings").select("*").eq("id", 1).single();
+    const { data: s } = await ownSettings(supabase.from("settings").select("*")).single();
     const to = s?.accountant_email?.trim();
     if (!to) throw new Error("Vul eerst het e-mailadres van de boekhouder in");
     const { data: rows } = await supabase.from("invoices").select("*").order("number");
@@ -330,8 +330,7 @@ export const sendAllToAccountant = createServerFn({ method: "POST" })
     }
     const batches = attachmentBatches(attachments);
     const { getConnectionKeyForUser } = await import("@/lib/appUserConnections.server");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: admins } = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin");
+    const admins = await (await import("./tenant.server")).tenantAdmins({ userId: context.userId });
     let key: string | null = null;
     for (const a of admins ?? []) { key = await getConnectionKeyForUser(a.user_id, INVOICE_MAILBOX_KEY); if (key) break; }
     if (!key) throw new Error(`Koppel eerst de mailbox ${INVOICE_MAILBOX_ADDRESS}`);

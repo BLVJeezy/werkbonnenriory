@@ -22,9 +22,26 @@ hernoemen, Riory blijft exact werken zoals nu, niets publiceren zonder akkoord.
 
 ## Stap C — scheiding per bedrijf in de code
 
-- [ ] 64 serverbestanden die met volledige rechten werken (`supabaseAdmin`) per bedrijf afbakenen.
-- [ ] Geplande taken per bedrijf; 13 openbare adressen (`api/public/*`) bepalen het bedrijf uit hun token.
-- [ ] Nummering (facturen, offertes, werkbonnen, klanten), instellingen (nu één rij) en 166 unieke sleutels per bedrijf.
+- [x] C-1 (9 dec 2026) `0189_tenant_numbering` + `src/lib/tenant.server.ts` + `src/lib/tenant-settings.ts`:
+  - **Instellingen**: één rij per bedrijf (unieke sleutel); code leest via `ownSettings`, nergens meer rij 1 of "de eerste rij".
+  - **Nummering**: factuur/creditnota/offerte uit de instellingen van het eigen bedrijf; werkbon- en klantnummers uit
+    `tenant_counters`. Riory telt verder vanaf dezelfde stand (zelfcontrole in de migratie; proef: klant 003255, werkbon 269).
+  - **Geplande taken**: lopen per open bedrijf met `tenantDb` (filtert lezen/wijzigen/wissen, stempelt nieuwe rijen, geeft het
+    bedrijf mee in de `x-tenant-id`-header die `default_tenant_id()` alleen van `service_role` aanvaardt). Per bedrijf:
+    afspraakmails, contractfacturen, betalingsherinneringen, offerteherinneringen, Ponto, aankoopmails. Alleen het eerste
+    bedrijf (koppeling op serverniveau of Riory-onderdeel): Peppol-ontvangst, Finance, klantportaalmails, Lovable-facturen.
+  - **Mailverzending**: de afzendermailbox is die van een beheerder van het eigen bedrijf (`tenantAdmins`), nooit meer
+    "de eerste gekoppelde beheerder" over alle bedrijven heen.
+  - Gecontroleerd op de echte gegevens (alleen lezen): Riory ziet alles van Riory, een ander bedrijf ziet 0 rijen en krijgt
+    geen instellingen; een onbekend bedrijf wordt geweigerd.
+- [ ] C-2 Resterende serverbestanden met volledige rechten buiten de geplande taken (o.a. logins aanmaken in
+      `technicians`, `employee-crew`, `marketing-users`, `admin-users`: de nieuwe rol moet het bedrijf van de handelende
+      beheerder krijgen), `appUserConnections.server.ts`, de tijdklok-taken en de loonverwerking (aparte, niet-ingeplande blokken).
+- [ ] C-3 13 openbare adressen (`api/public/*`: klantportaal, reviews, attributie, boekhoudfeed, mail-open) bepalen het
+      bedrijf uit hun token; het klantportaal werkt nu nog met volledige rechten zonder bedrijfsgrens.
+- [ ] C-4 Unieke sleutels per bedrijf (o.a. `invoices_number_key` is nog globaal naast de nieuwe sleutel per bedrijf;
+      `upsert` kan anders een rij van een ander bedrijf raken), SQL-taak `close_subcontractor_work_orders`, en een
+      instellingenrij + tellers bij het aanmaken van een bedrijf.
 - [ ] Bestandsopslag (7 opslagplaatsen) per bedrijf.
 - [ ] Koppelingen per bedrijf: Outlook, Peppyrus, Ponto, sms/WhatsApp, bpost. Riory houdt zijn huidige koppelingen.
 - [ ] Alleen bij Riory zichtbaar en ongewijzigd: Simpla-historiek, Boekhouding/Finance, klantportaal-API, tijdklok,

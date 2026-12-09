@@ -16,7 +16,7 @@ export async function deliverAppointment(r:RequestRow){
  if(r.mail_pending!=='customer' && r.crew_email.toLowerCase().endsWith('@ploeg.riory.local')){const {error}=await db.from('appointment_requests').update({mail_pending:null,mail_sent_at:new Date().toISOString(),mail_error:null,mail_lock_until:null}).eq('id',r.id).eq('version',r.version);if(error)throw new Error('Mailregistratie mislukt');return {sent:true};}
   const {data:w}=await db.from('work_orders').select('*').eq('id',r.work_order_id).single();
   if(!w || w.technician_id!==r.technician_id || w.status==='afgetekend')throw new Error('Afspraak niet meer beschikbaar');
-  const {data:admins}=await db.from('user_roles').select('user_id').eq('role','admin');
+  const {data:admins}=await db.from('user_roles').select('user_id').eq('role','admin').eq('tenant_id',w.tenant_id??'');
   let key:string|null=null;for(const a of admins??[]){key=await getConnectionKeyForUser(a.user_id,'microsoft_outlook_werkbon');if(key)break;}
   if(!key)throw new Error('Koppel eerst de mailbox info@riory.be');
   const base='https://werkbonnenriory.lovable.app';

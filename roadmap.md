@@ -63,6 +63,7 @@ Open, waiting on the owner:
 - [x] Fundering: bedrijvenlijst, platformbeheerder, kenmerk per bedrijf op alle gegevens (toegang ongewijzigd)
 - [x] Afscherming per bedrijf in de database (9 dec, met ingebouwde voor/na-controle per login)
 - [ ] Verwijzingen over bedrijven heen weigeren (FK-bewaker), vóór een tweede bedrijf opengaat
-- [ ] Serverfuncties, geplande taken, openbare adressen, nummering, instellingen en opslag per bedrijf
+- [x] Geplande taken, mailverzending, nummering en instellingen per bedrijf (9 dec; Riory telt en werkt ongewijzigd verder)
+- [ ] Overige serverfuncties (logins aanmaken), openbare adressen, unieke sleutels en bestandsopslag per bedrijf
 - [ ] "Alle bedrijven"-beheer in deze app
 - [ ] Zinspiratie overzetten (pas als een tweede bedrijf open mag)

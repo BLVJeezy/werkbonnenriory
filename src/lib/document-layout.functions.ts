@@ -4,13 +4,14 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertFinanceAdmin } from "./finance-admin";
 import { companyProfile } from "./company-profile";
 import { documentLayoutSchema } from "./document-layout";
+import { ownSettings } from "@/lib/tenant-settings";
 
 export const saveDocumentLayout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((value) => documentLayoutSchema.parse(value))
   .handler(async ({ data, context }) => {
     await assertFinanceAdmin(context);
-    const { error } = await context.supabase.from("settings").update({ document_layout: data }).eq("id", 1);
+    const { error } = await ownSettings(context.supabase.from("settings").update({ document_layout: data }));
     if (error) throw new Error("Opmaak kon niet worden opgeslagen");
     return { saved: true };
   });
@@ -20,7 +21,7 @@ export const previewDocumentLayout = createServerFn({ method: "POST" })
   .inputValidator((value) => documentLayoutSchema.parse(value))
   .handler(async ({ data, context }) => {
     await assertFinanceAdmin(context);
-    const { data: settings, error } = await context.supabase.from("settings").select("*").eq("id", 1).single();
+    const { data: settings, error } = await ownSettings(context.supabase.from("settings").select("*")).single();
     if (error) throw new Error("Bedrijfsgegevens konden niet worden geladen");
     const { createInvoicePdf } = await import("./invoice-pdf");
     const bytes = await createInvoicePdf({

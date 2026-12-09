@@ -10,10 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ownSettings } from "@/lib/tenant-settings";
 
 export function DocumentLayoutSettings() {
   const qc = useQueryClient();
-  const { data: settings } = useQuery({ queryKey: ["factuurinstellingen"], queryFn: async () => (await supabase.from("settings").select("*").eq("id", 1).single()).data });
+  const { data: settings } = useQuery({ queryKey: ["factuurinstellingen"], queryFn: async () => (await ownSettings(supabase.from("settings").select("*")).single()).data });
   const preview = useServerFn(previewDocumentLayout);
   const propose = useServerFn(proposeDocumentLayout);
   const save = useServerFn(saveDocumentLayout);

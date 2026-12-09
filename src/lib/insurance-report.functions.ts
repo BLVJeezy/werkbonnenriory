@@ -3,6 +3,7 @@ import { getRequest } from '@tanstack/react-start/server';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { newsletterAiError } from './newsletter-ai';
+import { ownSettings } from "@/lib/tenant-settings";
 
 const input = z.object({ workOrderId: z.string().uuid() });
 export const saveInsuranceReport = createServerFn({ method: 'POST' })
@@ -22,7 +23,7 @@ export const generateInsuranceReport = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) => {
     const role = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
     if (role.error || !role.data) throw new Error('Alleen voor beheerder');
-    const settings = await context.supabase.from('settings').select('insurance_report_ai_denial').eq('id', 1).single();
+    const settings = await ownSettings(context.supabase.from('settings').select('insurance_report_ai_denial')).single();
     if (settings.error) throw new Error('AI-toegang kon niet gecontroleerd worden.');
     const denial = settings.data.insurance_report_ai_denial as { message?: string } | null;
     if (denial) return { text: null, error: denial.message ?? 'AI-toegang is geblokkeerd.' };
@@ -40,7 +41,7 @@ export const generateInsuranceReport = createServerFn({ method: 'POST' })
           if (response.ok) return;
           failure = newsletterAiError(await response.clone().json().catch(() => null), response.status);
           if (failure.providerDenied) {
-            const saved = await context.supabase.from('settings').update({ insurance_report_ai_denial: { message: failure.message, at: new Date().toISOString() } }).eq('id', 1);
+            const saved = await ownSettings(context.supabase.from('settings').update({ insurance_report_ai_denial: { message: failure.message, at: new Date().toISOString() } }));
             if (saved.error) throw new Error('AI-blokkering kon niet bewaard worden.');
           }
         },

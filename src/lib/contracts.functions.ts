@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { contractLineSchema, contractTotals, sourceContractLines } from './contract-billing';
 import { formatAddress } from './address';
 import type { RepeatUnit } from './recurrence';
+import { ownSettings } from "@/lib/tenant-settings";
 const schema=z.object({id:z.string().uuid(),enabled:z.boolean(),confirmed:z.boolean(),lines:z.array(contractLineSchema)});
 export const saveContractBilling=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(i=>schema.parse(i)).handler(async({data,context})=>{
  const {data:admin}=await context.supabase.rpc('has_role',{_user_id:context.userId,_role:'admin'});
@@ -30,7 +31,7 @@ export const downloadContractPdf = createServerFn({ method: 'POST' })
     if (!admin) throw new Error('Alleen beheerder');
     const [{ data: contract, error }, { data: settings }] = await Promise.all([
       context.supabase.from('contracts').select('*, customers(*)').eq('id', data.id).single(),
-      context.supabase.from('settings').select('company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone').limit(1).maybeSingle(),
+      ownSettings(context.supabase.from('settings').select('company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone')).maybeSingle(),
     ]);
     if (error || !contract) throw new Error('Contract niet gevonden');
     const rawLines = Array.isArray(contract.billing_lines) && contract.billing_lines.length > 0

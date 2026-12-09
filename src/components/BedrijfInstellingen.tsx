@@ -9,6 +9,7 @@ import { enterpriseNumber } from "@/lib/company-id";
 import { Textarea } from "@/components/ui/textarea";
 import { DocumentLayoutSettings } from "@/components/DocumentLayoutSettings";
 import { RIORY_LOGO_PNG_BASE64 } from "@/lib/riory-logo";
+import { ownSettings } from "@/lib/tenant-settings";
 
 type Patch = Database["public"]["Tables"]["settings"]["Update"];
 type Column = "company_street" | "company_house_number" | "company_postal_code" | "company_city" | "company_email" | "company_website" | "company_phone";
@@ -27,11 +28,11 @@ export function BedrijfInstellingen() {
   const qc = useQueryClient();
   const { data: s } = useQuery({
     queryKey: ["factuurinstellingen"],
-    queryFn: async () => (await supabase.from("settings").select("*").eq("id", 1).single()).data,
+    queryFn: async () => (await ownSettings(supabase.from("settings").select("*")).single()).data,
   });
 
   async function save(patch: Patch) {
-    const { error } = await supabase.from("settings").update(patch).eq("id", 1);
+    const { error } = await ownSettings(supabase.from("settings").update(patch));
     if (error) toast.error(error.message);
     else toast.success("Opgeslagen");
     qc.invalidateQueries({ queryKey: ["factuurinstellingen"] });

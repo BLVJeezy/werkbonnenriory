@@ -42,6 +42,7 @@ import { OnderwegSms } from "@/components/OnderwegSms";
 import { NotNeededDialog } from "@/components/NotNeededDialog";
 import { markNotNeededPatch, restoreNotNeededPatch } from "@/lib/not-needed";
 import { showOnderwegSms } from "@/lib/onderweg-sms";
+import { ownSettings } from "@/lib/tenant-settings";
 
 export const Route = createFileRoute("/_authenticated/kalender")({
   head: () => ({ meta: [{ title: "Kalender — Riory" }, { name: "description", content: "Plan Riory-taken per dag en wijs ploegen en activiteiten toe." }, { property: "og:title", content: "Kalender — Riory" }, { property: "og:description", content: "Plan Riory-taken per dag en wijs ploegen en activiteiten toe." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -101,7 +102,7 @@ function Kalender() {
       const [t, a, s] = await Promise.all([
         supabase.from("technicians").select("id, name").order("name"),
         supabase.from("activities").select("id, name, hourly_rate").order("name"),
-        supabase.from("settings").select("km_rate").eq("id", 1).single(),
+        ownSettings(supabase.from("settings").select("km_rate")).single(),
       ]);
       return { techs: t.data ?? [], acts: a.data ?? [], kmRate: Number(s.data?.km_rate ?? 0) };
     },

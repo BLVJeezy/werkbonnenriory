@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { disabledModules, type ModuleKey } from "@/lib/modules";
+import { ownSettings } from "@/lib/tenant-settings";
 
 export const MODULES_QUERY_KEY = ["onderdelen"] as const;
 const NONE: ReadonlySet<ModuleKey> = new Set();
@@ -14,7 +15,7 @@ export function useDisabledModules(): { disabled: ReadonlySet<ModuleKey>; ready:
   const q = useQuery({
     queryKey: MODULES_QUERY_KEY,
     queryFn: async () => {
-      const { data, error } = await supabase.from("settings").select("disabled_modules").eq("id", 1).maybeSingle();
+      const { data, error } = await ownSettings(supabase.from("settings").select("disabled_modules")).maybeSingle();
       if (error) throw error;
       return data?.disabled_modules ?? [];
     },
