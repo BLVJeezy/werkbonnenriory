@@ -22,7 +22,7 @@ export const getWorkOrderWhatsAppStatus = createServerFn({ method: "GET" })
     return executeGetWorkOrderWhatsAppStatus({
       scopedClient: context.supabase,
       getAdminClient: async () => {
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
         return supabaseAdmin;
       },
       userId: context.userId,
@@ -48,7 +48,7 @@ export const sendWorkOrderWhatsAppOnTheWay = createServerFn({ method: "POST" })
       return executeSendWorkOrderWhatsAppOnTheWay({
         scopedClient: context.supabase,
         getAdminClient: async () => {
-          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
           return supabaseAdmin;
         },
         userId: context.userId,

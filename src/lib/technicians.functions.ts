@@ -21,7 +21,7 @@ export const createTechnicianLogin = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const email = loginEmail(data.name);
     const { data: created, error } = await supabaseAdmin.auth.admin.createUser({
       email,
@@ -50,7 +50,7 @@ export const deleteTechnician = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { data: t } = await supabaseAdmin.from("technicians").select("user_id").eq("id", data.id).single();
     await supabaseAdmin.from("work_orders").update({ technician_id: null }).eq("technician_id", data.id).neq("status", "afgetekend");
     const { error } = await supabaseAdmin.from("technicians").delete().eq("id", data.id);

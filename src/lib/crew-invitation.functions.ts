@@ -13,7 +13,7 @@ export const inviteCrewPassword = createServerFn({ method: "POST" }).middleware(
     if (error || !admin) throw new Error("Alleen de beheerder kan uitnodigen");
     const { data: crew, error: crewError } = await context.supabase.from("technicians").select("id,user_id,external_planning").eq("id", data.id).single();
     if (crewError || !crew?.user_id || crew.external_planning) throw new Error("Deze ploeg heeft geen interne login");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { issueCrewInvitation } = await import("./crew-invitation.server");
     return issueCrewInvitation(supabaseAdmin, crew.id);
   });

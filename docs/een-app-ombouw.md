@@ -34,9 +34,12 @@ hernoemen, Riory blijft exact werken zoals nu, niets publiceren zonder akkoord.
     "de eerste gekoppelde beheerder" over alle bedrijven heen.
   - Gecontroleerd op de echte gegevens (alleen lezen): Riory ziet alles van Riory, een ander bedrijf ziet 0 rijen en krijgt
     geen instellingen; een onbekend bedrijf wordt geweigerd.
-- [ ] C-2 Resterende serverbestanden met volledige rechten buiten de geplande taken (o.a. logins aanmaken in
-      `technicians`, `employee-crew`, `marketing-users`, `admin-users`: de nieuwe rol moet het bedrijf van de handelende
-      beheerder krijgen), `appUserConnections.server.ts`, de tijdklok-taken en de loonverwerking (aparte, niet-ingeplande blokken).
+- [x] C-2 (9 dec 2026) Serverfuncties van aangemelde gebruikers die met volledige rechten werken, gebruiken
+      `adminDbForUser` (17 plaatsen: logins voor ploegen, medewerkers, marketing en beheerders, sms, WhatsApp,
+      afspraakmails, contractfacturen, aankoopmail, portaalbeheer): lezen en schrijven binnen het eigen bedrijf, een nieuwe
+      rol krijgt het bedrijf van de handelende beheerder. Mailboxkoppelingen krijgen het bedrijf van hun gebruiker,
+      verzendverslagen dat van het brondocument. Een test weigert elk nieuw bestand dat volledige rechten rechtstreeks opent.
+      Niet aangeraakt (eigen vrijgave, alleen Riory): tijdklok (`tikklok/`), loonverwerking, Lovable-facturen.
 - [ ] C-3 13 openbare adressen (`api/public/*`: klantportaal, reviews, attributie, boekhoudfeed, mail-open) bepalen het
       bedrijf uit hun token; het klantportaal werkt nu nog met volledige rechten zonder bedrijfsgrens.
 - [ ] C-4 Unieke sleutels per bedrijf (o.a. `invoices_number_key` is nog globaal naast de nieuwe sleutel per bedrijf;

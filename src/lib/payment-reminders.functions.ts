@@ -71,7 +71,7 @@ export const sendPaymentReminder = createServerFn({ method: 'POST' }).middleware
   try {
     const { prepareDocument } = await import('./document-tracking.server');
     const { linkText } = await import('./document-tracking');
-    const tracking = await prepareDocument('herinnering', data.invoiceId, `Herinnering ${data.stage} · ${document.number}`, document.recipient, pdf);
+    const tracking = await prepareDocument('herinnering', data.invoiceId, `Herinnering ${data.stage} · ${document.number}`, document.recipient, pdf, tenantId);
     await tracking.send(async () => {
     const res = await callAsAppUser({ gatewayBaseUrl: 'https://connector-gateway.lovable.dev', connectionAPIKey: key, connectorId: 'microsoft_outlook', path: '/me/sendMail', requiredScopes: WERKBON_MAIL_SCOPES,
       init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: {

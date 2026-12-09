@@ -13,7 +13,7 @@ export const createEmployeeLogin = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ employeeId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { data: emp, error: empErr } = await supabaseAdmin
       .from("tk_employees")
       .select("id, name, user_id, active")
@@ -47,7 +47,7 @@ export const createAllEmployeeLogins = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { data: employees, error } = await supabaseAdmin
       .from("tk_employees")
       .select("id, name, user_id")
@@ -87,7 +87,7 @@ export const inviteEmployeePassword = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ employeeId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { data: emp, error } = await supabaseAdmin
       .from("tk_employees")
       .select("id, name, user_id, active")

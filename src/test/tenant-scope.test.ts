@@ -126,3 +126,40 @@ describe("instellingen van het eigen bedrijf", () => {
     expect(sql).toMatch(/RAISE EXCEPTION 'tenant_numbering: tellers wijken af/);
   });
 });
+
+describe("volledige rechten buiten de bedrijfsgrens", () => {
+  // Alleen deze bestanden mogen de verbinding met volledige rechten rechtstreeks openen. Elk nieuw bestand hoort
+  // `adminDbForUser`, `tenantDb` of `runPerTenant` te gebruiken, anders leest of schrijft het over bedrijven heen.
+  const ALLOWED: Record<string, string> = {
+    "lib/tenant.server.ts": "de afbakening zelf",
+    "lib/appUserConnections.server.ts": "koppeling per gebruiker, met het bedrijf van die gebruiker",
+    "lib/payment-reminders.functions.ts": "beperkt de verbinding meteen tot het bedrijf van de beheerder",
+    "lib/document-tracking.server.ts": "verslag krijgt het bedrijf van het brondocument",
+    "lib/communications.functions.ts": "alleen bestandsopslag (volgt in de opslagstap)",
+    "lib/appointments.functions.ts": "openbare afspraaklink: het geheime token bepaalt de rij",
+    "lib/appointments.server.ts": "afzender uit het bedrijf van de taak",
+    "lib/crew-invitation.functions.ts": "uitnodigingslink: het geheime token bepaalt de rij",
+    "lib/newsletters.functions.ts": "uitschrijflink: het geheime token bepaalt de rij",
+    "lib/quotes.functions.ts": "ondertekenlink: het geheime token bepaalt de rij",
+    "lib/videos.functions.ts": "kijklink: het geheime token bepaalt de rij",
+    "lib/work-order-signing.functions.ts": "ondertekencode: de code bepaalt de rij",
+  };
+  // Aparte, niet-ingeschakelde of Riory-eigen blokken met een eigen vrijgave: tijdklok, loonverwerking, Lovable-facturen.
+  const SEPARATE = /^lib\/(tikklok|payroll|payroll-booking|vendor-invoice|bedrijven)\//;
+
+  it("geen serverbestand opent volledige rechten zonder bedrijfsgrens, behalve de benoemde uitzonderingen", () => {
+    const root = path.resolve(__dirname, "..");
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+      const file = path.join(dir, name);
+      return statSync(file).isDirectory() ? walk(file) : [file];
+    });
+    const direct = walk(path.join(root, "lib"))
+      .filter((f) => /\.ts$/.test(f) && !/\.test\./.test(f))
+      .map((f) => ({ rel: path.relative(root, f).split(path.sep).join("/"), text: readFileSync(f, "utf8") }))
+      .filter(({ rel, text }) => !SEPARATE.test(rel) && /integrations\/supabase\/client\.server/.test(text))
+      .map(({ rel }) => rel)
+      .sort();
+    expect(direct).toEqual(Object.keys(ALLOWED).sort());
+  });
+});
+

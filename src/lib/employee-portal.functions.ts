@@ -77,7 +77,7 @@ export const getMarketingEmployees = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth, privatePortalResponse])
   .handler(async ({ context }) => {
     await assertPortalAdmin(asLooseClient(context.supabase), context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     return listMarketingEmployees(asLooseClient(supabaseAdmin));
   });
 

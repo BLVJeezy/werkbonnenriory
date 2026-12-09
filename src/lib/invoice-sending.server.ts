@@ -100,7 +100,7 @@ export async function sendOne(supabase: any, inv: any) {
           if(error) throw error;
         }
         const { prepareDocument } = await import('./document-tracking.server');
-        const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, to, pdf);
+        const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, to, pdf, inv.tenant_id);
         const { isFullyPaid } = await import("@/lib/invoice");
         const payload = invoiceMailWithCc(to, d.number, pdf, ubl, label, tracking.url, isFullyPaid(d.total, d.paidAmount), !peppolActive, d.company.profile);
         await tracking.send(() => sendMail(inv.tenant_id, to, d.number, pdf, "pdf", label, payload));

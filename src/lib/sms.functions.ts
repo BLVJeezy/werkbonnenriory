@@ -72,7 +72,7 @@ export const sendOnderwegSms = createServerFn({ method: "POST" })
     const norm = normalizeMobile(showContact && data.phone ? data.phone : defaultPhone(wo));
     if (!norm.ok) return { ok: false as const, error: norm.error };
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     // Idempotency: one row per click key; a repeated request never sends twice.
     const { data: row, error: insErr } = await supabaseAdmin.from("work_order_sms").insert({
       work_order_id: wo.id, request_key: data.requestKey, to_number: norm.e164, body: data.body, sent_by: context.userId,

@@ -342,7 +342,7 @@ export const sendQuote = createServerFn({ method: "POST" })
     const link = quoteSigningLink(q.token);
     const { prepareDocument } = await import('./document-tracking.server');
     const { linkText } = await import('./document-tracking');
-    const tracking = await prepareDocument('offerte', q.id, `Offerte ${q.number}`, to, pdf);
+    const tracking = await prepareDocument('offerte', q.id, `Offerte ${q.number}`, to, pdf, q.tenant_id);
     const docLabel = q.kind === "verzekering" ? "Bestek" : q.kind === "contract" ? "Onderhoudscontract" : "Offerte";
     await tracking.send(() => sendMail(
       context.userId,

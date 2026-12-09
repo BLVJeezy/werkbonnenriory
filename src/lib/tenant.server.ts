@@ -127,3 +127,13 @@ export async function tenantAdmins(scope: TenantScope): Promise<{ user_id: strin
   if (error) throw new Error("Beheerders lezen mislukt");
   return data ?? [];
 }
+
+/**
+ * Volledige rechten voor een aangemelde gebruiker, beperkt tot zijn eigen bedrijf. Gebruik dit in elke serverfunctie
+ * die de gewone toegangsregels moet omzeilen (logins aanmaken, uitnodigingen): zo kan ze nooit bij een ander bedrijf lezen
+ * of schrijven, en krijgt alles wat ze aanmaakt (ook een nieuwe rol) het bedrijf van de handelende gebruiker.
+ */
+export async function adminDbForUser(userId: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return tenantDb(supabaseAdmin, await resolveTenantId({ userId }));
+}

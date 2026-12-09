@@ -7,7 +7,7 @@ export const listAdminUsers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAccountAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { data: roles, error } = await context.supabase.from("user_roles").select("user_id").eq("role", "admin");
     // Ordinary role RLS may expose only the caller's role; privileged listing follows the admin check.
     if (error) throw new Error("Beheerders ophalen mislukt.");
@@ -25,7 +25,7 @@ export const createAdminAccount = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => adminAccountSchema.parse(input))
   .handler(async ({ data, context }) => {
     await assertAccountAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     let userId: string;
     let setupUrl: string | null = null;
     if (data.mode === "invite") {
@@ -48,7 +48,7 @@ export const inviteExistingAdmin = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     await assertAccountAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { data: role, error } = await supabaseAdmin.from("user_roles").select("user_id").eq("user_id", data.id).eq("role", "admin").maybeSingle();
     if (error || !role) throw new Error("Dit account is geen beheerder.");
     const { data: user } = await supabaseAdmin.auth.admin.getUserById(data.id);

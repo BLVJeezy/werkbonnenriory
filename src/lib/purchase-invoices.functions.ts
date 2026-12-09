@@ -26,7 +26,7 @@ export const importPurchaseInvoices = createServerFn({ method: "POST" })
     const key = await getConnectionKeyForUser(context.userId, INVOICE_MAILBOX_KEY);
     if (!key) throw new Error("Koppel eerst de mailbox boekhouding@riory.be bij Facturen");
     const { importPurchaseInvoicesFromMail } = await import("@/lib/purchase-import.server");
-    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     return importPurchaseInvoicesFromMail(supabaseAdmin, key, lovableKey);
   });
 

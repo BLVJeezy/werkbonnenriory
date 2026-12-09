@@ -40,7 +40,7 @@ export async function processQuoteReminders(supabaseAdmin: any) {
     const text = quoteReminderText({ stage, kind: q.kind, number: q.number, customerName: q.customer.name, link: quoteSigningLink(q.token), validUntil: addDays(q.created_at.slice(0, 10), 30) });
     try {
       const { prepareDocument } = await import('./document-tracking.server');
-      const tracking = await prepareDocument('offerte', q.id, `Herinnering ${stage} · ${Doc.toLowerCase()} ${q.number}`, q.customer.email, '');
+      const tracking = await prepareDocument('offerte', q.id, `Herinnering ${stage} · ${Doc.toLowerCase()} ${q.number}`, q.customer.email, '', q.tenant_id);
       await tracking.send(async () => {
       const res = await callAsAppUser({
         gatewayBaseUrl: 'https://connector-gateway.lovable.dev', connectionAPIKey: key, connectorId: 'microsoft_outlook', path: '/me/sendMail',

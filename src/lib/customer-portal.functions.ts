@@ -33,7 +33,7 @@ export const grantCustomerPortalAccess = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { grantPortalAccess } = await import("./customer-portal.server");
     return grantPortalAccess(supabaseAdmin, data.customerId, data.email, context.userId);
   });
@@ -57,7 +57,7 @@ export const setCustomerPortalActive = createServerFn({ method: "POST" })
 export const portalGoogleHandoff = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { portalLoginUrlForGoogleUser } = await import("./customer-portal.server");
     const url = await portalLoginUrlForGoogleUser(
       supabaseAdmin,

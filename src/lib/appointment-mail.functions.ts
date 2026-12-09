@@ -9,7 +9,7 @@ export const processAppointmentMails = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const { data: admin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
     if (!admin) throw new Error("Alleen de beheerder kan afspraakmails verplaatsen.");
-    const { supabaseAdmin: sb } = await import("@/integrations/supabase/client.server");
+    const sb = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { getConnectionKeyForUser } = await import("@/lib/appUserConnections.server");
     const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
     const key = await getConnectionKeyForUser(context.userId, "microsoft_outlook");

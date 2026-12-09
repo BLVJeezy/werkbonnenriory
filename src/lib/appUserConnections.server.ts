@@ -2,8 +2,11 @@ import { encryptConnectionKey, decryptConnectionKey } from "@/lib/connectionKeyC
 
 export async function saveConnectionKeyForUser(userId: string, connectorId: string, connectionAPIKey: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  // De koppeling hoort bij het bedrijf van de gebruiker die ze legt.
+  const { resolveTenantId } = await import("@/lib/tenant.server");
   const { error } = await supabaseAdmin.from("app_user_connections").upsert(
     {
+      tenant_id: await resolveTenantId({ userId }),
       user_id: userId,
       connector_id: connectorId,
       connection_key_ciphertext: encryptConnectionKey(connectionAPIKey),

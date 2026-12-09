@@ -64,7 +64,7 @@ export async function processAutoReminders(supabaseAdmin: any) {
     const { data: claim, error: cErr } = await supabaseAdmin.from('invoice_reminders').insert({ invoice_id: inv.id, stage: document.stage, created_by: owner, recipient: document.recipient, document: document as unknown as Json }).select('id').single();
     if (cErr || !claim) { skipped.push({ number: inv.number, reason: cErr?.message ?? 'claim mislukt' }); continue; }
     try {
-      const tracking = await prepareDocument('herinnering', inv.id, `${document.stage === 3 ? 'Ingebrekestelling' : `Herinnering ${document.stage}`} · ${document.number}`, document.recipient, pdf);
+      const tracking = await prepareDocument('herinnering', inv.id, `${document.stage === 3 ? 'Ingebrekestelling' : `Herinnering ${document.stage}`} · ${document.number}`, document.recipient, pdf, inv.tenant_id);
       await tracking.send(async () => {
         const res = await callAsAppUser({ gatewayBaseUrl: 'https://connector-gateway.lovable.dev', connectionAPIKey: key!, connectorId: 'microsoft_outlook', path: '/me/sendMail', requiredScopes: WERKBON_MAIL_SCOPES,
           init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: {

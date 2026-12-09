@@ -246,7 +246,7 @@ export const sendInvoiceCopy = createServerFn({ method: "POST" })
     const { peppolIdFromVat } = await import('./invoice');
     const ubl = b64(new TextEncoder().encode(invoiceUbl(d, { senderId: '0208:0840931404', receiverId: peppolIdFromVat(d.customer.vatNumber), pdfBase64: pdf, creditNote: inv.kind === "creditnota" })));
     const { prepareDocument } = await import('./document-tracking.server');
-    const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, data.to, pdf);
+    const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, data.to, pdf, inv.tenant_id);
     const { invoiceMailWithCc, OKIOKI_INVOICE_EMAIL } = await import('./invoice-delivery');
     const { isFullyPaid } = await import("@/lib/invoice");
     const { data: st } = await ownSettings(context.supabase.from("settings").select("peppol_active")).maybeSingle();

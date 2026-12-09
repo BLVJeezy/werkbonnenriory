@@ -18,7 +18,7 @@ export const saveContractBilling=createServerFn({method:'POST'}).middleware([req
 export const retryContractBilling=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).handler(async({context})=>{
  const {data:admin}=await context.supabase.rpc('has_role',{_user_id:context.userId,_role:'admin'});
  if(!admin)throw new Error('Alleen beheerder');
- const {supabaseAdmin}=await import('@/integrations/supabase/client.server');
+ const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
  const {processContractBilling}=await import('./contract-billing.server');
  return processContractBilling(supabaseAdmin);
 });
