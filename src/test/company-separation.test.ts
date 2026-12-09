@@ -68,6 +68,19 @@ describe("scheiding tussen Riory en andere bedrijven", () => {
     }
   });
 
+  it("de afscherming per bedrijf voegt alleen beperkingen toe, nooit toegang", () => {
+    const dir = path.join(root, "drizzle/migrations");
+    const file = readdirSync(dir).find((f) => /tenant_isolation\.sql$/.test(f));
+    expect(file).toBeDefined();
+    const sql = readFileSync(path.join(dir, file ?? ""), "utf8").replace(/--.*$/gm, "");
+    const policies = sql.match(/CREATE POLICY/gi) ?? [];
+    expect(policies.length).toBeGreaterThan(0);
+    expect(sql.match(/CREATE POLICY tenant_isolation ON public\.%I AS RESTRICTIVE/g) ?? []).toHaveLength(policies.length);
+    expect(sql).not.toMatch(/\bGRANT\b|DISABLE ROW LEVEL SECURITY|DROP POLICY/i);
+    // De migratie draait zichzelf terug als een bestaande login iets anders ziet dan ervoor.
+    expect(sql).toMatch(/RAISE EXCEPTION 'tenant_isolation: zichtbaarheid veranderd/);
+  });
+
   it("het databasebestand van de bedrijvenomgeving wordt nooit op Riory toegepast", () => {
     const journal = readFileSync(path.join(root, "drizzle/migrations/meta/_journal.json"), "utf8");
     expect(journal).not.toMatch(/bedrijven/i);

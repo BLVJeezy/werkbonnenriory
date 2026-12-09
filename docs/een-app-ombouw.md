@@ -12,8 +12,12 @@ hernoemen, Riory blijft exact werken zoals nu, niets publiceren zonder akkoord.
 - [x] B-a `0187_tenants_foundation`: `tenants` (Riory = enige open bedrijf), `platform_admins` (info@riory.be),
       `current_tenant_id()`, `default_tenant_id()`, `tenant_id` op elke tabel met alle bestaande rijen op Riory,
       invoegtrigger `aa_set_tenant_id`. **Geen** toegangsregel gewijzigd.
-- [ ] B-b Afscherming `tenant_isolation` (RESTRICTIVE) op elke tabel, FK-bewaker en `assert_same_tenant`;
-      eerst uitproberen op een kopie, daarna buiten de werkuren, gevolgd door een ronde als beheerder, ploeg en marketing.
+- [x] B-b1 `0188_tenant_isolation` (9 dec 2026, 19u): RESTRICTIVE `tenant_isolation` op alle 104 tabellen, bovenop de
+      bestaande regels. De migratie telde zelf per login en per tabel de zichtbare rijen vóór en na (identiek, anders
+      teruggedraaid). Daarna gecontroleerd met een proeflogin zonder rol (ziet niets), als beheerder, ploeg en marketing;
+      een rij naar een ander bedrijf verplaatsen wordt geweigerd.
+- [ ] B-b2 FK-bewaker en `assert_same_tenant` (verwijzingen over bedrijven heen weigeren); nodig vóór een tweede
+      bedrijf opengaat, niet voor Riory alleen.
 - [ ] B-c `tenant_id` verplicht maken zodra B-b een week zonder lege waarden draait.
 
 ## Stap C — scheiding per bedrijf in de code

@@ -61,7 +61,8 @@ Open, waiting on the owner:
 
 ## Eén app voor alle bedrijven (keuze 9 dec 2026) — details in docs/een-app-ombouw.md
 - [x] Fundering: bedrijvenlijst, platformbeheerder, kenmerk per bedrijf op alle gegevens (toegang ongewijzigd)
-- [ ] Afscherming per bedrijf in de database, eerst op een kopie, daarna buiten de werkuren
+- [x] Afscherming per bedrijf in de database (9 dec, met ingebouwde voor/na-controle per login)
+- [ ] Verwijzingen over bedrijven heen weigeren (FK-bewaker), vóór een tweede bedrijf opengaat
 - [ ] Serverfuncties, geplande taken, openbare adressen, nummering, instellingen en opslag per bedrijf
 - [ ] "Alle bedrijven"-beheer in deze app
 - [ ] Zinspiratie overzetten (pas als een tweede bedrijf open mag)

@@ -1317,6 +1317,13 @@
       "when": 1796820627756,
       "tag": "0187_tenants_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1796839719828,
+      "tag": "0188_tenant_isolation",
+      "breakpoints": true
     }
   ]
 }
