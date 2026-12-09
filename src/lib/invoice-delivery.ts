@@ -2,6 +2,7 @@ import { linkText } from "./document-tracking";
 import { brandedBody } from "./mail-html";
 import type { InvoiceCustomer } from "./invoice";
 import { INVOICE_MAILBOX_ADDRESS } from './mail-senders';
+import type { CompanyProfile } from './company-profile';
 
 export const OKIOKI_INVOICE_EMAIL = "BE0840931404701144@okioki.app";
 
@@ -20,14 +21,14 @@ export function sendConfirmText(count: number, peppolActive: boolean) {
 type Att = { name: string; contentType: string; contentBytes: string };
 const file = (a: Att) => ({ "@odata.type": "#microsoft.graph.fileAttachment", ...a });
 
-export function invoiceMail(to: string, number: string, contentBytes: string, format: "pdf" | "ubl", label = "Factuur", docUrl?: string, paid = false) {
+export function invoiceMail(to: string, number: string, contentBytes: string, format: "pdf" | "ubl", label = "Factuur", docUrl?: string, paid = false, profile?: CompanyProfile) {
   const text = paid
     ? `Beste klant,\n\nBedankt voor uw vertrouwen in Riory. In de bijlage vindt u ${label.toLowerCase()} ${number} als pdf.\n\n✓ Deze ${label.toLowerCase()} is al betaald — bedankt!\n✓ U hoeft verder niets te doen\n✓ Vragen? Antwoord gewoon op deze mail\n\nMet vriendelijke groeten,\nRiory`
     : `Beste klant,\n\nBedankt voor uw vertrouwen in Riory. In de bijlage vindt u ${label.toLowerCase()} ${number} als pdf.\n\n✓ Betalen kan eenvoudig met de betaalcode op de factuur\n✓ U ontvangt een bevestiging zodra uw betaling verwerkt is\n✓ Vragen? Antwoord gewoon op deze mail\n\nMet vriendelijke groeten,\nRiory`;
   return { message: {
     subject: `${label} ${number} — Riory`,
     body: format === "pdf"
-      ? brandedBody(docUrl ? linkText(text, docUrl) : text, INVOICE_MAILBOX_ADDRESS)
+      ? brandedBody(docUrl ? linkText(text, docUrl) : text, INVOICE_MAILBOX_ADDRESS, profile)
       : { contentType: "Text", content: `${label} ${number} in UBL-formaat voor verwerking via OkiOki.` },
     toRecipients: [{ emailAddress: { address: to } }],
     attachments: [file({ name: `${label}-${number}.${format === "pdf" ? "pdf" : "xml"}`, contentType: format === "pdf" ? "application/pdf" : "application/xml", contentBytes })],
@@ -35,8 +36,8 @@ export function invoiceMail(to: string, number: string, contentBytes: string, fo
 }
 
 /** Customer mail with PDF + UBL, OkiOki in BCC so the customer cannot see it. With okioki off (Peppol live) no copy goes out. */
-export function invoiceMailWithCc(to: string, number: string, pdfBytes: string, ublBytes: string, label = "Factuur", docUrl?: string, paid = false, okioki = true) {
-  const m = invoiceMail(to, number, pdfBytes, "pdf", label, docUrl, paid);
+export function invoiceMailWithCc(to: string, number: string, pdfBytes: string, ublBytes: string, label = "Factuur", docUrl?: string, paid = false, okioki = true, profile?: CompanyProfile) {
+  const m = invoiceMail(to, number, pdfBytes, "pdf", label, docUrl, paid, profile);
   return { message: { ...m.message,
     // Outlook asks the customer's mail program for a read receipt; the customer may decline, so absence never means "unread".
     isReadReceiptRequested: true,

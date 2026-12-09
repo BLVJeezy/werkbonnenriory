@@ -19,3 +19,8 @@ Open, waiting on the owner:
 - [ ] Worker-number links and the confirmed paying account — waits on the owner.
 - [ ] Read-only connection of info@riory.be, then switching the intake on and adding a scheduler — waits on the connection and approval.
 - [ ] Confirm with a real BNP statement how the transfers are shown — waits on the first real upload by the owner.
+
+# B4 — klantmailvoetteksten
+- [x] Nieuwe klantmails aangesloten op het bedrijfsprofiel; afzenders, logo, naam, btw en oude documenten behouden.
+- [x] Alle bestaande referenties exact vergeleken; contactgegevens, bijlagen en het factuurmailadres getest (1736 tests geslaagd).
+- [ ] Controle van het aangemelde mailvoorbeeld — wacht op een beheerdersaanmelding in de voorvertoning; automatische aanmelding als eigenaar is geweigerd. Er is geen echte mail verstuurd.

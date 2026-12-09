@@ -1,4 +1,4 @@
-import { companyProfile } from "./company-profile";
+import { companyProfile, loadCompanyProfile } from "./company-profile";
 import { brandedBody } from "./mail-html";
 import { quoteMailText } from "./quote-mail-text";
 import { createServerFn } from "@tanstack/react-start";
@@ -32,7 +32,7 @@ async function sendMail(to: string, subject: string, body: string, attachment: {
     gatewayBaseUrl: "https://connector-gateway.lovable.dev", connectionAPIKey: key, connectorId: "microsoft_outlook", path: "/me/sendMail",
     init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: {
       subject,
-      body: brandedBody(body),
+      body: brandedBody(body, undefined, await loadCompanyProfile(supabaseAdmin)),
       toRecipients: [{ emailAddress: { address: to } }],
       attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", ...attachment }],
     } }) },

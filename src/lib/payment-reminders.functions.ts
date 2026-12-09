@@ -1,4 +1,4 @@
-import { companyProfile } from "./company-profile";
+import { companyProfile, loadCompanyProfile } from "./company-profile";
 import { brandedBody } from './mail-html';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
@@ -58,6 +58,7 @@ export const sendPaymentReminder = createServerFn({ method: 'POST' }).middleware
     import('./payment-reminder-pdf'), import('./invoice-sending.server'), import('@/integrations/lovable/appUserConnector'),
   ]);
   const pdf = b64(await createReminderPdf(document));
+  const profile = await loadCompanyProfile(context.supabase);
   const original = await getInvoicePdfAttachment(context.supabase, data.invoiceId);
   // Re-read directly before claiming; uniqueness makes repeated/concurrent requests one-time.
   if (await fingerprint(await documentFor(context, data)) !== data.fingerprint) throw new Error('Factuur gewijzigd. Open het voorbeeld opnieuw.');
@@ -71,7 +72,7 @@ export const sendPaymentReminder = createServerFn({ method: 'POST' }).middleware
     await tracking.send(async () => {
     const res = await callAsAppUser({ gatewayBaseUrl: 'https://connector-gateway.lovable.dev', connectionAPIKey: key, connectorId: 'microsoft_outlook', path: '/me/sendMail', requiredScopes: WERKBON_MAIL_SCOPES,
       init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: {
-        subject: document.subject, body: brandedBody(linkText(document.body, tracking.url)),
+        subject: document.subject, body: brandedBody(linkText(document.body, tracking.url), undefined, profile),
         toRecipients: [{ emailAddress: { address: document.recipient } }],
         attachments: [
           { '@odata.type': '#microsoft.graph.fileAttachment', name: `Herinnering-${data.stage}-${document.number}.pdf`, contentType: 'application/pdf', contentBytes: pdf },

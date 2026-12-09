@@ -51,7 +51,8 @@ export const sendWerkbonEmail = createServerFn({ method: "POST" })
       (m.data ?? []).map((x) => ({ name: x.name, quantity: Number(x.quantity), unit: x.unit })));
     const { createWerkbonPdf, werkbonPdfMessage } = await import("@/lib/werkbon-pdf");
     const { loadWerkbonPhotos } = await import('./werkbon-photos.server');
-    const pdf = await createWerkbonPdf(mailData, await loadWerkbonPhotos(supabase, wo.id), await loadCompanyProfile(supabase));
+    const profile = await loadCompanyProfile(supabase);
+    const pdf = await createWerkbonPdf(mailData, await loadWerkbonPhotos(supabase, wo.id), profile);
     let binary = "";
     for (const byte of pdf) binary += String.fromCharCode(byte);
     const { prepareDocument } = await import('./document-tracking.server');
@@ -59,7 +60,7 @@ export const sendWerkbonEmail = createServerFn({ method: "POST" })
     const signingCode = await ensureSigningCode(supabase, wo.id, wo.signing_code);
     const { werkbonSigningLink } = await import("@/lib/work-order-signing-link");
     const message = werkbonPdfMessage(mailData, wo.email, btoa(binary), tracking.url,
-      signingCode ? { url: werkbonSigningLink(wo.id), code: signingCode } : undefined);
+      signingCode ? { url: werkbonSigningLink(wo.id), code: signingCode } : undefined, profile);
 
     const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
     let result: SendWerkbonResult = { sent: true };

@@ -1,6 +1,7 @@
 import rioryLogo from '@/assets/riory-mail-logo.png.asset.json';
 import { enterpriseNumber } from './company-id';
 import { openPixelUrl } from './document-tracking';
+import { companyAddressLine, DEFAULT_COMPANY_PROFILE, type CompanyProfile } from './company-profile';
 
 /** Riory-huisstijl voor klantmails: zelfde kleuren als de pdf's (oranje balk, donkere inkt, zachte achtergrond). */
 const LOGO_URL = new URL(rioryLogo.url, 'https://werkbonnenriory.lovable.app').href;
@@ -18,7 +19,10 @@ function button(url: string, label: string, secondary = false) {
 }
 
 /** Zet een platte tekstmail om naar HTML in Riory-huisstijl. Regels die enkel een link zijn worden een knop. */
-export function brandedMailHtml(text: string, contactEmail = 'info@riory.be', imageUrl?: string | null, pixelUrl?: string | null) {
+export function brandedMailHtml(text: string, contactEmail?: string, imageUrl?: string | null, pixelUrl?: string | null, profile: CompanyProfile = DEFAULT_COMPANY_PROFILE) {
+  const email = contactEmail ?? profile.email;
+  // Only a web address can become a link; never allow executable schemes from settings.
+  const websiteUrl = /^https?:\/\//i.test(profile.website) ? profile.website : `https://${profile.website}`;
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const parts: string[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -52,9 +56,9 @@ export function brandedMailHtml(text: string, contactEmail = 'info@riory.be', im
 <tr><td style="padding:22px 28px 6px"><img src="${LOGO_URL}" alt="Riory" width="240" height="49" style="display:block;width:240px;max-width:100%;height:auto;border:0;color:${INK};font-size:26px;font-weight:800"></td></tr>
 ${imageUrl ? `<tr><td style="padding:10px 28px 0"><img src="${esc(imageUrl)}" alt="" width="544" style="display:block;width:100%;max-width:544px;height:auto;border:0;border-radius:6px"></td></tr>` : ''}
 <tr><td style="padding:14px 28px 24px">${parts.join('\n')}</td></tr>
-<tr><td style="background:${INK};padding:16px 28px;color:#ffffff;font-size:12px;line-height:1.6">Riory bv · Natveld 47, 3740 Bilzen · BTW BE 0840.931.404${enterpriseNumber('BE0840931404') ? ` · Ondernemingsnummer ${enterpriseNumber('BE0840931404')}` : ''}<br><a href="https://www.riory.be" style="color:${ORANGE};text-decoration:none">www.riory.be</a> · <a href="mailto:${esc(contactEmail)}" style="color:${ORANGE};text-decoration:none">${esc(contactEmail)}</a></td></tr>
+<tr><td style="background:${INK};padding:16px 28px;color:#ffffff;font-size:12px;line-height:1.6">Riory bv · ${esc(companyAddressLine(profile))} · BTW BE 0840.931.404${enterpriseNumber('BE0840931404') ? ` · Ondernemingsnummer ${enterpriseNumber('BE0840931404')}` : ''}<br><a href="${esc(websiteUrl)}" style="color:${ORANGE};text-decoration:none">${esc(profile.website)}</a> · <a href="mailto:${esc(email)}" style="color:${ORANGE};text-decoration:none">${esc(email)}</a></td></tr>
 </table></td></tr></table></body></html>`;
 }
 
 /** Outlook-body in huisstijl. */
-export const brandedBody = (text: string, contactEmail?: string) => ({ contentType: 'HTML' as const, content: brandedMailHtml(text, contactEmail) });
+export const brandedBody = (text: string, contactEmail?: string, profile?: CompanyProfile) => ({ contentType: 'HTML' as const, content: brandedMailHtml(text, contactEmail, undefined, undefined, profile) });

@@ -145,7 +145,7 @@ describe("B4 — aangesloten documenten volgen de bedrijfsgegevens", () => {
       await createContractPdf({ ...contract, company: { ...contract.company, profile: moved } }),
     ];
     for (const bytes of pdfs) {
-      const first = (await pdfLayout(bytes)).split("--- pagina 2")[0]!;
+      const first = (await pdfLayout(bytes)).split("--- pagina 2")[0] ?? "";
       expect(first).toContain("Proefstraat 9, 9999 Proefstad");
       expect(first).toContain("proef@example.test");
       expect(first).toContain("www.example.test");

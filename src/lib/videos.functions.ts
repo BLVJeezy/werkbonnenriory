@@ -4,6 +4,7 @@ import { WERKBON_MAIL_SCOPES } from "@/lib/outlook-scopes";
 import { WERKBON_MAILBOX_KEY } from "@/lib/werkbon-mailbox.functions";
 import { getConnectionKeyForUser } from "@/lib/appUserConnections.server";
 import { customerVideoLink } from "@/lib/video-link";
+import { loadCompanyProfile } from './company-profile';
 
 const GATEWAY_BASE_URL = "https://connector-gateway.lovable.dev";
 const CONNECTOR = "microsoft_outlook";
@@ -94,7 +95,7 @@ export const mailCustomerVideo = createServerFn({ method: "POST" })
         `Via onderstaande link kan je een filmpje bekijken van de werken die we bij je uitvoerden.\n\n` +
         `${link}\n\n` +
         `De link blijft werken; het filmpje kan enkel bekeken worden, niet gedownload.\n\n` +
-        `Met vriendelijke groeten\nRiory`,
+        `Met vriendelijke groeten\nRiory`, undefined, await loadCompanyProfile(context.supabase),
       ),
       toRecipients: [{ emailAddress: { address: email } }],
     };

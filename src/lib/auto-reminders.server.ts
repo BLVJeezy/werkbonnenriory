@@ -67,7 +67,7 @@ export async function processAutoReminders(supabaseAdmin: any) {
       await tracking.send(async () => {
         const res = await callAsAppUser({ gatewayBaseUrl: 'https://connector-gateway.lovable.dev', connectionAPIKey: key!, connectorId: 'microsoft_outlook', path: '/me/sendMail', requiredScopes: WERKBON_MAIL_SCOPES,
           init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: {
-            subject: document.subject, body: brandedBody(linkText(document.body, tracking.url)),
+            subject: document.subject, body: brandedBody(linkText(document.body, tracking.url), undefined, companyProfile(settings)),
             toRecipients: [{ emailAddress: { address: document.recipient } }],
             attachments: [
               { '@odata.type': '#microsoft.graph.fileAttachment', name: `${document.stage === 3 ? 'Ingebrekestelling' : `Herinnering-${document.stage}`}-${document.number}.pdf`, contentType: 'application/pdf', contentBytes: pdf },

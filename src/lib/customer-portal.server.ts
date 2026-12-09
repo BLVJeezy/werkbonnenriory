@@ -346,7 +346,7 @@ export async function sendViaRioryMailbox(
       body: JSON.stringify({
         message: {
           subject,
-          body: brandedBody(text),
+          body: brandedBody(text, undefined, await loadCompanyProfile(db)),
           toRecipients: [{ emailAddress: { address: to } }],
         },
       }),

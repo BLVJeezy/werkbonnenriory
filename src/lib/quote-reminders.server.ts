@@ -1,4 +1,5 @@
 import { brandedMailHtml } from './mail-html';
+import { loadCompanyProfile } from './company-profile';
 import { openPixelUrl } from './document-tracking';
 import { dueQuoteReminder, quoteReminderText } from './quote-reminders';
 import { quoteSigningLink } from './quote-signing-link';
@@ -28,6 +29,7 @@ export async function processQuoteReminders(supabaseAdmin: any) {
   if (!key) return { checked: due.length, sent: [], skipped: 'Mailbox info@riory.be niet gekoppeld' };
 
   const sent: string[] = [];
+  const profile = await loadCompanyProfile(supabaseAdmin);
   for (const { q, stage } of due.slice(0, 20)) {
     // Claim: alleen als de stap nog niet door een andere run genomen is.
     const { data: claimed } = await supabaseAdmin.from('quotes')
@@ -44,7 +46,7 @@ export async function processQuoteReminders(supabaseAdmin: any) {
         gatewayBaseUrl: 'https://connector-gateway.lovable.dev', connectionAPIKey: key, connectorId: 'microsoft_outlook', path: '/me/sendMail',
         init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: {
           subject: `Herinnering: ${Doc.toLowerCase()} ${q.number} — Riory`,
-          body: { contentType: 'HTML', content: brandedMailHtml(text, 'info@riory.be', null, openPixelUrl(tracking.url)) },
+          body: { contentType: 'HTML', content: brandedMailHtml(text, undefined, null, openPixelUrl(tracking.url), profile) },
           toRecipients: [{ emailAddress: { address: q.customer.email } }],
         } }) },
         requiredScopes: WERKBON_MAIL_SCOPES,

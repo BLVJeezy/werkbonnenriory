@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { z } from 'zod';
 import { campaignSchema, consentSchema, eligibleNewsletterRecipient, newsletterTokenHash } from './newsletters';
 import { brandedMailHtml } from './mail-html';
+import { loadCompanyProfile } from './company-profile';
 
 export const getNewsletters = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const { data: admin, error: roleError } = await context.supabase.rpc('is_admin_or_marketing');
@@ -48,7 +49,7 @@ export const saveNewsletterCampaign = createServerFn({ method: 'POST' }).middlew
 export const previewNewsletter = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(d => campaignSchema.parse(d)).handler(async ({ data, context }) => {
   const { data: admin } = await context.supabase.rpc('is_admin_or_marketing');
   if (!admin) throw new Error('Alleen beheerder');
-  return { html: brandedMailHtml(`${data.body}\n\nU ontvangt deze nieuwsbrief omdat u toestemming gaf.\nUitschrijven: https://werkbonnenriory.lovable.app/nieuwsbrief/uitschrijven/voorbeeld`, 'info@riory.be', data.image_url?.replace('https://werkbonnenriory.lovable.app', '')) };
+  return { html: brandedMailHtml(`${data.body}\n\nU ontvangt deze nieuwsbrief omdat u toestemming gaf.\nUitschrijven: https://werkbonnenriory.lovable.app/nieuwsbrief/uitschrijven/voorbeeld`, undefined, data.image_url?.replace('https://werkbonnenriory.lovable.app', ''), undefined, await loadCompanyProfile(context.supabase)) };
 });
 
 export const newsletterHistory = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator(d => z.object({ customerId: z.string().uuid() }).parse(d)).handler(async ({ data, context }) => {
