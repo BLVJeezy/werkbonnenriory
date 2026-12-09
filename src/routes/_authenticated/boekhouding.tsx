@@ -31,7 +31,8 @@ import { postedPayrollFor } from "@/lib/payroll-booking/posted";
 import { fetchAll } from "@/lib/fetch-all";
 import { dedupeKey, isPrivateCompany, parseAmount } from "@/lib/finance";
 import { MAR } from "@/lib/mar";
-import { undoEntry, undoPurchaseBankTx } from "@/lib/undo";
+import { undoEntry, undoPurchaseBankTx, unapproveInvoice } from "@/lib/undo";
+import { canUndoUnpaidInvoice } from "@/lib/undo-eligibility";
 import { pontoAccounts, pontoSync } from "@/lib/finance-ponto.functions";
 import { useFinanceSales } from "@/lib/use-finance-sales";
 import { useFinanceCompany } from "@/lib/use-finance-company";
@@ -1188,6 +1189,16 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
                         setCnTargetId("");
                         setCnAmount(String(cnOpenAbs));
                       }}>{offsetOpen ? "Sluiten" : "Afpunten met factuur"}</Button>
+                    )}
+                    {canUndoUnpaidInvoice(i, paymentAllocations) && (
+                      <Button size="sm" variant="outline" className="text-destructive" onClick={async () => {
+                        if (!confirm(`${isCn ? "Creditnota" : "Factuur"} ${i.number ?? ""} van ${i.counterparty ?? "onbekend"} ongedaan maken? De boeking wordt teruggedraaid en het document komt terug bij de te beoordelen facturen. Er wordt niets verwijderd.`)) return;
+                        try {
+                          const n = await unapproveInvoice(c, i);
+                          toast.success(n ? `Ongedaan gemaakt: ${n} boeking(en) teruggedraaid` : "Ongedaan gemaakt");
+                          await refresh();
+                        } catch (e: any) { toast.error(e.message || "Ongedaan maken mislukt"); }
+                      }}>Ongedaan maken</Button>
                     )}
                   </span>
                 </div>
