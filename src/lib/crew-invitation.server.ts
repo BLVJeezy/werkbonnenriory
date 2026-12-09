@@ -21,3 +21,9 @@ export async function issueEmployeeInvitation(db: SupabaseClient<Database>, empl
   if (error) throw new Error("Uitnodiging aanmaken mislukt. Probeer opnieuw.");
   return { setupUrl: crewInvitationUrl(token), expiresAt };
 }
+/** Uitnodigingslink: de gehashte code wijst de uitnodiging (ploeg of medewerker) aan; het verdere werk blijft in dat bedrijf. */
+export async function invitationDb(hash: string) {
+  const { tenantDbForRow } = await import("./tenant.server");
+  const scoped = (await tenantDbForRow("crew_password_invitations", "token_hash", hash)) ?? (await tenantDbForRow("tk_employee_password_invitations", "token_hash", hash));
+  return scoped?.db ?? null;
+}

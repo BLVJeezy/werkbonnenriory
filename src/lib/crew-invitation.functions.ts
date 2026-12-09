@@ -21,9 +21,10 @@ export const inviteCrewPassword = createServerFn({ method: "POST" }).middleware(
 export const readCrewInvitation = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ token: tokenSchema }).parse(input))
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { hashInvitation } = await import("./crew-invitation.server");
+    const { hashInvitation, invitationDb } = await import("./crew-invitation.server");
     const hash = await hashInvitation(data.token);
+    const supabaseAdmin = await invitationDb(hash);
+    if (!supabaseAdmin) throw new Error(invalid);
     const { data: invitation, error } = await supabaseAdmin.from("crew_password_invitations").select("technician_id,expires_at,consumed_at").eq("token_hash", hash).maybeSingle();
     if (!error && invitation && invitationUsable(invitation)) {
       const { data: crew, error: crewError } = await supabaseAdmin.from("technicians").select("name,user_id,external_planning").eq("id", invitation.technician_id).single();
@@ -40,9 +41,10 @@ export const readCrewInvitation = createServerFn({ method: "POST" })
 export const acceptCrewInvitation = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ token: tokenSchema, password: z.string().min(8, crewPasswordSchemaMessage).max(72, crewPasswordSchemaMessage) }).parse(input))
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { hashInvitation } = await import("./crew-invitation.server");
+    const { hashInvitation, invitationDb } = await import("./crew-invitation.server");
     const hash = await hashInvitation(data.token);
+    const supabaseAdmin = await invitationDb(hash);
+    if (!supabaseAdmin) throw new Error(invalid);
     const { data: invitation, error: readError } = await supabaseAdmin.from("crew_password_invitations").select("technician_id,expires_at,consumed_at").eq("token_hash", hash).maybeSingle();
     if (!readError && invitation && invitationUsable(invitation)) {
       const { data: crew, error: crewError } = await supabaseAdmin.from("technicians").select("name,user_id,external_planning").eq("id", invitation.technician_id).single();

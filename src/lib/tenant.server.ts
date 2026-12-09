@@ -137,3 +137,25 @@ export async function adminDbForUser(userId: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return tenantDb(supabaseAdmin, await resolveTenantId({ userId }));
 }
+
+/**
+ * Voor openbare links (ondertekenen, afspraak, document, filmpje, uitnodiging): het geheime token wijst één rij aan,
+ * en al het verdere werk blijft binnen het bedrijf van die rij. Geen rij (of een token dat bij meer dan één rij past)
+ * geeft null, zodat de aanroeper de link als ongeldig behandelt.
+ */
+export async function tenantDbForRow(table: string, column: string, value: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await (supabaseAdmin as Any).from(table).select("tenant_id").eq(column, value).maybeSingle();
+  const tenantId = (data as { tenant_id?: string | null } | null)?.tenant_id;
+  if (error || !tenantId) return null;
+  return { db: tenantDb(supabaseAdmin, tenantId), tenantId };
+}
+
+/**
+ * Volledige rechten voor koppelingen met één sleutel voor de hele app (reviews, attributie, boekhoudfeed, klantportaal
+ * op www.riory.be): uitsluitend het eerste bedrijf, zodat zo'n sleutel nooit gegevens van een ander bedrijf opent.
+ */
+export async function homeTenantDb() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return runForHomeTenant(supabaseAdmin, async (db) => db);
+}

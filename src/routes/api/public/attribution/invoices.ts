@@ -17,7 +17,7 @@ export const Route = createFileRoute('/api/public/attribution/invoices')({ serve
       input = attributionInvoiceInput.parse(JSON.parse(raw));
     } catch { return reply({ error: 'Ongeldige aanvraag.' }, 400); }
     // Privileged read only after the shared token is verified.
-    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+    const supabaseAdmin = await (await import('@/lib/tenant.server')).homeTenantDb();
     const { data, error } = await supabaseAdmin.rpc('attribution_invoices', {
       _after: input.cursor?.updated_at ?? null, _after_id: input.cursor?.id ?? null, _limit: input.limit + 1,
     } as never);

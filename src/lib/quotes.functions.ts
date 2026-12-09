@@ -396,7 +396,9 @@ export const assignQuoteCrew = createServerFn({ method: "POST" })
 export const getQuoteByToken = createServerFn({ method: "GET" })
   .inputValidator((i: { token: string }) => i)
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const scoped = await (await import("@/lib/tenant.server")).tenantDbForRow("quotes", "token", String(data.token ?? ""));
+    if (!scoped) throw new Error("Offerte niet gevonden");
+    const supabaseAdmin = scoped.db;
     const { data: q } = await supabaseAdmin.from("quotes").select("number, customer, lines, vat_rate, net, vat, total, status, signed_name, signed_at, created_at").eq("token", data.token).maybeSingle();
     if (!q) throw new Error("Offerte niet gevonden");
     const paths = productPhotoPaths((q.lines as InvoiceLine[]).flatMap(l => l.photoPaths ?? []));
@@ -417,7 +419,9 @@ export const signQuote = createServerFn({ method: "POST" })
     return { token: i.token, signature: i.signature, name: i.name.trim(), options };
   })
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const scoped = await (await import("@/lib/tenant.server")).tenantDbForRow("quotes", "token", String(data.token ?? ""));
+    if (!scoped) throw new Error("Offerte niet gevonden");
+    const supabaseAdmin = scoped.db;
     const { signQuoteRecord } = await import("@/lib/quote-sign.server");
     return signQuoteRecord(supabaseAdmin, { column: "token", value: data.token }, data);
   });

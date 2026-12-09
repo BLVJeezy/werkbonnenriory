@@ -9,7 +9,9 @@ export const Route = createFileRoute('/document/$token')({
     POST: async ({ params }) => {
       if (!/^[a-f0-9-]{72}$/.test(params.token)) return new Response('Documentlink ongeldig.', { status: 404 });
       const hash = await tokenHash(params.token);
-      const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+      const scoped = await (await import('@/lib/tenant.server')).tenantDbForRow('document_deliveries', 'token_hash', hash);
+      const supabaseAdmin = scoped?.db;
+      if (!supabaseAdmin) return new Response('Deze documentlink is niet beschikbaar of vervallen.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       const { data: row } = await supabaseAdmin.from('document_deliveries').select('id,status,expires_at,pdf_base64').eq('token_hash', hash).maybeSingle();
       if (!row || !mayOpenDocument(row.status, row.expires_at)) return new Response('Deze documentlink is niet beschikbaar of vervallen.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       const { error } = await supabaseAdmin.from('document_open_events').insert({ delivery_id: row.id });

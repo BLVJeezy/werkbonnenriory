@@ -12,8 +12,11 @@ export const Route = createFileRoute('/api/public/mail-open/$token')({
       const token = params.token.replace(/\.gif$/, '');
       if (!/^[a-f0-9-]{72}$/.test(token)) return gif();
       try {
-        const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-        const { data: row } = await supabaseAdmin.from('document_deliveries').select('id,status').eq('token_hash', await tokenHash(token)).maybeSingle();
+        const hash = await tokenHash(token);
+        const scoped = await (await import('@/lib/tenant.server')).tenantDbForRow('document_deliveries', 'token_hash', hash);
+        if (!scoped) return gif();
+        const supabaseAdmin = scoped.db;
+        const { data: row } = await supabaseAdmin.from('document_deliveries').select('id,status').eq('token_hash', hash).maybeSingle();
         if (row && (row.status === 'accepted' || row.status === 'uncertain')) {
           await supabaseAdmin.from('document_open_events').insert({ delivery_id: row.id, source: 'mail' });
         }

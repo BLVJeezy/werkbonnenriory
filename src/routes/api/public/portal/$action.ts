@@ -136,7 +136,7 @@ export const Route = createFileRoute("/api/public/portal/$action")({
           return reply({ error: "Ongeldige aanvraag." }, 400);
         }
 
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const supabaseAdmin = await (await import("@/lib/tenant.server")).homeTenantDb();
         const portal = await import("@/lib/customer-portal.server");
 
         if (params.action === "login") {

@@ -24,7 +24,10 @@ const CODE_PATTERN = /^[A-Z2-9]{12}$/;
 async function loadByCode(id: string, rawCode: string) {
   const code = String(rawCode ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!CODE_PATTERN.test(code)) throw new Error("Ongeldige code");
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  if (!/^[0-9a-f-]{36}$/i.test(String(id))) throw new Error("Ongeldige code of link");
+  const scoped = await (await import("./tenant.server")).tenantDbForRow("work_orders", "id", id);
+  if (!scoped) throw new Error("Ongeldige code of link");
+  const supabaseAdmin = scoped.db;
   const { data: wo } = await supabaseAdmin
     .from("work_orders")
     .select("id, number, customer_name, address, street, house_number, postal_code, city, use_site_address, site_street, site_house_number, site_postal_code, site_city, description, work_notes, activity_id, distance_km, warranty, status, signature, signed_name, signed_at, signing_code")

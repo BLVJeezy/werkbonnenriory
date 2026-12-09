@@ -121,7 +121,9 @@ export const videoPlayback = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<{ title: string; url: string }> => {
     const token = String(data.token ?? "").trim();
     if (!/^[0-9a-f]{32}$/.test(token)) throw new Error("Ongeldige link");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const scoped = await (await import("./tenant.server")).tenantDbForRow("customer_videos", "token", token);
+    if (!scoped) throw new Error("Filmpje niet gevonden");
+    const supabaseAdmin = scoped.db;
     const { data: video } = await supabaseAdmin.from("customer_videos").select("title, path").eq("token", token).maybeSingle();
     if (!video) throw new Error("Filmpje niet gevonden");
     const { data: signed, error } = await supabaseAdmin.storage.from(BUCKET).createSignedUrl(video.path, 3600);

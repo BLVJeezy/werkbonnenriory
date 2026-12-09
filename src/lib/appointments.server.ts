@@ -6,7 +6,8 @@ import { WERKBON_MAIL_SCOPES } from '@/lib/outlook-scopes';
 import { appointmentSlots,slotLabel,confirmedAppointmentLabel } from './appointments';
 type RequestRow=Database['public']['Tables']['appointment_requests']['Row'];
 export async function deliverAppointment(r:RequestRow){
- const {supabaseAdmin:db}=await import('@/integrations/supabase/client.server');
+ const {supabaseAdmin}=await import('@/integrations/supabase/client.server');const {tenantDb,resolveTenantId}=await import('./tenant.server');
+ const db=tenantDb(supabaseAdmin,await resolveTenantId({tenantId:r.tenant_id}));
  if(!r.mail_pending)return {sent:true};
  const {data:claimed}=await db.from('appointment_requests').update({mail_lock_until:new Date(Date.now()+120000).toISOString()}).eq('id',r.id).eq('version',r.version).eq('mail_pending',r.mail_pending).or(`mail_lock_until.is.null,mail_lock_until.lt.${new Date().toISOString()}`).select('id').maybeSingle();
  if(!claimed)return {sent:false,error:'Mail wordt al verstuurd'};
@@ -37,4 +38,11 @@ export async function deliverAppointment(r:RequestRow){
   if(error)throw new Error('Mail geaccepteerd; registratie mislukt. Controleer verzonden mails vóór herproberen.');
   return {sent:true};
  }catch(e){const error=e instanceof Error?e.message:'Mail versturen mislukt';await db.from('appointment_requests').update({mail_error:error,mail_lock_until:null}).eq('id',r.id).eq('version',r.version);return {sent:false,error};}
+}
+/** Openbare afspraaklink: het token (van klant of ploeg) wijst de aanvraag aan; al het verdere werk blijft in dat bedrijf. */
+export async function tenantDbForToken(token:string){
+ const {tenantDbForRow}=await import('./tenant.server');
+ const scoped=await tenantDbForRow('appointment_requests','customer_token',token)??await tenantDbForRow('appointment_requests','crew_token',token);
+ if(!scoped)throw new Error('Link ongeldig of verlopen');
+ return scoped.db;
 }

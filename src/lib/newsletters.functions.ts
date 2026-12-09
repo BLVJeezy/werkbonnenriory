@@ -61,8 +61,10 @@ export const newsletterHistory = createServerFn({ method: 'POST' }).middleware([
 });
 
 export const unsubscribeNewsletter = createServerFn({ method: 'POST' }).inputValidator(d => z.object({ token: z.string().regex(/^[a-f0-9-]{72}$/) }).parse(d)).handler(async ({ data }) => {
-  const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
-  const { data: ok, error } = await supabaseAdmin.rpc('unsubscribe_newsletter', { p_hash: await newsletterTokenHash(data.token) });
+  const hash = await newsletterTokenHash(data.token);
+  const scoped = await (await import('./tenant.server')).tenantDbForRow('newsletter_consents', 'unsubscribe_hash', hash);
+  if (!scoped) return { ok: false };
+  const { data: ok, error } = await scoped.db.rpc('unsubscribe_newsletter', { p_hash: hash });
   if (error) throw new Error('Uitschrijven is niet gelukt. Probeer opnieuw.');
   return { ok: !!ok };
 });

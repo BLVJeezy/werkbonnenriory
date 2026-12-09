@@ -136,13 +136,8 @@ describe("volledige rechten buiten de bedrijfsgrens", () => {
     "lib/payment-reminders.functions.ts": "beperkt de verbinding meteen tot het bedrijf van de beheerder",
     "lib/document-tracking.server.ts": "verslag krijgt het bedrijf van het brondocument",
     "lib/communications.functions.ts": "alleen bestandsopslag (volgt in de opslagstap)",
-    "lib/appointments.functions.ts": "openbare afspraaklink: het geheime token bepaalt de rij",
+    "lib/quotes.functions.ts": "mailafzender: zoekt de beheerders van het eigen bedrijf",
     "lib/appointments.server.ts": "afzender uit het bedrijf van de taak",
-    "lib/crew-invitation.functions.ts": "uitnodigingslink: het geheime token bepaalt de rij",
-    "lib/newsletters.functions.ts": "uitschrijflink: het geheime token bepaalt de rij",
-    "lib/quotes.functions.ts": "ondertekenlink: het geheime token bepaalt de rij",
-    "lib/videos.functions.ts": "kijklink: het geheime token bepaalt de rij",
-    "lib/work-order-signing.functions.ts": "ondertekencode: de code bepaalt de rij",
   };
   // Aparte, niet-ingeschakelde of Riory-eigen blokken met een eigen vrijgave: tijdklok, loonverwerking, Lovable-facturen.
   const SEPARATE = /^lib\/(tikklok|payroll|payroll-booking|vendor-invoice|bedrijven)\//;
@@ -163,3 +158,38 @@ describe("volledige rechten buiten de bedrijfsgrens", () => {
   });
 });
 
+
+describe("openbare ingangen blijven binnen één bedrijf", () => {
+  const src = path.resolve(__dirname, "..");
+  const read = (rel: string) => readFileSync(path.join(src, rel), "utf8");
+
+  it("links met een geheim token en koppelingen met een gedeelde sleutel openen nooit de onbegrensde verbinding", () => {
+    const files = [
+      "routes/api/public/reviews/invoices.ts", "routes/api/public/reviews/werkbonnen.ts",
+      "routes/api/public/attribution/invoices.ts", "routes/api/public/bookkeeping/sales.ts",
+      "routes/api/public/portal/$action.ts", "routes/api/public/mail-open/$token.ts", "routes/document.$token.tsx",
+      "lib/appointments.functions.ts", "lib/crew-invitation.functions.ts", "lib/videos.functions.ts",
+      "lib/work-order-signing.functions.ts", "lib/newsletters.functions.ts",
+    ];
+    for (const file of files) {
+      const text = read(file);
+      expect(text, file).not.toMatch(/integrations\/supabase\/client\.server/);
+      expect(text, file).toMatch(/homeTenantDb|tenantDbForRow|tenantDbForToken|invitationDb|adminDbForUser/);
+    }
+  });
+
+  it("de openbare offertelink zoekt eerst het bedrijf van de offerte", () => {
+    const text = read("lib/quotes.functions.ts");
+    const publicPart = text.slice(text.indexOf("export const getQuoteByToken"), text.indexOf("export const deleteQuote"));
+    expect(publicPart).not.toMatch(/client\.server/);
+    expect(publicPart.match(/tenantDbForRow\("quotes", "token"/g)?.length).toBe(2);
+  });
+
+  it("review- en attributiefeed en de uitschrijflink filteren in de database op bedrijf", () => {
+    const sql = read("../drizzle/migrations/0190_tenant_public_entries.sql");
+    expect(sql).toMatch(/w\.tenant_id = \(SELECT public\.default_tenant_id\(\)\)/);
+    expect(sql).toMatch(/i\.tenant_id = \(SELECT public\.default_tenant_id\(\)\)/);
+    expect(sql).toMatch(/WHERE email=v_email AND tenant_id=v_tenant/);
+    expect(sql).not.toMatch(/\bDROP\b|\bGRANT\b|CREATE POLICY/i);
+  });
+});

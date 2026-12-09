@@ -4,7 +4,7 @@ const handle = async ({ request }: { request: Request }) => {
   const { handleReviewFeed } = await import('@/lib/review-feed.server');
   return handleReviewFeed(request, process.env['REVIEW_INVOICES_API_TOKEN'], async (input) => {
     // This privileged read is reached only after the dedicated shared token is verified.
-    const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
+    const supabaseAdmin = await (await import('@/lib/tenant.server')).homeTenantDb();
     let query = supabaseAdmin.from('invoices')
       .select('id,kind,status,sent_at,customer')
       .eq('kind', 'factuur').eq('status', 'verzonden').not('sent_at', 'is', null)

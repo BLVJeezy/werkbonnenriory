@@ -40,8 +40,11 @@ hernoemen, Riory blijft exact werken zoals nu, niets publiceren zonder akkoord.
       rol krijgt het bedrijf van de handelende beheerder. Mailboxkoppelingen krijgen het bedrijf van hun gebruiker,
       verzendverslagen dat van het brondocument. Een test weigert elk nieuw bestand dat volledige rechten rechtstreeks opent.
       Niet aangeraakt (eigen vrijgave, alleen Riory): tijdklok (`tikklok/`), loonverwerking, Lovable-facturen.
-- [ ] C-3 13 openbare adressen (`api/public/*`: klantportaal, reviews, attributie, boekhoudfeed, mail-open) bepalen het
-      bedrijf uit hun token; het klantportaal werkt nu nog met volledige rechten zonder bedrijfsgrens.
+- [x] C-3 Openbare ingangen (9 dec 2026). Koppelingen met één sleutel voor de hele app (reviews, attributie, boekhoudfeed,
+      klantportaal op www.riory.be) werken via `homeTenantDb` uitsluitend voor het eerste bedrijf; de review- en attributiefunctie
+      filteren ook in de database op bedrijf. Links met een geheim token (offerte, afspraak, document, mail-open, filmpje,
+      werkbon ondertekenen, ploeg-/medewerkeruitnodiging, uitschrijven) zoeken eerst het bedrijf van hun rij via `tenantDbForRow`.
+      Open: een tweede bedrijf heeft eigen sleutels en een eigen portaaladres nodig; `nieuwsbrief-afbeelding` hoort bij de opslagstap.
 - [ ] C-4 Unieke sleutels per bedrijf (o.a. `invoices_number_key` is nog globaal naast de nieuwe sleutel per bedrijf;
       `upsert` kan anders een rij van een ander bedrijf raken), SQL-taak `close_subcontractor_work_orders`, en een
       instellingenrij + tellers bij het aanmaken van een bedrijf.

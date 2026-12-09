@@ -65,6 +65,7 @@ Open, waiting on the owner:
 - [ ] Verwijzingen over bedrijven heen weigeren (FK-bewaker), vóór een tweede bedrijf opengaat
 - [x] Geplande taken, mailverzending, nummering en instellingen per bedrijf (9 dec; Riory telt en werkt ongewijzigd verder)
 - [x] Serverfuncties van aangemelde gebruikers (o.a. logins aanmaken) per bedrijf (9 dec)
-- [ ] Openbare adressen, unieke sleutels en bestandsopslag per bedrijf; tijdklok en loonverwerking apart
+- [x] Openbare ingangen (koppelingen met gedeelde sleutel, klantportaal, links met token) per bedrijf
+- [ ] Unieke sleutels en bestandsopslag per bedrijf; tijdklok en loonverwerking apart
 - [ ] "Alle bedrijven"-beheer in deze app
 - [ ] Zinspiratie overzetten (pas als een tweede bedrijf open mag)
