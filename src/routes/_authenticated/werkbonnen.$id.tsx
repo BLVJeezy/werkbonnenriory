@@ -598,7 +598,7 @@ function Detail() {
       {!locked && <section className="no-print space-y-3 border-t pt-4">
         <h2 className="text-lg font-black uppercase">Afronden</h2>
         <div className="flex flex-wrap gap-2">
-          {basePerms.canPayment && <Button size="lg" variant={completionChoice === "afrekenen" ? "default" : "outline"} aria-pressed={completionChoice === "afrekenen"} onClick={() => chooseCompletion("afrekenen")}>Afrekenen</Button>}
+          {basePerms.canPayment && <Button size="lg" variant={completionChoice === "afrekenen" ? "default" : "outline"} aria-pressed={completionChoice === "afrekenen"} onClick={() => chooseCompletion("afrekenen")}>Betalen</Button>}
           <Button size="lg" variant={completionChoice === "aftekenen" ? "default" : "outline"} aria-pressed={completionChoice === "aftekenen"} onClick={() => chooseCompletion("aftekenen")}>Aftekenen</Button>
           {completionChoice && <Button size="lg" variant="ghost" onClick={() => chooseCompletion(null)}>Annuleren</Button>}
         </div>
