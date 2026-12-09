@@ -1,3 +1,4 @@
+import { DEFAULT_COMPANY_PROFILE, companyAddressLine, type CompanyProfile } from "./company-profile";
 import { linkText } from "./document-tracking";
 import { werkbonNr } from "./werkbon-number";
 import { brandedBody } from "./mail-html";
@@ -11,7 +12,7 @@ type WerkbonData = ReturnType<typeof werkbonMailData>;
 const W = 595.28, H = 841.89, M = 48;
 
 /** Pure, Worker-compatible PDF in the riory.be house style; only allowlisted fields (paid amount if paid, no rates or line prices). */
-export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8Array[] = []): Promise<Uint8Array> {
+export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8Array[] = [], profile: CompanyProfile = DEFAULT_COMPANY_PROFILE): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -41,7 +42,7 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
   let y = 0;
   const footer = () => {
     page.drawRectangle({ x: 0, y: 0, width: W, height: 34, color: ink });
-    page.drawText("Riory  -  Natveld 47, 3740 Bilzen  -  info@riory.be  -  www.riory.be", { x: M, y: 13, size: 8.5, font, color: rgb(1, 1, 1) });
+    page.drawText(`Riory  -  ${companyAddressLine(profile)}  -  ${profile.email}  -  ${profile.website}`, { x: M, y: 13, size: 8.5, font, color: rgb(1, 1, 1) });
   };
   const header = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });

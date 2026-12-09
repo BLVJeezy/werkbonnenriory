@@ -1,3 +1,4 @@
+import type { CompanyProfile } from "./company-profile";
 import { appendTermsPdf } from "./terms-pdf";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { RIORY_LOGO_PNG_BASE64 } from "./riory-logo";
@@ -13,7 +14,7 @@ import QRCode from 'qrcode';
 export type InvoicePdfData = {
   number: string; issueDate: string; dueDate: string; workOrderNumber: number;
   customer: InvoiceCustomer; lines: InvoiceLine[]; vatRate: number; net: number; vat: number; total: number; paidAmount: number;
-  company: { name: string; vat: string; iban: string | null; bic: string | null }; terms: string | null;
+  company: { name: string; vat: string; iban: string | null; bic: string | null; profile?: CompanyProfile }; terms: string | null;
   /** Document title, defaults to FACTUUR; credit notes pass CREDITNOTA. */
   title?: string;
   /** Reference line under the customer block, defaults to the work order number. */

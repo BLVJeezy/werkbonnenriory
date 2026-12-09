@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { purchaseUbl } from "@/lib/accountant-package";
 import { supplierFooterLine } from "@/lib/company-id";
+import { companyProfile, loadCompanyProfile } from "@/lib/company-profile";
 import { createContractPdf, type ContractPdfData } from "@/lib/contract-pdf";
 import type { InvoiceCustomer, InvoiceLine } from "@/lib/invoice";
 import { createInvoicePdf, type InvoicePdfData } from "@/lib/invoice-pdf";
@@ -128,5 +129,57 @@ describe("B4 — huidige uitvoer met vaste Riory-gegevens blijft exact gelijk", 
     const data = peppolTestInvoiceData(company, "2026-11-02");
     compare("peppol-test.json", `${JSON.stringify(data, null, 2)}\n`);
     compare("peppol-test.ubl.xml", peppolTestInvoiceUbl(data, "0208:0840931404", "0208:0840931404", "UERG"));
+  });
+});
+
+// Tegenproef: de vergelijking hierboven mag niet slagen omdat er niets is aangesloten.
+const moved = companyProfile({ company_street: "Proefstraat", company_house_number: "9", company_postal_code: "9999", company_city: "Proefstad", company_email: "proef@example.test", company_website: "www.example.test" });
+const withMoved = { ...company, profile: moved };
+
+describe("B4 — aangesloten documenten volgen de bedrijfsgegevens", () => {
+  it("pdf's tonen het gewijzigde adres, mailadres en de website, en nergens nog de oude", async () => {
+    const pdfs = [
+      await createWerkbonPdf(werkbon, [], moved),
+      await createInvoicePdf({ ...invoice, company: withMoved }),
+      await createQuotePdf({ ...quote, company: withMoved }),
+      await createContractPdf({ ...contract, company: { ...contract.company, profile: moved } }),
+    ];
+    for (const bytes of pdfs) {
+      const first = (await pdfLayout(bytes)).split("--- pagina 2")[0]!;
+      expect(first).toContain("Proefstraat 9, 9999 Proefstad");
+      expect(first).toContain("proef@example.test");
+      expect(first).toContain("www.example.test");
+      expect(first).not.toMatch(/info@riory\.be|www\.riory\.be/);
+    }
+    // Het contract houdt het adres dat de aanroeper meegeeft in het partijenblok; alleen de voettekst volgt.
+    for (const bytes of pdfs.slice(0, 3)) expect((await pdfLayout(bytes)).split("--- pagina 2")[0]).not.toContain("Natveld");
+  });
+
+  it("elektronische facturen en herinneringen volgen mee", () => {
+    const xml = invoiceUbl({ ...invoice, company: withMoved }, { senderId: "0208:0840931404", receiverId: null, pdfBase64: "UERG" });
+    expect(xml).toContain("<cbc:StreetName>Proefstraat 9</cbc:StreetName><cbc:CityName>Proefstad</cbc:CityName><cbc:PostalZone>9999</cbc:PostalZone>");
+    expect(xml).not.toContain("Natveld");
+    const purchase = purchaseUbl({ supplier_name: "Voorbeeld Leverancier nv", supplier_vat: "BE0123456749", supplier_iban: null, invoice_number: "VL-1", invoice_date: "2026-11-02", due_date: null, kind: "factuur", net: 100, vat: 21, total: 121, lines: [] }, { name: "Riory BV", vat: "BE0840931404", profile: moved });
+    expect(purchase).toContain("Proefstraat 9");
+    expect(purchase).not.toContain("Natveld");
+    const d = buildReminder({ invoice: reminderInvoice(customer), creditAmount: 0, stage: 1, debtorKind: "consumer", today: "2026-11-02", termsAccepted: true, undisputed: true, history: [], companyName: company.name, companyVat: company.vat, iban: company.iban, companyProfile: moved });
+    expect(d.body).toContain("Proefstraat 9, 9999 Proefstad");
+    expect(d.body).toContain("proef@example.test");
+    expect(d.body).not.toMatch(/Natveld|info@riory\.be|www\.riory\.be/);
+  });
+
+  it("een leeg veld of een mislukte lezing valt terug op de huidige Riory-waarden", async () => {
+    const current = companyProfile(null);
+    expect(companyProfile({ company_street: "  ", company_email: null })).toEqual(current);
+    const failing = { from: () => { throw new Error("geen verbinding"); } };
+    expect(await loadCompanyProfile(failing)).toEqual(current);
+    const empty = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) }) };
+    expect(await loadCompanyProfile(empty)).toEqual(current);
+  });
+
+  it("de aangesloten opmaakbestanden bevatten het adres niet meer als vaste tekst", () => {
+    for (const f of ["company-id.ts", "werkbon-pdf.ts", "invoice-ubl.ts", "accountant-package.ts", "payment-reminders.ts"]) {
+      expect(readFileSync(join("src/lib", f), "utf8"), f).not.toMatch(/Natveld/);
+    }
   });
 });

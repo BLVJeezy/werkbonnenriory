@@ -1,3 +1,4 @@
+import { DEFAULT_COMPANY_PROFILE, companyStreetLine } from "./company-profile";
 import type { InvoicePdfData } from "./invoice-pdf";
 import { invoiceTaxGroups } from './contract-billing';
 import { invoiceVatNotices } from './invoice-vat-notices';
@@ -8,6 +9,7 @@ const a = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
 
 /** Peppol BIS Billing 3.0 UBL invoice (or credit note), with an optional embedded PDF. Accountant exports always supply the actual PDF. */
 export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId: string | null; pdfBase64: string; creditNote?: boolean }) {
+  const seller = d.company.profile ?? DEFAULT_COMPANY_PROFILE;
   const [sScheme, sId] = o.senderId.split(":");
   const [rScheme, rId] = o.receiverId?.split(":") ?? [];
   const c = d.customer;
@@ -55,7 +57,7 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
   </cac:AdditionalDocumentReference>` : ""}
   <cac:AccountingSupplierParty><cac:Party>
     <cbc:EndpointID schemeID="${sScheme}">${sId}</cbc:EndpointID>
-    <cac:PostalAddress><cbc:StreetName>Natveld 47</cbc:StreetName><cbc:CityName>Bilzen</cbc:CityName><cbc:PostalZone>3740</cbc:PostalZone><cac:Country><cbc:IdentificationCode>BE</cbc:IdentificationCode></cac:Country></cac:PostalAddress>
+    <cac:PostalAddress><cbc:StreetName>${esc(companyStreetLine(seller))}</cbc:StreetName><cbc:CityName>${esc(seller.city)}</cbc:CityName><cbc:PostalZone>${esc(seller.postalCode)}</cbc:PostalZone><cac:Country><cbc:IdentificationCode>BE</cbc:IdentificationCode></cac:Country></cac:PostalAddress>
     <cac:PartyTaxScheme><cbc:CompanyID>${esc(d.company.vat.replace(/[^A-Z0-9]/gi, ""))}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>
     <cac:PartyLegalEntity><cbc:RegistrationName>${esc(d.company.name)}</cbc:RegistrationName><cbc:CompanyID schemeID="0208">${esc(d.company.vat.replace(/\D/g, "").padStart(10, "0"))}</cbc:CompanyID></cac:PartyLegalEntity>
   </cac:Party></cac:AccountingSupplierParty>

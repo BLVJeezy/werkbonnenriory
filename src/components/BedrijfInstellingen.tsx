@@ -40,7 +40,7 @@ export function BedrijfInstellingen() {
   return (
     <section className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        De gegevens van je bedrijf op één plek. Een leeg veld gebruikt opnieuw de huidige waarde. Documenten en mails tonen voorlopig nog de huidige gegevens; ze schakelen pas over na een aparte controle.
+        De gegevens van je bedrijf op één plek. Een leeg veld gebruikt opnieuw de huidige waarde. Adres, mailadres en website verschijnen op nieuwe werkbonnen, facturen, creditnota’s, offertes, contracten, herinneringen en elektronische facturen. Reeds verzonden documenten blijven zoals ze verstuurd zijn; de voettekst van klantmails en de algemene voorwaarden volgen nog niet.
       </p>
       <div className="grid gap-3 rounded-md border bg-card p-4 sm:grid-cols-2">
         <div className="space-y-1 sm:col-span-2">

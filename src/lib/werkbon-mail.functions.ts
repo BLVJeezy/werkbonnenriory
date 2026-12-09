@@ -1,3 +1,4 @@
+import { loadCompanyProfile } from "./company-profile";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { werkbonMailData } from "@/lib/werkbon-mail";
@@ -50,7 +51,7 @@ export const sendWerkbonEmail = createServerFn({ method: "POST" })
       (m.data ?? []).map((x) => ({ name: x.name, quantity: Number(x.quantity), unit: x.unit })));
     const { createWerkbonPdf, werkbonPdfMessage } = await import("@/lib/werkbon-pdf");
     const { loadWerkbonPhotos } = await import('./werkbon-photos.server');
-    const pdf = await createWerkbonPdf(mailData, await loadWerkbonPhotos(supabase, wo.id));
+    const pdf = await createWerkbonPdf(mailData, await loadWerkbonPhotos(supabase, wo.id), await loadCompanyProfile(supabase));
     let binary = "";
     for (const byte of pdf) binary += String.fromCharCode(byte);
     const { prepareDocument } = await import('./document-tracking.server');

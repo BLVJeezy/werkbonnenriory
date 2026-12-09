@@ -1,3 +1,4 @@
+import { DEFAULT_COMPANY_PROFILE, companyAddressLine, type CompanyProfile } from './company-profile';
 import { addDays, type InvoiceCustomer } from './invoice';
 import { invoicePaymentReference } from './invoice-payment-reference';
 
@@ -27,8 +28,9 @@ export function businessCompensation(balance: number) { return balance > 0 ? rou
 export function buildReminder(o: {
   invoice: ReminderInvoice; creditAmount: number; history: ReminderHistory[]; stage: ReminderStage;
   debtorKind: DebtorKind; today: string; termsAccepted: boolean; undisputed: boolean;
-  companyName: string; companyVat: string; iban: string;
+  companyName: string; companyVat: string; iban: string; companyProfile?: CompanyProfile;
 }): ReminderDocument {
+  const cp = o.companyProfile ?? DEFAULT_COMPANY_PROFILE;
   const { invoice: i, stage, debtorKind, today } = o;
   const balance = round(Math.max(0, Number(i.total) - Number(i.paid_amount) - o.creditAmount));
   if (i.kind === 'creditnota' || balance <= .005) throw new Error('Geen openstaand factuursaldo om aan te manen.');
@@ -71,7 +73,7 @@ export function buildReminder(o: {
       : 'Hierbij stellen wij u uitdrukkelijk in gebreke wegens niet-betaling van onderstaande factuur. Dit is onze laatste buitengerechtelijke aanmaning. Wij sommeren u het hieronder vermelde bedrag uiterlijk op de aangegeven datum te voldoen.';
   const body = [
     `Geachte ${i.customer.name},`, '', intro, '',
-    `Schuldeiser: ${o.companyName}, ${o.companyVat}`, 'Natveld 47, 3740 Bilzen',
+    `Schuldeiser: ${o.companyName}, ${o.companyVat}`, companyAddressLine(cp),
     `Factuur: ${i.number} van ${dateLabel(i.issue_date)}`, `Oorspronkelijke vervaldag: ${dateLabel(i.due_date)}`,
     `Geleverde prestaties: ${i.lines.map(l => l.description).join('; ')}`,
     `Oorspronkelijk factuurbedrag: ${eur(Number(i.total))}`, `Reeds betaald: ${eur(Number(i.paid_amount))}`,
@@ -91,8 +93,8 @@ export function buildReminder(o: {
       'Er worden in deze aanmaning geen forfaitaire vergoeding, geen aanmaningskosten en geen verwijlinterest aangerekend.',
     ]),
     ...(stage === 3 ? ['Als betaling binnen deze laatste termijn uitblijft, kunnen wij het dossier ter beoordeling aan onze raadsman voorleggen en zo nodig gerechtelijke invordering vragen. Alleen wettelijk toegelaten en door de bevoegde rechter toegekende kosten kunnen vervolgens worden gevorderd. Deze brief is een minnelijke aanmaning en vormt geen uitvoerbare titel.'] : []),
-    '', 'Heeft u inmiddels betaald, stuur ons dan uw betalingsbewijs. Betwist u het saldo of wenst u een betalingsregeling, neem dan onmiddellijk contact op via info@riory.be. Een betwisting wordt beoordeeld vóór verdere invorderingsstappen.',
-    '', `Met vriendelijke groeten,\n${o.companyName}\ninfo@riory.be\nwww.riory.be`,
+    '', `Heeft u inmiddels betaald, stuur ons dan uw betalingsbewijs. Betwist u het saldo of wenst u een betalingsregeling, neem dan onmiddellijk contact op via ${cp.email}. Een betwisting wordt beoordeeld vóór verdere invorderingsstappen.`,
+    '', `Met vriendelijke groeten,\n${o.companyName}\n${cp.email}\n${cp.website}`,
   ].join('\n');
   return { stage, debtorKind, date: today, deadline, number: i.number, recipient: i.customer.email.trim(), subject: `${title} – factuur ${i.number} – ${o.companyName}`, body, principal: balance, compensation, total: round(balance + compensation), customer: i.customer, companyName: o.companyName, companyVat: o.companyVat, iban: o.iban };
 }

@@ -52,3 +52,22 @@ export function companyProfile(s?: CompanyProfileSource | null): CompanyProfile 
 export const companyStreetLine = (p: CompanyProfile) => `${p.street} ${p.houseNumber}`.trim();
 /** "Natveld 47, 3740 Bilzen" */
 export const companyAddressLine = (p: CompanyProfile) => `${companyStreetLine(p)}, ${p.postalCode} ${p.city}`;
+
+type SettingsReader = { from: (table: "settings") => { select: (columns: string) => { eq: (column: string, value: number) => { maybeSingle: () => PromiseLike<{ data: unknown }> } } } };
+
+/**
+ * Leest de bedrijfsgegevens voor een document. Lukt het lezen niet, dan gelden de vaste waarden:
+ * een document mag nooit mislukken of blijven hangen omdat deze gegevens niet opgehaald konden worden.
+ */
+export async function loadCompanyProfile(client: unknown): Promise<CompanyProfile> {
+  try {
+    const { data } = await (client as SettingsReader)
+      .from("settings")
+      .select("company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone")
+      .eq("id", 1)
+      .maybeSingle();
+    return companyProfile(data as CompanyProfileSource | null);
+  } catch {
+    return companyProfile(null);
+  }
+}

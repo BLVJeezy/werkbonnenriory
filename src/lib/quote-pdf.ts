@@ -1,3 +1,4 @@
+import type { CompanyProfile } from "./company-profile";
 import { appendTermsPdf } from "./terms-pdf";
 import { fitText } from "./pdf-text";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
@@ -10,7 +11,7 @@ import { supplierFooterLine } from "./company-id";
 export type QuotePdfData = {
   number: string; issueDate: string; validUntil: string;
   customer: InvoiceCustomer; lines: InvoiceLine[]; vatRate: number; net: number; vat: number; total: number;
-  company: { name: string; vat: string; iban: string | null; bic: string | null }; terms: string | null;
+  company: { name: string; vat: string; iban: string | null; bic: string | null; profile?: CompanyProfile }; terms: string | null;
   signedName?: string | null; signedAt?: string | null; intro?: string | null;
   /** 'verzekering' = bestek voor de brandverzekering, met oorzaak, vaststellingen en foto's. */
   kind?: string; damageCause?: string | null; damageFindings?: string | null;

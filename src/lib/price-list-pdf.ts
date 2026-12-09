@@ -1,10 +1,11 @@
+import type { CompanyProfile } from "./company-profile";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { RIORY_LOGO_PNG_BASE64 } from "./riory-logo";
 import { supplierFooterLine } from "./company-id";
 
 export type PriceListData = {
   date: string;
-  company: { name: string; vat: string };
+  company: { name: string; vat: string; profile?: CompanyProfile };
   activities: { name: string; hourlyRate: number; description?: string | null }[];
   products: { name: string; unit: string; price: number; description?: string | null }[];
   travel?: { kmRate: number; baseAddress?: string | null } | null;

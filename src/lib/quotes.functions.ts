@@ -1,3 +1,4 @@
+import { companyProfile } from "./company-profile";
 import { brandedBody } from "./mail-html";
 import { quoteMailText } from "./quote-mail-text";
 import { createServerFn } from "@tanstack/react-start";
@@ -54,7 +55,7 @@ async function quotePdfData(supabase: any, q: any): Promise<QuotePdfData> {
     number: q.number, issueDate: q.created_at.slice(0, 10), validUntil: addDays(q.created_at.slice(0, 10), 30),
     customer: q.customer as InvoiceCustomer, lines: q.lines as InvoiceLine[], vatRate: Number(q.vat_rate),
     net: Number(q.net), vat: Number(q.vat), total: Number(q.total),
-    company: { name: s?.company_name ?? "Riory bv", vat: s?.company_vat ?? "BE0840931404", iban: s?.company_iban ?? null, bic: s?.company_bic ?? null },
+    company: { name: s?.company_name ?? "Riory bv", vat: s?.company_vat ?? "BE0840931404", iban: s?.company_iban ?? null, bic: s?.company_bic ?? null, profile: companyProfile(s) },
     terms: s?.terms_text ?? null,
     signedName: q.signed_name, signedAt: q.signed_at,
     intro: q.intro ?? null,
@@ -220,12 +221,12 @@ async function renderInsuranceReport(context: Ctx, workOrderId: string) {
     if (!wo) throw new Error("Werkbon niet gevonden");
     if (wo.status !== "afgetekend") throw new Error("Alleen van een afgewerkte werkbon kan een verslag gemaakt worden");
     const { report, customer, photos } = await workOrderReport(context.supabase, wo);
-    const { data: s } = await context.supabase.from("settings").select("company_name, company_vat").eq("id", 1).single();
+    const { data: s } = await context.supabase.from("settings").select("company_name, company_vat,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone").eq("id", 1).single();
     const today = new Date().toISOString().slice(0, 10);
     const { createQuotePdf } = await import("@/lib/quote-pdf");
     const pdf = await createQuotePdf({
       report: true, kind: "verzekering", number: wo.number ? `Werkbon #${wo.number}` : "Verslag", issueDate: today, validUntil: today, customer, lines: [], vatRate: 0, net: 0, vat: 0, total: 0,
-      company: { name: s?.company_name ?? "Riory bv", vat: s?.company_vat ?? "BE0840931404", iban: null, bic: null }, terms: null,
+      company: { name: s?.company_name ?? "Riory bv", vat: s?.company_vat ?? "BE0840931404", iban: null, bic: null, profile: companyProfile(s) }, terms: null,
       intro: report.intro.replace(/^VERSLAG VOOR DE VERZEKERING\n\n/, ""), damageFindings: wo.insurance_report_text?.trim() || report.findings,
     }, await quotePhotos(context.supabase, { kind: "verzekering", photo_paths: photos.map((p) => p.path).slice(0, 40) }));
     return { name: `Verslag-verzekering-${wo.number ?? "werkbon"}.pdf`, base64: b64(pdf) };
@@ -292,7 +293,7 @@ export const bestekFromWorkOrder = createServerFn({ method: "POST" })
 /** Renders either a standard/insurance quote PDF or an airtight Riory maintenance contract PDF when kind === "contract". */
 async function renderQuotePdfBytes(supabase: any, q: any): Promise<Uint8Array> {
   if (q.kind === "contract") {
-    const { data: s } = await supabase.from("settings").select("company_name,company_vat,base_address,km_rate").eq("id", 1).maybeSingle();
+    const { data: s } = await supabase.from("settings").select("company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone").eq("id", 1).maybeSingle();
     const { createContractPdf } = await import("@/lib/contract-pdf");
     const c = (q.customer ?? {}) as InvoiceCustomer;
     const lines = ((q.lines as InvoiceLine[]) ?? []).filter((l) => !l.optional && l.description.trim().length > 0).map((l) => ({
@@ -312,7 +313,7 @@ async function renderQuotePdfBytes(supabase: any, q: any): Promise<Uint8Array> {
       repeatEvery: Number(q.contract_repeat_every) || 6,
       repeatUnit: (q.contract_repeat_unit || "maand") as "week" | "maand" | "jaar",
       description: q.intro?.trim() || null,
-      company: { name: s?.company_name ?? "Riory BV", vat: s?.company_vat ?? "BE0840931404", address: s?.base_address ?? "Natveld 47, 3740 Bilzen", kmRate: s?.km_rate ?? 1.45 },
+      company: { name: s?.company_name ?? "Riory BV", vat: s?.company_vat ?? "BE0840931404", address: s?.base_address ?? "Natveld 47, 3740 Bilzen", kmRate: s?.km_rate ?? 1.45, profile: companyProfile(s) },
       customer: { name: c.name, address: c.siteAddress || c.address || null, vatNumber: c.vatNumber ?? null, email: c.email ?? null },
       lines,
       fallbackAmount: Number(q.net) || null,
@@ -435,7 +436,7 @@ async function renderPriceList(ctx: Ctx, sel: { productIds: string[]; activityId
   if (!sel.productIds.length && !sel.activityIds.length) throw new Error("Vink minstens één product of activiteit aan");
   await assertAdmin(ctx);
   const [{ data: s }, { data: acts }, { data: prods }] = await Promise.all([
-    ctx.supabase.from("settings").select("company_name,company_vat,km_rate,base_address").eq("id", 1).single(),
+    ctx.supabase.from("settings").select("company_name,company_vat,km_rate,base_address,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone").eq("id", 1).single(),
     ctx.supabase.from("activities").select("name,hourly_rate,description").in("id", sel.activityIds.length ? sel.activityIds : ["00000000-0000-0000-0000-000000000000"]).order("name"),
     ctx.supabase.from("products").select("name,unit,price,description").in("id", sel.productIds.length ? sel.productIds : ["00000000-0000-0000-0000-000000000000"]).order("name"),
   ]);
@@ -443,7 +444,7 @@ async function renderPriceList(ctx: Ctx, sel: { productIds: string[]; activityId
   const today = new Date().toISOString().slice(0, 10);
   const pdf = await createPriceListPdf({
     date: today,
-    company: { name: s?.company_name ?? "Riory bv", vat: s?.company_vat ?? "BE0840931404" },
+    company: { name: s?.company_name ?? "Riory bv", vat: s?.company_vat ?? "BE0840931404", profile: companyProfile(s) },
     activities: (acts ?? []).filter((a: any) => a.hourly_rate != null).map((a: any) => ({ name: a.name, hourlyRate: Number(a.hourly_rate), description: a.description })),
     products: (prods ?? []).map((p: any) => ({ name: p.name, unit: p.unit, price: Number(p.price), description: p.description })),
     travel: { kmRate: Number(s?.km_rate ?? 0), baseAddress: s?.base_address ?? null },

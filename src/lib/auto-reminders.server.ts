@@ -1,3 +1,4 @@
+import { companyProfile } from "./company-profile";
 import type { Json } from '@/integrations/supabase/types';
 import { brandedBody } from './mail-html';
 import { brusselsDate, buildReminder, type ReminderInvoice } from './payment-reminders';
@@ -55,7 +56,7 @@ export async function processAutoReminders(supabaseAdmin: any) {
       const prevKind = (history.find((r: any) => r.stage === 1)?.document as any)?.debtorKind;
       document = buildReminder({ invoice: inv as ReminderInvoice, history, creditAmount, stage,
         debtorKind: prevKind ?? (customer?.vatNumber?.trim() ? 'business' : 'consumer'), today, termsAccepted: true, undisputed: true,
-        companyName: settings.company_name, companyVat: settings.company_vat, iban: settings.company_iban ?? '' });
+        companyName: settings.company_name, companyVat: settings.company_vat, iban: settings.company_iban ?? '', companyProfile: companyProfile(settings) });
     } catch (e) { if (String(e).includes('Wacht tot')) continue; skipped.push({ number: inv.number, reason: e instanceof Error ? e.message : String(e) }); continue; }
     const pdf = b64(await createReminderPdf(document));
     const original = await getInvoicePdfAttachment(supabaseAdmin, inv.id);

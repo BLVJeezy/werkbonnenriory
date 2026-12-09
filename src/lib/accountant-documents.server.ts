@@ -1,3 +1,4 @@
+import type { CompanyProfile } from "./company-profile";
 import { invoiceUbl } from './invoice-ubl';
 import { peppolIdFromVat } from './invoice';
 import { purchaseUbl, withSourceDocument } from './accountant-package';
@@ -21,7 +22,7 @@ export async function accountantSalesUbl(supabase: any, inv: any) {
   return invoiceUbl(d, { senderId: '9925:BE0840931404', receiverId: peppolIdFromVat(d.customer.vatNumber), pdfBase64: pdf, creditNote: inv.kind === 'creditnota' });
 }
 
-export async function accountantPurchaseUbl(supabase: any, p: any, buyer: { name: string; vat: string }) {
+export async function accountantPurchaseUbl(supabase: any, p: any, buyer: { name: string; vat: string; profile?: CompanyProfile }) {
   const storage = supabase.storage.from('aankoopfacturen');
   const read = async (path: string) => {
     const { data, error } = await storage.download(path);

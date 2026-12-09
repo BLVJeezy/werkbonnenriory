@@ -1,3 +1,4 @@
+import { companyProfile } from "./company-profile";
 import { peppolIdFromVat, type InvoiceCustomer, type InvoiceLine } from './invoice';
 import type { InvoicePdfData } from './invoice-pdf';
 import { WERKBON_MAIL_SCOPES } from './outlook-scopes';
@@ -36,7 +37,7 @@ export async function pdfData(supabase: any, inv: any): Promise<InvoicePdfData> 
     number: inv.number, issueDate: inv.issue_date, dueDate: inv.due_date, workOrderNumber: wo?.number ?? 0,
     customer: inv.customer as InvoiceCustomer, lines: inv.lines as InvoiceLine[], vatRate: Number(inv.vat_rate),
     net: Number(inv.net), vat: Number(inv.vat), total: Number(inv.total), paidAmount: Number(inv.paid_amount),
-    company: { name: s?.company_name ?? "Riory bv", vat: s?.company_vat ?? "BE0840931404", iban: s?.company_iban ?? null, bic: s?.company_bic ?? null },
+    company: { name: s?.company_name ?? "Riory bv", vat: s?.company_vat ?? "BE0840931404", iban: s?.company_iban ?? null, bic: s?.company_bic ?? null, profile: companyProfile(s) },
     terms: s?.terms_text ?? null, note: inv.note ?? null,
     ...(extra ?? {}),
   };

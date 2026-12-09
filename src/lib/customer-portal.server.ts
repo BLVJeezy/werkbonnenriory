@@ -1,3 +1,4 @@
+import { loadCompanyProfile } from "./company-profile";
 // Server-only helpers for the customer portal. Every caller has already authenticated
 // (or, for the login request, only ever gets a generic answer back).
 import {
@@ -764,7 +765,7 @@ export async function buildPortalDocument(
       unit: m.unit,
     })),
   );
-  const pdf = await createWerkbonPdf(dto, await loadWerkbonPhotos(db, full.id));
+  const pdf = await createWerkbonPdf(dto, await loadWerkbonPhotos(db, full.id), await loadCompanyProfile(db));
   return { pdf, filename: `Riory-Werkbon-${full.number ?? "nieuw"}.pdf` };
 }
 

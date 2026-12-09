@@ -1,3 +1,4 @@
+import { DEFAULT_COMPANY_PROFILE, companyAddressLine, type CompanyProfile } from "./company-profile";
 /** Het ondernemingsnummer (KBO/BCE) is voor Belgische ondernemingen hetzelfde cijfer als het btw-nummer, zonder de landcode "BE". */
 export function enterpriseNumber(vat: string | null | undefined): string | null {
   if (!vat) return null;
@@ -7,9 +8,10 @@ export function enterpriseNumber(vat: string | null | undefined): string | null 
 }
 
 /** Voettekst voor pdf-documenten: firma, adres, btw, ondernemingsnummer en contact. */
-export const supplierFooterLine = (company: { name: string; vat: string }) => {
+export const supplierFooterLine = (company: { name: string; vat: string; profile?: CompanyProfile }) => {
   const ent = enterpriseNumber(company.vat);
-  return [company.name, "Natveld 47, 3740 Bilzen", company.vat, ent ? `Ondernemingsnummer ${ent}` : "", "info@riory.be", "www.riory.be"]
+  const p = company.profile ?? DEFAULT_COMPANY_PROFILE;
+  return [company.name, companyAddressLine(p), company.vat, ent ? `Ondernemingsnummer ${ent}` : "", p.email, p.website]
     .filter(Boolean)
     .join("  -  ");
 };

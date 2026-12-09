@@ -1,3 +1,4 @@
+import { DEFAULT_COMPANY_PROFILE, companyStreetLine, type CompanyProfile } from "./company-profile";
 // Pure helpers for the two accountant mails (UBL mail + comparison pack). Tested in accountant-package.test.ts.
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -63,7 +64,8 @@ export type PurchaseForUbl = {
 };
 
 /** UBL (Peppol BIS 3 structure) for a received purchase invoice/credit note, Riory as buyer, so the accountant gets every purchase in one format. */
-export function purchaseUbl(p: PurchaseForUbl, buyer: { name: string; vat: string }) {
+export function purchaseUbl(p: PurchaseForUbl, buyer: { name: string; vat: string; profile?: CompanyProfile }) {
+  const buyerProfile = buyer.profile ?? DEFAULT_COMPANY_PROFILE;
   const credit = p.kind === "creditnota";
   const root = credit ? "CreditNote" : "Invoice";
   const vatId = (v: string | null) => (v ?? "").replace(/[\s.]/g, "").toUpperCase();
@@ -133,7 +135,7 @@ export function purchaseUbl(p: PurchaseForUbl, buyer: { name: string; vat: strin
   <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
   <cbc:BuyerReference>${esc(p.invoice_number ?? "NVT")}</cbc:BuyerReference>
   <cac:AccountingSupplierParty>${party(p.supplier_name, p.supplier_vat, { country: supplierCountry })}</cac:AccountingSupplierParty>
-  <cac:AccountingCustomerParty>${party(buyer.name, buyer.vat, { street: "Natveld 47", city: "Bilzen", postal: "3740", country: buyerCountry })}</cac:AccountingCustomerParty>${p.supplier_iban ? `
+  <cac:AccountingCustomerParty>${party(buyer.name, buyer.vat, { street: companyStreetLine(buyerProfile), city: buyerProfile.city, postal: buyerProfile.postalCode, country: buyerCountry })}</cac:AccountingCustomerParty>${p.supplier_iban ? `
   <cac:PaymentMeans><cbc:PaymentMeansCode>30</cbc:PaymentMeansCode>${p.payment_ref ? `<cbc:PaymentID>${esc(p.payment_ref)}</cbc:PaymentID>` : ""}<cac:PayeeFinancialAccount><cbc:ID>${esc(p.supplier_iban.replace(/\s/g, ""))}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>` : ""}
   <cac:TaxTotal><cbc:TaxAmount currencyID="EUR">${a(totalVat)}</cbc:TaxAmount>${subtotals}</cac:TaxTotal>
   <cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="EUR">${a(totalNet)}</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="EUR">${a(totalNet)}</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="EUR">${a(totalGross)}</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="EUR">${a(totalGross)}</cbc:PayableAmount></cac:LegalMonetaryTotal>${lines}

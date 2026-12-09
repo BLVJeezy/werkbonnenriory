@@ -1,3 +1,4 @@
+import { companyProfile } from "./company-profile";
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { z } from 'zod';
@@ -29,7 +30,7 @@ export const downloadContractPdf = createServerFn({ method: 'POST' })
     if (!admin) throw new Error('Alleen beheerder');
     const [{ data: contract, error }, { data: settings }] = await Promise.all([
       context.supabase.from('contracts').select('*, customers(*)').eq('id', data.id).single(),
-      context.supabase.from('settings').select('company_name,company_vat,base_address,km_rate').limit(1).maybeSingle(),
+      context.supabase.from('settings').select('company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone').limit(1).maybeSingle(),
     ]);
     if (error || !contract) throw new Error('Contract niet gevonden');
     const rawLines = Array.isArray(contract.billing_lines) && contract.billing_lines.length > 0
@@ -53,6 +54,7 @@ export const downloadContractPdf = createServerFn({ method: 'POST' })
         vat: settings?.company_vat ?? 'BE0840931404',
         address: settings?.base_address ?? 'Natveld 47, 3740 Bilzen',
         kmRate: settings?.km_rate ?? 1.45,
+        profile: companyProfile(settings),
       },
       customer: {
         name: contract.customers?.name ?? contract.customer_name,

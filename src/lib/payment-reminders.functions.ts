@@ -1,3 +1,4 @@
+import { companyProfile } from "./company-profile";
 import { brandedBody } from './mail-html';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
@@ -25,7 +26,7 @@ async function documentFor(ctx: Ctx, i: Input) {
   const s = settings.data;
   return buildReminder({ invoice: inv.data as unknown as ReminderInvoice, history: history.data ?? [],
     creditAmount: (credit.data ?? []).reduce((sum, c) => sum + Math.abs(Number(c.total)), 0),
-    ...i, today: brusselsDate(), companyName: s.company_name, companyVat: s.company_vat, iban: s.company_iban ?? '' });
+    ...i, today: brusselsDate(), companyName: s.company_name, companyVat: s.company_vat, iban: s.company_iban ?? '', companyProfile: companyProfile(s) });
 }
 const b64 = (bytes: Uint8Array) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
 async function fingerprint(d: unknown) {

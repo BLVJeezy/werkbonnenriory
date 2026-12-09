@@ -1,3 +1,4 @@
+import type { CompanyProfile } from "./company-profile";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { RIORY_LOGO_PNG_BASE64 } from "./riory-logo";
 import { supplierFooterLine } from "./company-id";
@@ -16,7 +17,7 @@ export type ContractPdfData = {
   repeatOrdinal?: number | null;
   repeatWeekday?: number | null;
   description?: string | null;
-  company: { name: string; vat: string; address?: string | null; kmRate?: number | null };
+  company: { name: string; vat: string; address?: string | null; kmRate?: number | null; profile?: CompanyProfile };
   customer: { name: string; address?: string | null; vatNumber?: string | null; email?: string | null };
   lines: ContractLine[];
   fallbackAmount?: number | null;
