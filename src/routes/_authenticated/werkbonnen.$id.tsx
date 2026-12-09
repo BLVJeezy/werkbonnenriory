@@ -33,7 +33,6 @@ import { AppointmentPanel } from '@/components/AppointmentPanel';
 import { removeWorkOrderPayment } from '@/lib/work-order-payment.functions';
 import { ReassignCustomer } from '@/components/ReassignCustomer';
 import { DocumentReport } from '@/components/DocumentReport';
-import { CustomerInvite } from '@/components/CustomerInvite';
 import { isUrgentOpen, URGENT_RING } from '@/lib/urgent';
 import { WorkOrderPreview } from '@/components/WorkOrderPreview';
 import { startCcvPayment } from '@/lib/ccv.functions';
@@ -589,11 +588,6 @@ function Detail() {
       <WorkOrderGroundPlans workOrderId={id} customerId={wo.customer_id ?? null} projectId={wo.project_id ?? null} locked={matLocked} />
       {isAdmin && <WorkOrderVideos workOrderId={id} customerId={wo.customer_id ?? null} hasEmail={!!wo.email} />}
       {isAdmin && !locked && <AppointmentPanel id={id} external={!!techs.find(t=>t.id===wo.technician_id)?.external_planning} scheduled={!!wo.scheduled_date} />}
-      {isAdmin && !locked && <section className="no-print space-y-2 border-t pt-4">
-        <h2 className="text-lg font-black uppercase">Klant uitnodigen</h2>
-        <p className="text-sm text-muted-foreground">Kies voormiddag 08:00–12:00, namiddag 13:00–17:00 of beide en mail de klant een keuzelink. Bij bevestiging komt de afspraak automatisch in de agenda.</p>
-        <CustomerInvite task={wo} size="default" />
-      </section>}
 
       {!locked && <section className="no-print space-y-3 border-t pt-4">
         <h2 className="text-lg font-black uppercase">Afronden</h2>
