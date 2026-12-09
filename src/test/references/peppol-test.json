@@ -1,0 +1,47 @@
+{
+  "number": "TEST-20261102",
+  "issueDate": "2026-11-02",
+  "dueDate": "2026-11-17",
+  "workOrderNumber": 0,
+  "customer": {
+    "name": "Riory bv",
+    "address": "Natveld 47, 3740 Bilzen",
+    "siteAddress": null,
+    "vatNumber": "BE0840931404",
+    "email": "boekhouding@riory.be",
+    "street": "Natveld",
+    "houseNumber": "47",
+    "postalCode": "3740",
+    "city": "Bilzen"
+  },
+  "lines": [
+    {
+      "description": "Testlijn 1: dieptereiniging regenput",
+      "quantity": 1,
+      "unit": "st",
+      "unitPrice": 250,
+      "amount": 250
+    },
+    {
+      "description": "Testlijn 2: verbruiksmaterialen",
+      "quantity": 2,
+      "unit": "st",
+      "unitPrice": 45.5,
+      "amount": 91
+    }
+  ],
+  "vatRate": 21,
+  "net": 341,
+  "vat": 71.61,
+  "total": 412.61,
+  "paidAmount": 0,
+  "company": {
+    "name": "Riory bv",
+    "vat": "BE0840931404",
+    "iban": "BE68539007547034",
+    "bic": "GKCCBEBB"
+  },
+  "terms": null,
+  "title": "TESTFACTUUR",
+  "reference": "Peppol-testfactuur — geen echte betaling"
+}

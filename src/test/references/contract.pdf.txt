@@ -1,0 +1,174 @@
+paginas=11
+--- pagina 1: 62 tekstdelen, sha256 33f49d5f95de2776c8798bc39dd9fc513503925e1b1a0cc882bf69813cfe1c56
+48.0	12.0	8.0	Riory BV - Natveld 47, 3740 Bilzen - BE0840931404 - Ondernemingsnummer 0840.931.404 - info@riory.be - www.riory.be
+56.0	709.9	7.5	OPDRACHTNEMER (RIORY)
+56.0	695.9	8.5	Riory BV
+56.0	683.9	8.5	Natveld 47, 3740 Bilzen
+56.0	671.9	8.5	Ondernemingsnr. BE0840931404
+48.0	603.4	9.0	regenput") door Riory voor de Klant.
+48.0	432.4	9.0	2.2. Planning: de concrete uitvoeringsdatum wordt in onderling overleg vastgelegd volgens de beschikbaarheid van Riory.
+48.0	122.9	9.0	onverminderd het recht van Riory om hogere bewezen schade te vorderen. Voor consumenten (B2C) geldt dit beding
+--- pagina 2
+48.0	12.0	8.0	Riory BV - Natveld 47, 3740 Bilzen - BE0840931404 - Ondernemingsnummer 0840.931.404 - info@riory.be - www.riory.be
+48.0	769.9	9.0	4.3. Herroepingsrecht (B2C op afstand): indien de Klant een consument is en deze overeenkomst op afstand ondertekent,
+48.0	757.4	9.0	beschikt hij over een herroepingsrecht van veertien (14) kalenderdagen vanaf ondertekening (Boek VI WER), tenzij hij
+48.0	744.9	9.0	uitdrukkelijk verzoekt de uitvoering binnen deze termijn te starten.
+48.0	722.4	10.0	Artikel 5 - Algemene voorwaarden en nietigheid
+48.0	708.4	9.0	5.1. De bijgevoegde Algemene Voorwaarden van Riory BV (inclusief Bijlage 1 Tarieven) maken integraal deel uit van deze
+48.0	695.9	9.0	overeenkomst. Door ondertekening bevestigt de Klant hiervan kennis te hebben genomen en deze te aanvaarden. Eventuele
+48.0	683.4	9.0	nietigheid van een bepaling tast de geldigheid van de overige bepalingen niet aan.
+48.0	660.9	10.0	Artikel 6 - Toepasselijk recht en bevoegde rechtbank
+48.0	646.9	9.0	6.1. Uitsluitend het Belgisch recht is van toepassing. Geschillen vallen onder de bevoegdheid van de rechtbanken van het
+48.0	634.4	9.0	arrondissement Limburg (B2B) of de wettelijk bevoegde rechter (B2C).
+48.0	607.9	8.5	Opgesteld te Bilzen-Hoeselt op 2/11/2026 in zoveel originele exemplaren als er partijen zijn, waarvan elke partij erkent een
+48.0	595.9	8.5	exemplaar te hebben ontvangen.
+48.0	571.9	8.5	Voor akkoord Riory BV (Yordi Nijs)
+188.8	571.9	8.5	 
+309.6	571.9	8.5	Voor akkoord de Klant (gelezen en goedgekeurd)
+--- pagina 3: 93 tekstdelen, sha256 64bddc64eba4baf26da5535b10470ac952c86eb6881939a399cf953ec1ba8e04
+498.6	766.8	9.5	Riory BV
+399.1	756.6	8.5	Natveld 47
+459.2	756.6	8.5	3740 Bilzen-Hoeselt
+397.3	746.7	8.5	BE 0840.931.404
+487.0	736.8	8.5	info@riory.be
+51.1	685.1	22.0	Algemene voorwaarden Riory BV
+51.1	634.9	9.5	Deze voorwaarden regelen alle diensten van Riory, waaronder ontstoppingen, inspecties,
+51.1	587.3	9.5	wettige regeling beschermt Riory beter dan een beding dat wegens zijn eenzijdigheid buiten
+73.3	539.9	9.0	Riory BV, met maatschappelijke zetel te Natveld 47, 3740 Bilzen-Hoeselt en ondernemingsnummer BE
+73.8	529.4	9.0	0840.931.404, wordt hierna "Riory" genoemd. De natuurlijke persoon of rechtspersoon die een
+73.8	495.7	9.0	interventie, levering en factuur van Riory. Zij omvatten onder meer ontstopping en reiniging van
+73.8	464.2	9.0	septische putten en dakgootreiniging. Een afwijking is slechts geldig wanneer Riory die uitdrukkelijk en
+73.8	399.0	9.0	de opdracht. Riory mag redelijkerwijs uitgaan van een beroepsopdracht wanneer de Klant een
+73.3	320.8	9.0	De Klant dient zijn aanvraag in via het online afspraakformulier van Riory, tenzij Riory uitdrukkelijk een
+73.8	255.6	9.0	vooraf getoonde prijs- of tariefregeling. De overeenkomst ontstaat wanneer Riory de opdracht
+73.8	234.6	9.0	uitvoering te beginnen, naargelang wat het eerst plaatsvindt. Riory mag een aanvraag weigeren
+73.3	200.9	9.0	Riory bevestigt de aanvaarde opdracht op een duurzame gegevensdrager en mag het ingevulde
+73.3	156.7	9.0	De persoon die de opdracht geeft, verklaart bevoegd te zijn om Riory toegang te geven en de
+73.8	112.5	9.0	en schriftelijk overneemt en Riory dit aanvaardt.
+73.8	89.3	9.0	en noodzakelijke meerwerken mag goedkeuren. Riory hoeft instructies van onbevoegde of tegenstrijdig
+--- pagina 4: 119 tekstdelen, sha256 f2e0444ec240861c063bb97af5de02a94418139750f5410a34d7995859175345
+51.1	803.2	9.0	RIORY
+51.1	26.1	7.0	Riory BV
+92.2	26.1	7.0	BE 0840.931.404
+299.1	26.1	7.0	info@riory.be
+357.5	26.1	7.0	www.riory.be
+73.8	762.9	9.0	herroepingsrecht, behalve wanneer een wettelijke uitzondering geldt. Riory verstrekt de wettelijk
+73.3	729.2	9.0	Voor een overeenkomst waarbij een consument Riory specifiek heeft verzocht hem te bezoeken voor
+73.8	664.0	9.0	andere goederen waar de consument niet uitdrukkelijk om heeft gevraagd. Riory voert zulke
+73.8	609.3	9.0	wenst dat zo'n dienst tijdens de herroepingstermijn aanvangt, begint Riory pas na zijn afzonderlijke
+73.3	476.4	9.0	Riory deelt vóór de opdracht de totaalprijs mee of, wanneer die door de aard van de interventie
+73.8	400.7	9.0	voldaan; de vermelding ervan houdt geen toezegging in. Voor consumenten deelt Riory vóór de
+73.8	291.3	9.0	benodigde tijd en middelen beïnvloeden. Riory meldt de gevolgen zodra die redelijkerwijs blijken en
+73.8	257.6	9.0	uitdrukkelijk mee heeft ingestemd. Indien geen akkoord wordt bereikt, mag Riory de interventie veilig
+73.8	223.9	9.0	klaar is, kan aan het vooraf meegedeelde tarief worden aangerekend. Riory noteert de reden op de
+73.3	168.9	9.0	Riory voert de opdracht zorgvuldig en volgens de regels van goed vakmanschap uit. Tenzij uitdrukkelijk
+73.8	158.4	9.0	schriftelijk een bepaald resultaat werd gewaarborgd, rust op Riory een inspanningsverbintenis. De
+73.8	126.9	9.0	toerekenbare tekortkoming van Riory.
+73.3	114.2	9.0	Riory kiest de technisch verantwoorde uitvoeringsmethode op basis van de beschikbare informatie en
+73.8	103.7	9.0	de toestand ter plaatse. Riory mag tijdens de interventie van methode veranderen wanneer dat
+73.3	80.5	9.0	Riory mag werknemers, zelfstandige hulppersonen en onderaannemers inschakelen zonder
+--- pagina 5: 120 tekstdelen, sha256 d7caef968c115c5ebbb331365c2ef2b12a8c1fa7ff6fb8f69f55de1667f9aa1c
+51.1	803.2	9.0	RIORY
+51.1	26.1	7.0	Riory BV
+92.2	26.1	7.0	BE 0840.931.404
+299.1	26.1	7.0	info@riory.be
+357.5	26.1	7.0	www.riory.be
+73.8	769.4	9.0	de redelijke controle van Riory kunnen vertraging veroorzaken. Riory informeert de Klant zodra dat
+73.3	746.2	9.0	Riory mag de werkzaamheden weigeren of onmiddellijk veilig stilleggen bij gevaar, agressie,
+73.8	704.2	9.0	oorzaak niet aan Riory toerekenbaar is.
+73.8	550.3	9.0	niet wanneer Riory dit tijdelijk verbiedt.
+73.8	516.6	9.0	markeringen. Dit doet geen afbreuk aan wettelijke verplichtingen die rechtstreeks op Riory rusten.
+73.8	493.4	9.0	de watertoevoer af te sluiten, niet verder door te spoelen en het advies van Riory te volgen. Extra tijd,
+73.8	396.4	9.0	zichtbaar maken of verergeren. Riory is niet aansprakelijk voor schade die uitsluitend uit zo'n vooraf
+73.8	385.9	9.0	bestaand of verborgen gebrek voortvloeit en niet door een fout van Riory is veroorzaakt.
+73.8	352.2	9.0	moeten openen of demonteren van bereikbare onderdelen. Riory beperkt deze gevolgen redelijkerwijs;
+73.3	240.6	9.0	Riory geeft geen resultaatgarantie voor niet-standaard, slecht bereikbare of niet-inspecteerbare
+73.8	66.0	9.0	alleen inbegrepen wanneer dit afzonderlijk werd overeengekomen. Riory mag de werken uitstellen,
+--- pagina 6: 122 tekstdelen, sha256 0ed1ea10437d4f3c898038202a932efa460536e8060bce8b97d8eb0287bab833
+51.1	803.2	9.0	RIORY
+51.1	26.1	7.0	Riory BV
+92.2	26.1	7.0	BE 0840.931.404
+299.1	26.1	7.0	info@riory.be
+357.5	26.1	7.0	www.riory.be
+73.3	767.2	9.0	Bij periodieke reiniging, putlediging en dakgootreiniging beoordeelt Riory het resultaat op het ogenblik
+73.8	746.2	9.0	technisch gebrek na de uitvoering valt niet onder een resultaatsgarantie, tenzij Riory schriftelijk een
+73.3	701.7	9.0	Riory mag voor uitvoering, diagnose, kwaliteitscontrole, facturatie, bewijs, verzekerings- en
+73.8	613.3	9.0	kosteloos. Riory kan de uitvoering met andere bewijsmiddelen aantonen.
+73.8	590.1	9.0	datum van de interventie. Derden mogen er zonder schriftelijke bevestiging van Riory niet op
+73.3	566.9	9.0	Riory gebruikt herkenbare beelden van personen, woningen of identificeerbare kenmerken niet voor
+73.8	501.4	9.0	een duurzame gegevensdrager aan info@riory.be, met factuur- of werkbonnummer en, indien mogelijk,
+73.3	400.3	9.0	De Klant geeft Riory een redelijke mogelijkheid om de situatie te onderzoeken en, wanneer Riory
+73.8	368.8	9.0	slechts verhaalbaar voor zover de wet dit toelaat en Riory een redelijke herstelmogelijkheid kreeg of
+73.8	335.1	9.0	klacht de betalingsverplichting niet op, behoudens schriftelijk akkoord van Riory of een dwingende
+79.5	290.6	9.0	Tenzij de werkbon of offerte uitdrukkelijk een commerciële garantie vermeldt, verleent Riory geen
+73.8	225.4	9.0	leidinggedeelte, op voorwaarde dat na de eerste interventie een passende camera-inspectie door Riory
+79.5	191.7	9.0	Riory verleent in geen geval garantie voor zover het probleem niet door de uitvoering van Riory werd
+--- pagina 7: 118 tekstdelen, sha256 e1125689cc49b80730d8163db323e18fa4a472aa0323e794efea11581d8d9899
+51.1	803.2	9.0	RIORY
+51.1	26.1	7.0	Riory BV
+92.2	26.1	7.0	BE 0840.931.404
+299.1	26.1	7.0	info@riory.be
+357.5	26.1	7.0	www.riory.be
+73.8	779.9	9.0	overschrijving op het rekeningnummer van Riory zoals vermeld op de factuur, tenzij schriftelijk anders
+73.8	746.2	9.0	verzekeraar schort de vervaldag niet op en bevrijdt de Klant niet zolang Riory geen volledige betaling
+73.8	674.5	9.0	openstaande bedrag, met een minimum van 150 euro, onverminderd het recht van Riory om hogere
+79.5	651.3	9.0	B2B: Riory mag betalingen toerekenen op kosten, interesten en vervolgens hoofdsom binnen de
+73.8	630.3	9.0	onbetwiste tegenvordering of na schriftelijk akkoord van Riory.
+79.5	600.7	9.0	B2C: bij niet-betaling op de vervaldag verzendt Riory eerst een kosteloze herinnering op een
+73.8	535.5	9.0	betalingsachterstand bij handelstransacties. Voor zover Riory op dat ogenblik een kmo is, kan die
+79.5	355.0	9.0	B2C wederkerigheid: indien Riory door een toerekenbare tekortkoming een wezenlijke
+73.8	334.0	9.0	terugbetalen, en Riory dit niet herstelt of betaalt binnen veertien kalenderdagen na een duidelijke
+79.5	135.9	9.0	Riory mag verdere prestaties opschorten bij niet-betaling, gebrek aan noodzakelijke medewerking,
+73.8	81.2	9.0	buiten haar redelijke controle die de uitvoering tijdelijk of blijvend onmogelijk maakt. Riory mag de
+--- pagina 8: 102 tekstdelen, sha256 046794c708ec74adcca24c670a1438b5ddc4be154da1097bfcc1a69e566928e2
+51.1	803.2	9.0	RIORY
+51.1	26.1	7.0	Riory BV
+92.2	26.1	7.0	BE 0840.931.404
+299.1	26.1	7.0	info@riory.be
+357.5	26.1	7.0	www.riory.be
+79.5	773.4	9.0	Riory is uitsluitend aansprakelijk voor bewezen directe schade die het noodzakelijke gevolg is van een
+73.8	762.9	9.0	aan Riory toerekenbare contractuele tekortkoming. De Klant bewijst de tekortkoming, de schade en het
+79.5	739.7	9.0	Voor zover wettelijk toegelaten is Riory niet aansprakelijk voor indirecte of gevolgschade, zoals
+79.5	695.5	9.0	Voor zover wettelijk toegelaten is de totale aansprakelijkheid van Riory per schadegeval en per
+73.8	664.0	9.0	zonder fout van Riory geen verzekeringsdekking bestaat, is de aansprakelijkheid beperkt tot het netto
+79.5	640.8	9.0	De beperkingen van dit artikel gelden niet voor schade door opzet of grove fout van Riory of haar
+79.5	596.6	9.0	Riory is niet aansprakelijk voor schade door een vooraf bestaand of verborgen gebrek, normale
+73.8	586.1	9.0	slijtage, foutieve plannen of informatie, handelen van de Klant of een niet door Riory aangestelde
+73.8	575.6	9.0	derde, of het niet naleven van waarschuwingen, behalve in de mate waarin een bewezen fout van Riory
+73.8	531.4	9.0	het niet naleven van deze verplichting komt niet ten laste van Riory voor zover de wet dit toelaat.
+79.5	518.7	9.0	B2B: de Klant vrijwaart Riory tegen aanspraken van derden die voortvloeien uit onbevoegde
+73.8	497.7	9.0	de Klant, behalve voor het aandeel dat door een fout van Riory werd veroorzaakt. B2C: deze vrijwaring
+79.5	442.7	9.0	Voor zover wettelijk toegelaten komen Riory en de Klant overeen dat schade die verband houdt met
+73.8	411.2	9.0	in tegen Riory wanneer dit contractueel kan worden uitgesloten.
+73.8	388.0	9.0	hulppersonen van Riory die aan de uitvoering meewerken, waaronder bestuurders, werknemers,
+79.5	288.8	9.0	Riory verwerkt contact-, opdracht-, facturatie- en technische gegevens voor klantenbeheer,
+73.8	267.8	9.0	informatie staat in de privacyverklaring van Riory.
+73.8	210.9	9.0	eraan toekent. Riory bewaart ze gedurende de termijn die redelijkerwijs nodig is voor uitvoering,
+--- pagina 9: 65 tekstdelen, sha256 04c79b94b05bf8966eafc07fd1c41d349757408a31c58102e83b30a224aea1b0
+51.1	803.2	9.0	RIORY
+51.1	26.1	7.0	Riory BV
+92.2	26.1	7.0	BE 0840.931.404
+299.1	26.1	7.0	info@riory.be
+357.5	26.1	7.0	www.riory.be
+79.5	756.4	9.0	B2B: uitsluitend de rechtbanken bevoegd voor de maatschappelijke zetel van Riory zijn bevoegd,
+73.8	745.9	9.0	onverminderd het recht van Riory om te dagvaarden voor een andere wettelijk bevoegde rechtbank.
+79.5	657.5	9.0	Het niet onmiddellijk uitoefenen van een recht door Riory houdt geen afstand van dat recht in. Een
+51.1	581.8	9.5	Riory BV
+51.1	570.1	8.0	Natveld 47, 3740 Bilzen-Hoeselt
+192.8	570.1	8.0	BE 0840.931.404
+274.6	570.1	8.0	info@riory.be
+341.4	570.1	8.0	www.riory.be
+--- pagina 10: 113 tekstdelen, sha256 cf925bb7a0298e95223213381b38fc466c265141b26195b54bd78d296cf6ba28
+51.1	803.2	9.0	RIORY
+51.1	26.1	7.0	Riory BV
+92.2	26.1	7.0	BE 0840.931.404
+299.1	26.1	7.0	info@riory.be
+357.5	26.1	7.0	www.riory.be
+--- pagina 11: 103 tekstdelen, sha256 afc2a8fffe8937a36facecd45d3ba1585556fe9342a15365a1031b75764ec944
+51.1	803.2	9.0	RIORY
+51.1	26.1	7.0	Riory BV
+92.2	26.1	7.0	BE 0840.931.404
+299.1	26.1	7.0	info@riory.be
+357.5	26.1	7.0	www.riory.be
+51.1	575.9	9.0	zetel van Riory naar het interventieadres en de terugrit naar die zetel. De som van beide afstanden wordt
+51.1	487.3	9.0	en reistijd uit Maps, niet op de werkelijk gereden tijd. Riory deelt de gebruikte afstand, reistijd en daaruit
