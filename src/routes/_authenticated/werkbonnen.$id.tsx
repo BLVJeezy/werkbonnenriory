@@ -44,6 +44,7 @@ import { SearchSelect } from '@/components/SearchSelect';
 import { materialChoices } from '@/lib/material-options';
 import { InsuranceReportPanel } from '@/components/InsuranceReportPanel';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { completionView, type CompletionChoice } from '@/lib/work-order-completion-view';
 
 export const Route = createFileRoute("/_authenticated/werkbonnen/$id")({
   head: () => ({ meta: [{ title: "Werkbon — Riory" }, { name: "description", content: "Klant en werfadres, tijdregistratie, materialen en aftekenen van een Riory-werkbon." }, { property: "og:title", content: "Werkbon — Riory" }, { property: "og:description", content: "Klant en werfadres, tijdregistratie, materialen en aftekenen van een Riory-werkbon." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -98,12 +99,20 @@ function Detail() {
   const role = useRole();
   const personalEmployee = useIsEmployee();
   const [signing, setSigning] = useState(false);
+  const [completion, setCompletion] = useState<{ id: string; choice: CompletionChoice }>({ id, choice: null });
+  const completionChoice = completion.id === id ? completion.choice : null;
   const basePerms = usePerms() ?? { showPrices: false, showContact: false, canPayment: false, showSigned: false };
-  const perms = signing ? { ...basePerms, showPrices: false, canPayment: false } : basePerms;
+  const { perms, showSigning } = completionView(basePerms, completionChoice, data?.wo?.status === "afgetekend");
   const money = (n: number) => (perms.showPrices ? euro(n) : "");
   const [mat, setMat] = useState({ productId: "", quantity: "1" });
   const [signature, setSignature] = useState<string | null>(null);
   const [signedName, setSignedName] = useState("");
+  function chooseCompletion(choice: CompletionChoice) {
+    setCompletion({ id, choice });
+    setSigning(false);
+    setSignature(null);
+    setSignedName("");
+  }
   const calcKm = useServerFn(computeDistance);
   const mailWerkbon = useServerFn(sendWerkbonEmail);
   const makeQuote = useServerFn(quoteFromTask);
@@ -586,6 +595,15 @@ function Detail() {
         <CustomerInvite task={wo} size="default" />
       </section>}
 
+      {!locked && <section className="no-print space-y-3 border-t pt-4">
+        <h2 className="text-lg font-black uppercase">Afronden</h2>
+        <div className="flex flex-wrap gap-2">
+          {basePerms.canPayment && <Button size="lg" variant={completionChoice === "afrekenen" ? "default" : "outline"} aria-pressed={completionChoice === "afrekenen"} onClick={() => chooseCompletion("afrekenen")}>Afrekenen</Button>}
+          <Button size="lg" variant={completionChoice === "aftekenen" ? "default" : "outline"} aria-pressed={completionChoice === "aftekenen"} onClick={() => chooseCompletion("aftekenen")}>Aftekenen</Button>
+          {completionChoice && <Button size="lg" variant="ghost" onClick={() => chooseCompletion(null)}>Annuleren</Button>}
+        </div>
+      </section>}
+
       {(perms.showPrices || perms.canPayment) && <section className="rounded-xl border border-border/90 bg-card p-4 shadow-xs sm:p-5">
         <h2 className="mb-3 text-base font-bold uppercase tracking-wider text-muted-foreground">Afrekening</h2>
         {perms.showPrices && <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 font-mono text-sm">
@@ -697,7 +715,7 @@ function Detail() {
         </div>
       </section>}
 
-      <section className="rounded-md border-2 border-primary bg-card p-4">
+      {showSigning && <section className="rounded-md border-2 border-primary bg-card p-4">
         <h2 className="mb-3 text-lg font-black uppercase">Aftekenen</h2>
         {locked ? (
           <div className="space-y-2">
@@ -735,11 +753,11 @@ function Detail() {
               >
                 Aftekenen → werkbon
               </Button>
-              <Button size="lg" variant="outline" onClick={() => setSigning(false)}>Annuleren</Button>
+              <Button size="lg" variant="outline" onClick={() => chooseCompletion(null)}>Annuleren</Button>
             </div>
           </div>
         )}
-      </section>
+      </section>}
       </TabsContent>
       </Tabs>
     </div>
