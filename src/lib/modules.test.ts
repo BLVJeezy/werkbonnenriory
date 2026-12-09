@@ -1,0 +1,95 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { MODULES, OPTIONS, disabledModules, moduleForPath, modulePatch, optionEnabled, pageVisible, pathEnabled } from "./modules";
+
+const none = disabledModules([]);
+const all = disabledModules(MODULES.map((m) => m.key));
+const everyPath = MODULES.flatMap((m) => [...m.paths]);
+const alwaysOn = ["/dashboard", "/kalender", "/werkbonnen/abc", "/afgewerkte-werkbonnen", "/niet-meer-nodig", "/klanten", "/instellingen", "/handleiding", "/mijn-werk", "/mijn-uren", "/mijn-documenten", "/meldingen", "/planning"];
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = join(dir, name);
+    return statSync(full).isDirectory() ? sourceFiles(full) : /\.(ts|tsx)$/.test(name) ? [full] : [];
+  });
+}
+
+describe("Onderdelen aan/uit", () => {
+  it("laat standaard alles zoals het was: niets is uitgeschakeld", () => {
+    for (const raw of [[], null, undefined, "", {}, "facturen"]) {
+      expect(disabledModules(raw).size).toBe(0);
+      for (const p of [...everyPath, ...alwaysOn]) expect(pathEnabled(p, disabledModules(raw))).toBe(true);
+    }
+  });
+
+  it("negeert onbekende of beschadigde waarden", () => {
+    expect([...disabledModules(["facturen", "kalender", "bestaat-niet", 3, null])]).toEqual(["facturen"]);
+  });
+
+  it("verbergt de pagina's van een uitgeschakeld onderdeel, ook dieper gelegen, en geen andere", () => {
+    const off = disabledModules(["aankoop"]);
+    expect(pathEnabled("/aankoopfacturen", off)).toBe(false);
+    expect(pathEnabled("/aankoopfacturen/123", off)).toBe(false);
+    expect(pathEnabled("/leveranciers", off)).toBe(false);
+    expect(pathEnabled("/facturen", off)).toBe(true);
+    expect(moduleForPath("/producten-extra")).toBeNull();
+  });
+
+  it("kan kalender, werkbonnen, klanten, instellingen en eigen werk nooit uitschakelen", () => {
+    for (const p of alwaysOn) {
+      expect(moduleForPath(p)).toBeNull();
+      expect(pathEnabled(p, all)).toBe(true);
+    }
+  });
+
+  it("geeft nooit toegang: zonder bestaande toegang blijft elke pagina dicht, wat de schakelaars ook zeggen", () => {
+    for (const p of [...everyPath, ...alwaysOn]) {
+      expect(pageVisible(false, p, none)).toBe(false);
+      expect(pageVisible(false, p, all)).toBe(false);
+      expect(pageVisible(true, p, none)).toBe(true);
+    }
+    for (const p of everyPath) expect(pageVisible(true, p, all)).toBe(false);
+  });
+
+  it("slaat bij aan- of uitzetten uitsluitend de lijst met onderdelen op", () => {
+    const off = modulePatch([], "facturen", false);
+    expect(Object.keys(off)).toEqual(["disabled_modules"]);
+    expect(off.disabled_modules).toEqual(["facturen"]);
+    expect(modulePatch(["offertes"], "facturen", false).disabled_modules).toEqual(["offertes", "facturen"]);
+  });
+
+  it("uit en weer aan geeft exact de beginsituatie terug", () => {
+    for (const m of MODULES) {
+      const off = modulePatch(["syndici"], m.key, false).disabled_modules;
+      expect(modulePatch(off, m.key, true).disabled_modules).toEqual(m.key === "syndici" ? [] : ["syndici"]);
+    }
+    expect(modulePatch(["rommel", "facturen"], "facturen", true).disabled_modules).toEqual([]);
+  });
+
+  it("uitschakelen verwijdert niets: geen gegevenslaag, serverfunctie of automatische taak leest de schakelaars", () => {
+    const allowed = new Set(["src/lib/modules.ts", "src/lib/modules.test.ts", "src/lib/use-modules.ts", "src/components/OnderdelenInstellingen.tsx", "src/integrations/supabase/types.ts"]);
+    const readers = sourceFiles("src").filter((f) => readFileSync(f, "utf8").includes("disabled_modules"));
+    expect(readers.filter((f) => !allowed.has(f))).toEqual([]);
+    for (const f of ["src/lib/modules.ts", "src/lib/use-modules.ts", "src/components/OnderdelenInstellingen.tsx"]) {
+      expect(readFileSync(f, "utf8")).not.toMatch(/\.delete\(\)|\.rpc\(|\.insert\(|\.upsert\(/);
+    }
+  });
+
+  it("de databasewijziging voegt alleen een veld toe en raakt geen bestaande gegevens of toegangsregels", () => {
+    const sql = readFileSync("drizzle/migrations/0185_settings_disabled_modules.sql", "utf8").toLowerCase();
+    expect(sql).toContain("add column if not exists disabled_modules");
+    expect(sql).toContain("default '{}'");
+    expect(sql).not.toMatch(/\b(drop|delete|truncate|update|insert|grant|revoke|policy)\b/);
+  });
+
+  it("nieuwe uitbreidingen staan uit tot ze bewust aangezet zijn; een onbekende naam staat altijd uit", () => {
+    for (const o of OPTIONS) {
+      expect(optionEnabled(o.key, undefined)).toBe(false);
+      expect(optionEnabled(o.key, [])).toBe(false);
+      expect(optionEnabled(o.key, [o.key])).toBe(true);
+    }
+    expect(optionEnabled("okioki", ["okioki"])).toBe(false);
+    expect(optionEnabled("reviewmails", ["reviewmails"])).toBe(false);
+  });
+});

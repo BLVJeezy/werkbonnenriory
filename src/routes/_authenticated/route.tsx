@@ -8,6 +8,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useRole, useRoleError, useLargeText, usePerms, useEmployeeCrews, usePortalSections } from "@/lib/use-role";
 import { employeePathAllowed } from "@/lib/employee-portal";
+import { moduleForPath, pathEnabled } from "@/lib/modules";
+import { useDisabledModules } from "@/lib/use-modules";
 import { switchMyActiveCrew } from "@/lib/employee-crew.functions";
 import { largeTextOn, textSizeStatus, readDeviceChoice, writeDeviceChoice, type DeviceChoice } from "@/lib/text-size";
 import {
@@ -117,7 +119,11 @@ function Layout() {
   const role = useRole();
   const perms = usePerms();
   const sections = usePortalSections();
-  const home = role === "admin" ? "/dashboard" : role === "marketing" ? "/nieuwsbrieven" : sections.personal ? "/mijn-werk" : "/kalender";
+  const { disabled, ready: modulesReady } = useDisabledModules();
+  // A switch only ever hides: every menu entry keeps its own role condition and gets this one on top.
+  const shown = (path: string) => modulesReady && pathEnabled(path, disabled);
+  const marketingHome = pathEnabled("/nieuwsbrieven", disabled) ? "/nieuwsbrieven" : "/klanten";
+  const home = role === "admin" ? "/dashboard" : role === "marketing" ? marketingHome : sections.personal ? "/mijn-werk" : "/kalender";
   const adminSet = useLargeText();
   const { activeCrewId, allowedCrews } = useEmployeeCrews();
   const switchCrew = useServerFn(switchMyActiveCrew);
@@ -132,8 +138,8 @@ function Layout() {
   const personalAllowed = employeePathAllowed(pathname, sections, !!perms?.showSigned);
   const marketingAllowed = ["/nieuwsbrieven", "/fotos", "/klanten"].some((p) => pathname.startsWith(p));
   useEffect(() => {
-    if (role === "marketing" && !marketingAllowed) navigate({ to: "/nieuwsbrieven", replace: true });
-  }, [role, marketingAllowed, pathname, navigate]);
+    if (role === "marketing" && !marketingAllowed && modulesReady) navigate({ to: marketingHome, replace: true });
+  }, [role, marketingAllowed, pathname, navigate, modulesReady, marketingHome]);
   const meError = useRoleError();
 
   useEffect(() => {
@@ -178,18 +184,22 @@ function Layout() {
       {role === "marketing" ? (
         <div className="space-y-0.5">
           {groupTitle("Marketing", isMobile)}
-          <Link to="/nieuwsbrieven" className={navCls} activeProps={active} title="Nieuwsbrieven">
-            <Mail className="h-4 w-4 shrink-0" />
-            {navLabel("Nieuwsbrieven", isMobile)}
-          </Link>
+          {shown("/nieuwsbrieven") && (
+            <Link to="/nieuwsbrieven" className={navCls} activeProps={active} title="Nieuwsbrieven">
+              <Mail className="h-4 w-4 shrink-0" />
+              {navLabel("Nieuwsbrieven", isMobile)}
+            </Link>
+          )}
           <Link to="/klanten" className={navCls} activeProps={active} title="Klanten">
             <Users className="h-4 w-4 shrink-0" />
             {navLabel("Klanten", isMobile)}
           </Link>
-          <Link to="/fotos" className={navCls} activeProps={active} title="Foto's">
-            <Camera className="h-4 w-4 shrink-0" />
-            {navLabel("Foto's", isMobile)}
-          </Link>
+          {shown("/fotos") && (
+            <Link to="/fotos" className={navCls} activeProps={active} title="Foto's">
+              <Camera className="h-4 w-4 shrink-0" />
+              {navLabel("Foto's", isMobile)}
+            </Link>
+          )}
           {groupTitle("Ondersteuning", isMobile)}
           <Link to="/handleiding" className={navCls} activeProps={active} title="Handleiding">
             <BookOpen className="h-4 w-4 shrink-0" />
@@ -238,7 +248,7 @@ function Layout() {
               {navLabel("Afgewerkte werkbonnen", isMobile)}
             </Link>
           )}
-          {role === "admin" && (
+          {role === "admin" && shown("/interventiekaart") && (
             <Link to="/interventiekaart" className={navCls} activeProps={active} title="Interventiekaart">
               <MapPin className="h-4 w-4 shrink-0" />
               {navLabel("Interventiekaart", isMobile)}
@@ -248,74 +258,104 @@ function Layout() {
           {role === "admin" && (
             <>
               {groupTitle("Verkoop & Klanten", isMobile)}
-              <Link to="/offertes" className={navCls} activeProps={active} title="Offertes">
-                <FileText className="h-4 w-4 shrink-0" />
-                {navLabel("Offertes", isMobile)}
-              </Link>
-              <Link to="/contracten" className={navCls} activeProps={active} title="Contracten">
-                <FileCheck2 className="h-4 w-4 shrink-0" />
-                {navLabel("Contracten", isMobile)}
-              </Link>
+              {shown("/offertes") && (
+                <Link to="/offertes" className={navCls} activeProps={active} title="Offertes">
+                  <FileText className="h-4 w-4 shrink-0" />
+                  {navLabel("Offertes", isMobile)}
+                </Link>
+              )}
+              {shown("/contracten") && (
+                <Link to="/contracten" className={navCls} activeProps={active} title="Contracten">
+                  <FileCheck2 className="h-4 w-4 shrink-0" />
+                  {navLabel("Contracten", isMobile)}
+                </Link>
+              )}
               <Link to="/klanten" className={navCls} activeProps={active} title="Klanten">
                 <Users className="h-4 w-4 shrink-0" />
                 {navLabel("Klanten", isMobile)}
               </Link>
-              <Link to="/syndici" className={navCls} activeProps={active} title="Syndici">
-                <Building2 className="h-4 w-4 shrink-0" />
-                {navLabel("Syndici", isMobile)}
-              </Link>
-              <Link to="/fotos" className={navCls} activeProps={active} title="Foto's">
-                <Camera className="h-4 w-4 shrink-0" />
-                {navLabel("Foto's", isMobile)}
-              </Link>
-              <Link to="/nieuwsbrieven" className={navCls} activeProps={active} title="Nieuwsbrieven">
-                <Mail className="h-4 w-4 shrink-0" />
-                {navLabel("Nieuwsbrieven", isMobile)}
-              </Link>
+              {shown("/syndici") && (
+                <Link to="/syndici" className={navCls} activeProps={active} title="Syndici">
+                  <Building2 className="h-4 w-4 shrink-0" />
+                  {navLabel("Syndici", isMobile)}
+                </Link>
+              )}
+              {shown("/fotos") && (
+                <Link to="/fotos" className={navCls} activeProps={active} title="Foto's">
+                  <Camera className="h-4 w-4 shrink-0" />
+                  {navLabel("Foto's", isMobile)}
+                </Link>
+              )}
+              {shown("/nieuwsbrieven") && (
+                <Link to="/nieuwsbrieven" className={navCls} activeProps={active} title="Nieuwsbrieven">
+                  <Mail className="h-4 w-4 shrink-0" />
+                  {navLabel("Nieuwsbrieven", isMobile)}
+                </Link>
+              )}
 
               {groupTitle("Facturatie & Boekhouding", isMobile)}
-              <Link to="/facturen" className={navCls} activeProps={active} title="Facturen">
-                <Receipt className="h-4 w-4 shrink-0" />
-                {navLabel("Facturen", isMobile)}
-              </Link>
-              <Link to="/aankoopfacturen" className={navCls} activeProps={active} title="Aankoopfacturen">
-                <FileSpreadsheet className="h-4 w-4 shrink-0" />
-                {navLabel("Aankoopfacturen", isMobile)}
-              </Link>
-              <Link to="/loonbetalingen" className={navCls} activeProps={active} title="Loonbetalingen">
-                <Landmark className="h-4 w-4 shrink-0" />
-                {navLabel("Loonbetalingen", isMobile)}
-              </Link>
-              <Link to="/loonfacturen" className={navCls} activeProps={active} title="Loonfacturen boeken">
-                <Landmark className="h-4 w-4 shrink-0" />
-                {navLabel("Loonfacturen boeken", isMobile)}
-              </Link>
-              <Link to="/boekhouding" search={{ tab: "rekeningen" }} className={navCls} activeProps={active} title="Boekhouding">
-                <Calculator className="h-4 w-4 shrink-0" />
-                {navLabel("Boekhouding", isMobile)}
-              </Link>
-              <Link to="/finance" search={{ tab: "overzicht", id: undefined, maand: undefined }} className={navCls} activeProps={active} title="Finance">
-                <Wallet className="h-4 w-4 shrink-0" />
-                {navLabel("Finance", isMobile)}
-              </Link>
-              <Link to="/leveranciers" className={navCls} activeProps={active} title="Leveranciers">
-                <Truck className="h-4 w-4 shrink-0" />
-                {navLabel("Leveranciers", isMobile)}
-              </Link>
+              {shown("/facturen") && (
+                <Link to="/facturen" className={navCls} activeProps={active} title="Facturen">
+                  <Receipt className="h-4 w-4 shrink-0" />
+                  {navLabel("Facturen", isMobile)}
+                </Link>
+              )}
+              {shown("/aankoopfacturen") && (
+                <Link to="/aankoopfacturen" className={navCls} activeProps={active} title="Aankoopfacturen">
+                  <FileSpreadsheet className="h-4 w-4 shrink-0" />
+                  {navLabel("Aankoopfacturen", isMobile)}
+                </Link>
+              )}
+              {shown("/loonbetalingen") && (
+                <Link to="/loonbetalingen" className={navCls} activeProps={active} title="Loonbetalingen">
+                  <Landmark className="h-4 w-4 shrink-0" />
+                  {navLabel("Loonbetalingen", isMobile)}
+                </Link>
+              )}
+              {shown("/loonfacturen") && (
+                <Link to="/loonfacturen" className={navCls} activeProps={active} title="Loonfacturen boeken">
+                  <Landmark className="h-4 w-4 shrink-0" />
+                  {navLabel("Loonfacturen boeken", isMobile)}
+                </Link>
+              )}
+              {shown("/boekhouding") && (
+                <Link to="/boekhouding" search={{ tab: "rekeningen" }} className={navCls} activeProps={active} title="Boekhouding">
+                  <Calculator className="h-4 w-4 shrink-0" />
+                  {navLabel("Boekhouding", isMobile)}
+                </Link>
+              )}
+              {shown("/finance") && (
+                <Link to="/finance" search={{ tab: "overzicht", id: undefined, maand: undefined }} className={navCls} activeProps={active} title="Finance">
+                  <Wallet className="h-4 w-4 shrink-0" />
+                  {navLabel("Finance", isMobile)}
+                </Link>
+              )}
+              {shown("/leveranciers") && (
+                <Link to="/leveranciers" className={navCls} activeProps={active} title="Leveranciers">
+                  <Truck className="h-4 w-4 shrink-0" />
+                  {navLabel("Leveranciers", isMobile)}
+                </Link>
+              )}
 
               {groupTitle("Beheer", isMobile)}
-              <Link to="/producten" className={navCls} activeProps={active} title="Producten">
-                <Package className="h-4 w-4 shrink-0" />
-                {navLabel("Producten", isMobile)}
-              </Link>
-              <Link to="/ploegproducten" className={navCls} activeProps={active} title="Producten per ploeg">
-                <PackageCheck className="h-4 w-4 shrink-0" />
-                {navLabel("Producten per ploeg", isMobile)}
-              </Link>
-              <Link to="/medewerkers" className={navCls} activeProps={active} title="Medewerkers">
-                <Users className="h-4 w-4 shrink-0" />
-                {navLabel("Medewerkers", isMobile)}
-              </Link>
+              {shown("/producten") && (
+                <Link to="/producten" className={navCls} activeProps={active} title="Producten">
+                  <Package className="h-4 w-4 shrink-0" />
+                  {navLabel("Producten", isMobile)}
+                </Link>
+              )}
+              {shown("/ploegproducten") && (
+                <Link to="/ploegproducten" className={navCls} activeProps={active} title="Producten per ploeg">
+                  <PackageCheck className="h-4 w-4 shrink-0" />
+                  {navLabel("Producten per ploeg", isMobile)}
+                </Link>
+              )}
+              {shown("/medewerkers") && (
+                <Link to="/medewerkers" className={navCls} activeProps={active} title="Medewerkers">
+                  <Users className="h-4 w-4 shrink-0" />
+                  {navLabel("Medewerkers", isMobile)}
+                </Link>
+              )}
               <Link to="/instellingen" className={navCls} activeProps={active} title="Instellingen">
                 <Settings className="h-4 w-4 shrink-0" />
                 {navLabel("Instellingen", isMobile)}
@@ -333,18 +373,22 @@ function Layout() {
           {sections.marketing && (
             <>
               {groupTitle("Marketing", isMobile)}
-              <Link to="/nieuwsbrieven" className={navCls} activeProps={active} title="Nieuwsbrieven">
-                <Mail className="h-4 w-4 shrink-0" />
-                {navLabel("Nieuwsbrieven", isMobile)}
-              </Link>
+              {shown("/nieuwsbrieven") && (
+                <Link to="/nieuwsbrieven" className={navCls} activeProps={active} title="Nieuwsbrieven">
+                  <Mail className="h-4 w-4 shrink-0" />
+                  {navLabel("Nieuwsbrieven", isMobile)}
+                </Link>
+              )}
               <Link to="/klanten" className={navCls} activeProps={active} title="Klanten">
                 <Users className="h-4 w-4 shrink-0" />
                 {navLabel("Klanten", isMobile)}
               </Link>
-              <Link to="/fotos" className={navCls} activeProps={active} title="Foto's">
-                <Camera className="h-4 w-4 shrink-0" />
-                {navLabel("Foto's", isMobile)}
-              </Link>
+              {shown("/fotos") && (
+                <Link to="/fotos" className={navCls} activeProps={active} title="Foto's">
+                  <Camera className="h-4 w-4 shrink-0" />
+                  {navLabel("Foto's", isMobile)}
+                </Link>
+              )}
             </>
           )}
 
@@ -566,6 +610,17 @@ function Layout() {
               <Button asChild><Link to="/nieuwsbrieven">Nieuwsbrieven</Link></Button>
               <Button asChild variant="outline"><Link to="/klanten">Klanten</Link></Button>
               <Button asChild variant="outline"><Link to="/fotos">Foto's</Link></Button>
+            </div>
+          </main>
+        ) : !modulesReady && moduleForPath(pathname) ? (
+          <main className="mx-auto max-w-xl px-4 py-12 text-center text-sm text-muted-foreground">Laden…</main>
+        ) : !pathEnabled(pathname, disabled) ? (
+          <main className="mx-auto max-w-xl px-4 py-12 text-center">
+            <p role="alert" className="font-semibold">Dit onderdeel is uitgeschakeld.</p>
+            <p className="mt-1 text-sm text-muted-foreground">De gegevens blijven bewaard. De beheerder kan het onderdeel weer aanzetten bij Instellingen → Onderdelen.</p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Button asChild variant="outline"><Link to={home}>Terug naar start</Link></Button>
+              {role === "admin" && <Button asChild><Link to="/instellingen">Naar Instellingen</Link></Button>}
             </div>
           </main>
         ) : (
