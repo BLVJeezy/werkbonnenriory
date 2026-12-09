@@ -16,7 +16,7 @@ export const MODULES = [
   { key: "facturen", label: "Facturen", description: "Verkoopfacturen en creditnota's.", paths: ["/facturen"] },
   { key: "aankoop", label: "Aankoopfacturen en leveranciers", description: "Aankoopfacturen, betalingen en leveranciers.", paths: ["/aankoopfacturen", "/leveranciers", "/betalingen"] },
   { key: "loon", label: "Loonbetalingen en loonfacturen", description: "Loonlijsten en het boeken van loonfacturen.", paths: ["/loonbetalingen", "/loonfacturen"] },
-  { key: "boekhouding", label: "Boekhouding en Finance", description: "Rekeningen, dagboeken, bank en financieel overzicht.", paths: ["/boekhouding", "/finance"] },
+  { key: "boekhouding", label: "Boekhouding en Finance", description: "Rekeningen, dagboeken, bank en financieel overzicht.", paths: ["/boekhouding", "/finance", "/bank"] },
   { key: "producten", label: "Producten", description: "Productlijst, producten per ploeg en ploegvoorraad.", paths: ["/producten", "/ploegproducten", "/ploegvoorraad"] },
   { key: "medewerkers", label: "Medewerkers", description: "Medewerkersbeheer en tijdklokbeheer.", paths: ["/medewerkers", "/tikklok-beheer"] },
 ] as const;

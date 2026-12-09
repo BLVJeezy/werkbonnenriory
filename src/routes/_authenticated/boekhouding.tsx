@@ -608,7 +608,9 @@ function SavingsDropZone({ onFile }: { onFile: (f: File) => Promise<void> }) {
 }
 
 // ---------- Bank ----------
-function Bank({ c }: { c: string }) {
+export function Bank({ c, standalone = false }: { c: string; standalone?: boolean }) {
+  const [source, setSource] = useState<"ponto" | "coda">("ponto");
+  const codaInput = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
   const runImportSimplaCn = useServerFn(importSimplaCreditNotes);
   const [cnImporting, setCnImporting] = useState(false);
@@ -996,7 +998,18 @@ function Bank({ c }: { c: string }) {
       />
       <AccountList accounts={accounts} />
       <Link to="/facturen"><Button size="sm" variant="outline">Naar facturen</Button></Link>
-      <PontoCard c={c} bankAcc={bankAcc} onDone={refresh} />
+      {standalone && <div className="flex flex-wrap gap-2" role="group" aria-label="Bankbron">
+        <Button variant={source === "ponto" ? "default" : "outline"} aria-pressed={source === "ponto"} onClick={() => setSource("ponto")}>Ponto</Button>
+        <Button variant={source === "coda" ? "default" : "outline"} aria-pressed={source === "coda"} onClick={() => setSource("coda")}>CODA-upload</Button>
+      </div>}
+      {(!standalone || source === "ponto") && <PontoCard c={c} bankAcc={bankAcc} onDone={refresh} />}
+      {standalone && source === "coda" && <Card title="CODA-bankuittreksel">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="space-y-1 text-sm">Boekhoudrekening<Input list="fin-accounts" className="w-40" value={bankAcc} onChange={(e) => setBankAcc(e.target.value)} /></label>
+          <Button variant="outline" onClick={() => codaInput.current?.click()}>CODA-bestand kiezen</Button>
+          <input ref={codaInput} type="file" accept=".cod,.coda,.txt" aria-label="CODA-bankuittreksel" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) void onCodaFile(file).catch(() => toast.error("CODA-bestand kon niet worden ingelezen")); e.target.value = ""; }} />
+        </div>
+      </Card>}
       <CardFeeReport companyId={c} />
       <Card title={`Spaarrekening inladen (${SAVINGS_ACCOUNT})`}>
         <SavingsDropZone onFile={onSavingsFile} />

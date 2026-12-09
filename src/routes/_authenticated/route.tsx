@@ -104,6 +104,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/loonbetalingen", group: "Facturatie & Boekhouding", label: "Loonbetalingen" },
   { prefix: "/loonfacturen", group: "Facturatie & Boekhouding", label: "Loonfacturen boeken" },
   { prefix: "/boekhouding", group: "Facturatie & Boekhouding", label: "Boekhouding" },
+  { prefix: "/bank", group: "Facturatie & Boekhouding", label: "Bank" },
   { prefix: "/finance", group: "Facturatie & Boekhouding", label: "Finance" },
   { prefix: "/leveranciers", group: "Facturatie & Boekhouding", label: "Leveranciers" },
   { prefix: "/producten", group: "Beheer", label: "Producten" },
@@ -316,6 +317,12 @@ function Layout() {
                 <Link to="/loonfacturen" className={navCls} activeProps={active} title="Loonfacturen boeken">
                   <Landmark className="h-4 w-4 shrink-0" />
                   {navLabel("Loonfacturen boeken", isMobile)}
+                </Link>
+              )}
+              {shown("/bank") && (
+                <Link to="/bank" className={navCls} activeProps={active} title="Bank">
+                  <Landmark className="h-4 w-4 shrink-0" />
+                  {navLabel("Bank", isMobile)}
                 </Link>
               )}
               {shown("/boekhouding") && (

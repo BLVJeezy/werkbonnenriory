@@ -30,3 +30,11 @@ Open, waiting on the owner:
 - [x] Beheer op 843×745 en 1280×1800, ploeg op 390×844, marketing op 1280×1800 gecontroleerd; eigen ploegopdracht zichtbaar, andere opdracht en factuurgegevens afgeschermd, beheerinstellingen voor ploeg geblokkeerd.
 - [x] Controleverslag in docs/b5-eindcontrole.md opgeslagen; tijdelijke opdrachten, ploegen en testrechten verwijderd. Geen bestaande instellingen, documenten of rechten gewijzigd.
 - [ ] Publicatie — wacht op uitdrukkelijk akkoord van de eigenaar na de controle.
+
+# Bank-pagina — keuze 8
+- [x] Bank in het beheermenu met bestaande Ponto- en bankverwerking; dezelfde boekhoudschakelaar en beheer-/eigenaarscontrole.
+- [x] Ponto/CODA-keuze en CODA-upload via bestaande import, zonder wijziging van koppelingen of betaalregels.
+- [x] 112 gerichte tests geslaagd. Aangemeld als tijdelijke testbeheerder: Ponto zichtbaar, fictieve CODA-upload zichtbaar in de lijst, twee uploads leveren één verrichting op; 390 en 1280 pixels zonder horizontale overloop of runtimefouten. Testboekhouding, verrichting en rechten verwijderd; niets gepubliceerd.
+
+# Andere bedrijven — vraag naar overstap
+- [x] Voorwaarden nagekeken en toegelicht: aparte omgeving aansluiten, ontbrekende bedrijfsfuncties en proefimport controleren; nog geen betrouwbare overstapdatum.

@@ -59,6 +59,13 @@ describe("Onderdelen aan/uit", () => {
     expect(modulePatch(["offertes"], "facturen", false).disabled_modules).toEqual(["offertes", "facturen"]);
   });
 
+  it("Bank behoudt de bestaande boekhoudschakelaar en geeft zonder toegang niets vrij", () => {
+    expect(moduleForPath("/bank")).toBe("boekhouding");
+    expect(pathEnabled("/bank", disabledModules(["boekhouding"]))).toBe(false);
+    expect(pageVisible(false, "/bank", none)).toBe(false);
+    expect(pageVisible(true, "/bank", none)).toBe(true);
+  });
+
   it("uit en weer aan geeft exact de beginsituatie terug", () => {
     for (const m of MODULES) {
       const off = modulePatch(["syndici"], m.key, false).disabled_modules;

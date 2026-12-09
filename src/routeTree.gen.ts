@@ -20,6 +20,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TikklokRouteImport } from './routes/tikklok'
 import { Route as AuthenticatedAankoopfacturenRouteImport } from './routes/_authenticated/aankoopfacturen'
 import { Route as AuthenticatedAfgewerkteWerkbonnenRouteImport } from './routes/_authenticated/afgewerkte-werkbonnen'
+import { Route as AuthenticatedBankRouteImport } from './routes/_authenticated/bank'
 import { Route as AuthenticatedBetalingenRouteImport } from './routes/_authenticated/betalingen'
 import { Route as AuthenticatedBoekhoudingRouteImport } from './routes/_authenticated/boekhouding'
 import { Route as AuthenticatedContractenRouteImport } from './routes/_authenticated/contracten'
@@ -147,6 +148,11 @@ const AuthenticatedAfgewerkteWerkbonnenRoute =
     path: '/afgewerkte-werkbonnen',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedBankRoute = AuthenticatedBankRouteImport.update({
+  id: '/bank',
+  path: '/bank',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedBetalingenRoute = AuthenticatedBetalingenRouteImport.update({
   id: '/betalingen',
   path: '/betalingen',
@@ -549,6 +555,7 @@ export interface FileRoutesByFullPath {
   '/tikklok': typeof TikklokRoute
   '/aankoopfacturen': typeof AuthenticatedAankoopfacturenRoute
   '/afgewerkte-werkbonnen': typeof AuthenticatedAfgewerkteWerkbonnenRoute
+  '/bank': typeof AuthenticatedBankRoute
   '/betalingen': typeof AuthenticatedBetalingenRoute
   '/boekhouding': typeof AuthenticatedBoekhoudingRoute
   '/contracten': typeof AuthenticatedContractenRoute
@@ -630,6 +637,7 @@ export interface FileRoutesByTo {
   '/tikklok': typeof TikklokRoute
   '/aankoopfacturen': typeof AuthenticatedAankoopfacturenRoute
   '/afgewerkte-werkbonnen': typeof AuthenticatedAfgewerkteWerkbonnenRoute
+  '/bank': typeof AuthenticatedBankRoute
   '/betalingen': typeof AuthenticatedBetalingenRoute
   '/boekhouding': typeof AuthenticatedBoekhoudingRoute
   '/contracten': typeof AuthenticatedContractenRoute
@@ -713,6 +721,7 @@ export interface FileRoutesById {
   '/tikklok': typeof TikklokRoute
   '/_authenticated/aankoopfacturen': typeof AuthenticatedAankoopfacturenRoute
   '/_authenticated/afgewerkte-werkbonnen': typeof AuthenticatedAfgewerkteWerkbonnenRoute
+  '/_authenticated/bank': typeof AuthenticatedBankRoute
   '/_authenticated/betalingen': typeof AuthenticatedBetalingenRoute
   '/_authenticated/boekhouding': typeof AuthenticatedBoekhoudingRoute
   '/_authenticated/contracten': typeof AuthenticatedContractenRoute
@@ -797,6 +806,7 @@ export interface FileRouteTypes {
     | '/tikklok'
     | '/aankoopfacturen'
     | '/afgewerkte-werkbonnen'
+    | '/bank'
     | '/betalingen'
     | '/boekhouding'
     | '/contracten'
@@ -878,6 +888,7 @@ export interface FileRouteTypes {
     | '/tikklok'
     | '/aankoopfacturen'
     | '/afgewerkte-werkbonnen'
+    | '/bank'
     | '/betalingen'
     | '/boekhouding'
     | '/contracten'
@@ -960,6 +971,7 @@ export interface FileRouteTypes {
     | '/tikklok'
     | '/_authenticated/aankoopfacturen'
     | '/_authenticated/afgewerkte-werkbonnen'
+    | '/_authenticated/bank'
     | '/_authenticated/betalingen'
     | '/_authenticated/boekhouding'
     | '/_authenticated/contracten'
@@ -1149,6 +1161,13 @@ declare module '@tanstack/react-router' {
       path: '/afgewerkte-werkbonnen'
       fullPath: '/afgewerkte-werkbonnen'
       preLoaderRoute: typeof AuthenticatedAfgewerkteWerkbonnenRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/bank': {
+      id: '/_authenticated/bank'
+      path: '/bank'
+      fullPath: '/bank'
+      preLoaderRoute: typeof AuthenticatedBankRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/betalingen': {
@@ -1647,6 +1666,7 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAankoopfacturenRoute: typeof AuthenticatedAankoopfacturenRoute
   AuthenticatedAfgewerkteWerkbonnenRoute: typeof AuthenticatedAfgewerkteWerkbonnenRoute
+  AuthenticatedBankRoute: typeof AuthenticatedBankRoute
   AuthenticatedBetalingenRoute: typeof AuthenticatedBetalingenRoute
   AuthenticatedBoekhoudingRoute: typeof AuthenticatedBoekhoudingRoute
   AuthenticatedContractenRoute: typeof AuthenticatedContractenRoute
@@ -1685,6 +1705,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAankoopfacturenRoute: AuthenticatedAankoopfacturenRoute,
   AuthenticatedAfgewerkteWerkbonnenRoute:
     AuthenticatedAfgewerkteWerkbonnenRoute,
+  AuthenticatedBankRoute: AuthenticatedBankRoute,
   AuthenticatedBetalingenRoute: AuthenticatedBetalingenRoute,
   AuthenticatedBoekhoudingRoute: AuthenticatedBoekhoudingRoute,
   AuthenticatedContractenRoute: AuthenticatedContractenRoute,
