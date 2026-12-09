@@ -3536,15 +3536,18 @@ export type Database = {
       }
       platform_admins: {
         Row: {
+          company_login: boolean
           created_at: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          company_login?: boolean
           created_at?: string
           user_id: string
         }
         Update: {
+          company_login?: boolean
           created_at?: string
           user_id?: string
         }
@@ -7068,6 +7071,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      is_global_admin: { Args: { _user_id: string }; Returns: boolean }
       is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       link_bank_transaction: {
         Args: { p_invoice_id: string; p_transaction_key: string }
@@ -7116,10 +7120,34 @@ export type Database = {
           work_order_id: string
         }[]
       }
+      platform_add_admin: { Args: { p_user: string }; Returns: undefined }
+      platform_admin_list: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          company_login: boolean
+          created_at: string
+          user_id: string
+        }[]
+      }
       platform_create_tenant: {
         Args: { p_contact_email: string; p_name: string }
         Returns: string
       }
+      platform_enter_tenant: { Args: { p_id: string }; Returns: undefined }
+      platform_leave_tenant: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      platform_me: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          company_login: boolean
+          is_admin: boolean
+          tenant_id: string
+          tenant_name: string
+        }[]
+      }
+      platform_remove_admin: { Args: { p_user: string }; Returns: undefined }
       platform_tenants: {
         Args: Record<PropertyKey, never>
         Returns: {

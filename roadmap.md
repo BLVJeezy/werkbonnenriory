@@ -71,3 +71,5 @@ Open, waiting on the owner:
 - [ ] Publiceren (wacht op akkoord); daarna de oude klantsleutel over alle bedrijven laten vallen
 - [ ] Vaste Riory-teksten (±80 in 48 bestanden) en eigen koppelingen per bedrijf (sms, Peppol, WhatsApp)
 - [ ] Zinspiratie overzetten (pas als een tweede bedrijf open mag)
+
+- [ ] Globale beheerlogin: eigenaar maakt hem aan in het beheerportaal en trekt daarna de portaaltoegang van info@riory.be in.

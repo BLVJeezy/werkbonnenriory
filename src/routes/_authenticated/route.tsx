@@ -62,6 +62,9 @@ export const Route = createFileRoute("/_authenticated")({
       const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", data.user.id);
       const isInternal = roles?.some((r) => r.role === "admin" || r.role === "technician" || r.role === "marketing");
       if (!isInternal) {
+        // Een globale beheerder die in geen bedrijf werkt, hoort in het beheerportaal.
+        const { data: platform } = await supabase.rpc("is_platform_admin");
+        if (platform === true) throw redirect({ to: "/platform" });
         // Customers (and any login without a staff role, e.g. a Google sign-in) belong in the portal on riory.be.
         await supabase.auth.signOut();
         throw redirect({ href: "https://www.riory.be/klantportaal" });
@@ -111,7 +114,6 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/ploegproducten", group: "Beheer", label: "Producten per ploeg" },
   { prefix: "/medewerkers", group: "Beheer", label: "Medewerkers" },
   { prefix: "/instellingen", group: "Beheer", label: "Instellingen" },
-  { prefix: "/platform", group: "Beheer", label: "Bedrijven" },
   { prefix: "/handleiding", group: "Beheer", label: "Handleiding" },
 ];
 
@@ -128,6 +130,16 @@ function Layout() {
     queryKey: ["platform", "beheerder"], enabled: role === "admin", staleTime: 300_000,
     queryFn: async () => { const { data, error } = await supabase.rpc("is_platform_admin"); if (error) throw error; return data === true; },
   });
+  // Een globale beheerder werkt hier tijdelijk als beheerder van één bedrijf; dat moet altijd zichtbaar zijn.
+  const platformMe = useQuery({
+    queryKey: ["platform", "ik"], enabled: platformAdmin.data === true, staleTime: 300_000,
+    queryFn: async () => { const { data, error } = await supabase.rpc("platform_me"); if (error) throw error; return data?.[0] ?? null; },
+  });
+  const leaveTenant = async () => {
+    const { error } = await supabase.rpc("platform_leave_tenant");
+    if (error) { toast.error("Terugkeren naar het beheerportaal mislukte"); return; }
+    window.location.assign("/platform");
+  };
   const marketingHome = pathEnabled("/nieuwsbrieven", disabled) ? "/nieuwsbrieven" : "/klanten";
   const home = role === "admin" ? "/dashboard" : role === "marketing" ? marketingHome : sections.personal ? "/mijn-werk" : "/kalender";
   const adminSet = useLargeText();
@@ -362,10 +374,10 @@ function Layout() {
                   {navLabel("Medewerkers", isMobile)}
                 </Link>
               )}
-              {platformAdmin.data === true && (
-                <Link to="/platform" className={navCls} activeProps={active} title="Bedrijven">
+              {platformAdmin.data === true && platformMe.data?.company_login !== false && (
+                <Link to="/platform" className={navCls} activeProps={active} title="Beheerportaal">
                   <Settings className="h-4 w-4 shrink-0" />
-                  {navLabel("Bedrijven", isMobile)}
+                  {navLabel("Beheerportaal", isMobile)}
                 </Link>
               )}
               <Link to="/instellingen" className={navCls} activeProps={active} title="Instellingen">
@@ -417,6 +429,12 @@ function Layout() {
   return (
     <div className={fullScreen ? "flex h-dvh min-h-0 overflow-hidden bg-background" : "flex min-h-screen bg-background"}>
       {role === "admin" && <AdminNotifications />}
+      {platformMe.data?.company_login === false && (
+        <div className="no-print fixed bottom-3 left-1/2 z-50 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-3 rounded-full border border-primary bg-background py-1.5 pl-4 pr-1.5 text-sm shadow-lg" data-testid="globale-beheerder-balk">
+          <span className="min-w-0 truncate">Globale beheerder in <strong>{platformMe.data.tenant_name ?? "dit bedrijf"}</strong></span>
+          <Button size="sm" className="shrink-0 rounded-full" onClick={leaveTenant}>Beheerportaal</Button>
+        </div>
+      )}
 
       {/* Desktop Sidebar */}
       <aside

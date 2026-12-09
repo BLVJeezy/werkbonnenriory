@@ -81,3 +81,10 @@ Riory, Riory ziet niets van het proefbedrijf, nummering en bestanden zijn gesche
 1. **Publiceren.** De gepubliceerde app draait nog de oude servercode; die kent de scheiding in geplande taken en mail niet.
 2. Daarna `customers_identity_key_idx` laten vallen (zie C-4).
 3. Vaste Riory-teksten en de koppelingen per bedrijf (zie boven).
+
+## Overkoepelend beheerportaal (9 dec 2026)
+- `/platform` staat buiten de bedrijfsapp. Alleen portaalbeheerders komen erin.
+- Globale beheerder = eigen login zonder bedrijf. "In dit bedrijf werken" geeft tijdelijk de beheerdersrol in dat bedrijf; de balk onderaan brengt hem terug en haalt die rol weg. Bij aanmelden start hij altijd in het portaal.
+- Een bedrijfslogin kan nooit globale beheerder worden, en een globale beheerder kan nooit op een andere manier aan een bedrijf hangen.
+- Overgang: info@riory.be staat nog als bedrijfslogin met portaaltoegang (kan geen ander bedrijf in). Zodra de eigenaar zijn globale login heeft aangemaakt, trekt hij die toegang in.
+- Bekende beperkingen: Boekhouding/Finance van Riory is gebonden aan de eigenaar-login en opent dus niet voor de globale beheerder; mailboxkoppelingen zijn per bedrijfsbeheerder.

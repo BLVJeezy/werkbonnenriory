@@ -130,7 +130,10 @@ export async function tenantAdmins(scope: TenantScope): Promise<{ user_id: strin
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin").eq("tenant_id", tenantId);
   if (error) throw new Error("Beheerders lezen mislukt");
-  return data ?? [];
+  // Een globale beheerder die tijdelijk in dit bedrijf werkt, is geen beheerder van het bedrijf (geen afzender, geen meldingen).
+  const { data: global } = await supabaseAdmin.from("platform_admins").select("user_id").eq("company_login", false);
+  const skip = new Set((global ?? []).map((g: { user_id: string }) => g.user_id));
+  return (data ?? []).filter((a: { user_id: string }) => !skip.has(a.user_id));
 }
 
 /**

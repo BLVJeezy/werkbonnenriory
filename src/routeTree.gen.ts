@@ -15,6 +15,7 @@ import { Route as AdminUitnodigingRouteImport } from './routes/admin-uitnodiging
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BedrijvenRouteImport } from './routes/bedrijven'
 import { Route as KlantportaalGoogleRouteImport } from './routes/klantportaal-google'
+import { Route as PlatformRouteImport } from './routes/platform'
 import { Route as PloegUitnodigingRouteImport } from './routes/ploeg-uitnodiging'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TikklokRouteImport } from './routes/tikklok'
@@ -45,7 +46,6 @@ import { Route as AuthenticatedNietMeerNodigRouteImport } from './routes/_authen
 import { Route as AuthenticatedNieuwsbrievenRouteImport } from './routes/_authenticated/nieuwsbrieven'
 import { Route as AuthenticatedOffertesRouteImport } from './routes/_authenticated/offertes'
 import { Route as AuthenticatedPlanningRouteImport } from './routes/_authenticated/planning'
-import { Route as AuthenticatedPlatformRouteImport } from './routes/_authenticated/platform'
 import { Route as AuthenticatedPloegproductenRouteImport } from './routes/_authenticated/ploegproducten'
 import { Route as AuthenticatedPloegvoorraadRouteImport } from './routes/_authenticated/ploegvoorraad'
 import { Route as AuthenticatedProductenRouteImport } from './routes/_authenticated/producten'
@@ -120,6 +120,11 @@ const BedrijvenRoute = BedrijvenRouteImport.update({
 const KlantportaalGoogleRoute = KlantportaalGoogleRouteImport.update({
   id: '/klantportaal-google',
   path: '/klantportaal-google',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformRoute = PlatformRouteImport.update({
+  id: '/platform',
+  path: '/platform',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PloegUitnodigingRoute = PloegUitnodigingRouteImport.update({
@@ -283,11 +288,6 @@ const AuthenticatedOffertesRoute = AuthenticatedOffertesRouteImport.update({
 const AuthenticatedPlanningRoute = AuthenticatedPlanningRouteImport.update({
   id: '/planning',
   path: '/planning',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedPlatformRoute = AuthenticatedPlatformRouteImport.update({
-  id: '/platform',
-  path: '/platform',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedPloegproductenRoute =
@@ -556,6 +556,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/bedrijven': typeof BedrijvenRouteWithChildren
   '/klantportaal-google': typeof KlantportaalGoogleRoute
+  '/platform': typeof PlatformRoute
   '/ploeg-uitnodiging': typeof PloegUitnodigingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/tikklok': typeof TikklokRoute
@@ -586,7 +587,6 @@ export interface FileRoutesByFullPath {
   '/nieuwsbrieven': typeof AuthenticatedNieuwsbrievenRoute
   '/offertes': typeof AuthenticatedOffertesRoute
   '/planning': typeof AuthenticatedPlanningRoute
-  '/platform': typeof AuthenticatedPlatformRoute
   '/ploegproducten': typeof AuthenticatedPloegproductenRoute
   '/ploegvoorraad': typeof AuthenticatedPloegvoorraadRoute
   '/producten': typeof AuthenticatedProductenRoute
@@ -639,6 +639,7 @@ export interface FileRoutesByTo {
   '/admin-uitnodiging': typeof AdminUitnodigingRoute
   '/auth': typeof AuthRoute
   '/klantportaal-google': typeof KlantportaalGoogleRoute
+  '/platform': typeof PlatformRoute
   '/ploeg-uitnodiging': typeof PloegUitnodigingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/tikklok': typeof TikklokRoute
@@ -669,7 +670,6 @@ export interface FileRoutesByTo {
   '/nieuwsbrieven': typeof AuthenticatedNieuwsbrievenRoute
   '/offertes': typeof AuthenticatedOffertesRoute
   '/planning': typeof AuthenticatedPlanningRoute
-  '/platform': typeof AuthenticatedPlatformRoute
   '/ploegproducten': typeof AuthenticatedPloegproductenRoute
   '/ploegvoorraad': typeof AuthenticatedPloegvoorraadRoute
   '/producten': typeof AuthenticatedProductenRoute
@@ -724,6 +724,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/bedrijven': typeof BedrijvenRouteWithChildren
   '/klantportaal-google': typeof KlantportaalGoogleRoute
+  '/platform': typeof PlatformRoute
   '/ploeg-uitnodiging': typeof PloegUitnodigingRoute
   '/reset-password': typeof ResetPasswordRoute
   '/tikklok': typeof TikklokRoute
@@ -754,7 +755,6 @@ export interface FileRoutesById {
   '/_authenticated/nieuwsbrieven': typeof AuthenticatedNieuwsbrievenRoute
   '/_authenticated/offertes': typeof AuthenticatedOffertesRoute
   '/_authenticated/planning': typeof AuthenticatedPlanningRoute
-  '/_authenticated/platform': typeof AuthenticatedPlatformRoute
   '/_authenticated/ploegproducten': typeof AuthenticatedPloegproductenRoute
   '/_authenticated/ploegvoorraad': typeof AuthenticatedPloegvoorraadRoute
   '/_authenticated/producten': typeof AuthenticatedProductenRoute
@@ -810,6 +810,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/bedrijven'
     | '/klantportaal-google'
+    | '/platform'
     | '/ploeg-uitnodiging'
     | '/reset-password'
     | '/tikklok'
@@ -840,7 +841,6 @@ export interface FileRouteTypes {
     | '/nieuwsbrieven'
     | '/offertes'
     | '/planning'
-    | '/platform'
     | '/ploegproducten'
     | '/ploegvoorraad'
     | '/producten'
@@ -893,6 +893,7 @@ export interface FileRouteTypes {
     | '/admin-uitnodiging'
     | '/auth'
     | '/klantportaal-google'
+    | '/platform'
     | '/ploeg-uitnodiging'
     | '/reset-password'
     | '/tikklok'
@@ -923,7 +924,6 @@ export interface FileRouteTypes {
     | '/nieuwsbrieven'
     | '/offertes'
     | '/planning'
-    | '/platform'
     | '/ploegproducten'
     | '/ploegvoorraad'
     | '/producten'
@@ -977,6 +977,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/bedrijven'
     | '/klantportaal-google'
+    | '/platform'
     | '/ploeg-uitnodiging'
     | '/reset-password'
     | '/tikklok'
@@ -1007,7 +1008,6 @@ export interface FileRouteTypes {
     | '/_authenticated/nieuwsbrieven'
     | '/_authenticated/offertes'
     | '/_authenticated/planning'
-    | '/_authenticated/platform'
     | '/_authenticated/ploegproducten'
     | '/_authenticated/ploegvoorraad'
     | '/_authenticated/producten'
@@ -1063,6 +1063,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   BedrijvenRoute: typeof BedrijvenRouteWithChildren
   KlantportaalGoogleRoute: typeof KlantportaalGoogleRoute
+  PlatformRoute: typeof PlatformRoute
   PloegUitnodigingRoute: typeof PloegUitnodigingRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TikklokRoute: typeof TikklokRoute
@@ -1138,6 +1139,13 @@ declare module '@tanstack/react-router' {
       path: '/klantportaal-google'
       fullPath: '/klantportaal-google'
       preLoaderRoute: typeof KlantportaalGoogleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform': {
+      id: '/platform'
+      path: '/platform'
+      fullPath: '/platform'
+      preLoaderRoute: typeof PlatformRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ploeg-uitnodiging': {
@@ -1348,13 +1356,6 @@ declare module '@tanstack/react-router' {
       path: '/planning'
       fullPath: '/planning'
       preLoaderRoute: typeof AuthenticatedPlanningRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/platform': {
-      id: '/_authenticated/platform'
-      path: '/platform'
-      fullPath: '/platform'
-      preLoaderRoute: typeof AuthenticatedPlatformRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/ploegproducten': {
@@ -1710,7 +1711,6 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedNieuwsbrievenRoute: typeof AuthenticatedNieuwsbrievenRoute
   AuthenticatedOffertesRoute: typeof AuthenticatedOffertesRoute
   AuthenticatedPlanningRoute: typeof AuthenticatedPlanningRoute
-  AuthenticatedPlatformRoute: typeof AuthenticatedPlatformRoute
   AuthenticatedPloegproductenRoute: typeof AuthenticatedPloegproductenRoute
   AuthenticatedPloegvoorraadRoute: typeof AuthenticatedPloegvoorraadRoute
   AuthenticatedProductenRoute: typeof AuthenticatedProductenRoute
@@ -1750,7 +1750,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedNieuwsbrievenRoute: AuthenticatedNieuwsbrievenRoute,
   AuthenticatedOffertesRoute: AuthenticatedOffertesRoute,
   AuthenticatedPlanningRoute: AuthenticatedPlanningRoute,
-  AuthenticatedPlatformRoute: AuthenticatedPlatformRoute,
   AuthenticatedPloegproductenRoute: AuthenticatedPloegproductenRoute,
   AuthenticatedPloegvoorraadRoute: AuthenticatedPloegvoorraadRoute,
   AuthenticatedProductenRoute: AuthenticatedProductenRoute,
@@ -1810,6 +1809,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   BedrijvenRoute: BedrijvenRouteWithChildren,
   KlantportaalGoogleRoute: KlantportaalGoogleRoute,
+  PlatformRoute: PlatformRoute,
   PloegUitnodigingRoute: PloegUitnodigingRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TikklokRoute: TikklokRoute,

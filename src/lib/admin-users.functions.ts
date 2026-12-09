@@ -13,7 +13,10 @@ export const listAdminUsers = createServerFn({ method: "POST" })
     if (error) throw new Error("Beheerders ophalen mislukt.");
     const { data: allRoles, error: allError } = await supabaseAdmin.from("user_roles").select("user_id").eq("role", "admin");
     if (allError) throw new Error("Beheerders ophalen mislukt.");
-    return Promise.all((allRoles ?? roles ?? []).map(async (r) => {
+    // De globale beheerder die tijdelijk in dit bedrijf werkt, is geen login van het bedrijf en staat er dus niet tussen.
+    const { data: global } = await supabaseAdmin.from("platform_admins").select("user_id").eq("company_login", false);
+    const hidden = new Set((global ?? []).map((g: { user_id: string }) => g.user_id));
+    return Promise.all((allRoles ?? roles ?? []).filter((r) => !hidden.has(r.user_id)).map(async (r) => {
       const { data, error: userError } = await supabaseAdmin.auth.admin.getUserById(r.user_id);
       if (userError || !data.user) throw new Error("Beheerdergegevens ophalen mislukt.");
       return { id: r.user_id, email: data.user.email ?? "", active: Boolean(data.user.last_sign_in_at), self: r.user_id === context.userId };

@@ -266,4 +266,16 @@ describe("een tweede bedrijf neemt niets over van het eerste", () => {
     expect(sql).toMatch(/IF NOT public\.is_platform_admin\(\) THEN RAISE EXCEPTION/);
     expect(sql).not.toMatch(/DROP TABLE|DROP COLUMN|TRUNCATE|DROP POLICY/i);
   });
+
+  it("het beheerportaal is alleen voor globale beheerders: een bedrijfslogin wordt het nooit en werkt nooit in een ander bedrijf", () => {
+    const sql = read("../drizzle/migrations/0192_platform_global_login.sql");
+    expect(sql).toMatch(/Een login van een bedrijf kan geen globale beheerder worden/);
+    expect(sql).toMatch(/Een globale beheerder kan niet aan een bedrijf gekoppeld worden/);
+    expect(sql).toMatch(/IF NOT public\.is_global_admin\(auth\.uid\(\)\) THEN\s+RAISE EXCEPTION 'Deze login hoort bij een bedrijf/);
+    expect(sql).toMatch(/Er moet minstens één globale beheerder overblijven/);
+    const portal = read("routes/platform.tsx");
+    expect(portal).toMatch(/createFileRoute\("\/platform"\)/);
+    expect(portal).toMatch(/rpc\("is_platform_admin"\)[\s\S]{0,120}redirect\(\{ to: "\/" \}\)/);
+    expect(read("lib/platform.functions.ts")).toMatch(/rpc\("platform_add_admin"/);
+  });
 });

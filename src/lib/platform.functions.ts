@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { DEFAULT_LOCKED_MODULES, newTenantSchema } from "./platform";
+import { DEFAULT_LOCKED_MODULES, newPlatformAdminSchema, newTenantSchema } from "./platform";
 
 /**
  * Een nieuw bedrijf met zijn eerste beheerder. De databasefunctie controleert zelf of de aanvrager platformbeheerder is en
@@ -32,4 +32,36 @@ export const createTenant = createServerFn({ method: "POST" })
       throw new Error("De beheerder koppelen mislukte. Het bedrijf is aangemaakt maar staat nog gesloten.");
     }
     return { id: tenantId as string };
+  });
+
+/** De logins die het beheerportaal mogen openen. Alleen voor wie er zelf in mag. */
+export const listPlatformAdmins = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data: rows, error } = await context.supabase.rpc("platform_admin_list");
+    if (error) throw new Error("Beheerders ophalen mislukt.");
+    if (!rows?.length) return [];
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    return Promise.all(rows.map(async (r) => {
+      const { data } = await supabaseAdmin.auth.admin.getUserById(r.user_id);
+      return { id: r.user_id, email: data.user?.email ?? "onbekend", companyLogin: r.company_login, self: r.user_id === context.userId };
+    }));
+  });
+
+/**
+ * Een globale beheerder is altijd een nieuwe login zonder bedrijf: de databasefunctie weigert elke login die al bij een
+ * bedrijf hoort, zodat een bedrijfslogin nooit in het beheerportaal komt. Mislukt de koppeling, dan verdwijnt de login weer.
+ */
+export const createPlatformAdmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => newPlatformAdminSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: allowed } = await context.supabase.rpc("is_platform_admin");
+    if (allowed !== true) throw new Error("Alleen voor platformbeheer.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: created, error } = await supabaseAdmin.auth.admin.createUser({ email: data.email, password: data.password, email_confirm: true });
+    if (error || !created.user) throw new Error(error?.message?.includes("already") ? "Dit e-mailadres heeft al een login in deze app. Kies een adres dat nog niet gebruikt wordt." : "De login aanmaken mislukte.");
+    const { error: addError } = await context.supabase.rpc("platform_add_admin", { p_user: created.user.id });
+    if (addError) { await supabaseAdmin.auth.admin.deleteUser(created.user.id); throw new Error("De globale beheerder koppelen mislukte."); }
+    return { ok: true as const };
   });

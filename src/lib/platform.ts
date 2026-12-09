@@ -18,3 +18,8 @@ export type NewTenantInput = z.infer<typeof newTenantSchema>;
 export type PlatformTenant = {
   id: string; name: string; contact_email: string; status: string; is_home: boolean; locked_modules: string[]; created_at: string; logins: number;
 };
+
+export const newPlatformAdminSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Geef een geldig e-mailadres."),
+  password: z.string().min(12, "Kies een wachtwoord van minstens 12 tekens.").max(72),
+});

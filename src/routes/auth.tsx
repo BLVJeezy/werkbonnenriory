@@ -70,6 +70,13 @@ function AuthPage() {
             return;
           }
         }
+        // Een globale beheerder begint altijd in het beheerportaal, nooit middenin het bedrijf van de vorige keer.
+        const { data: platform } = await supabase.rpc("platform_me");
+        if (platform?.[0]?.company_login === false) {
+          await supabase.rpc("platform_leave_tenant");
+          navigate({ to: "/platform" });
+          return;
+        }
       }
       navigate({ to: "/dashboard" });
     } else {
