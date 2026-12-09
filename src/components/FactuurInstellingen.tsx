@@ -30,7 +30,7 @@ export function FactuurInstellingen() {
         <Input defaultValue={s.invoice_prefix} onBlur={(e) => e.target.value !== s.invoice_prefix && saveSetting({ invoice_prefix: e.target.value })} /></div>
       <div className="space-y-1"><Label>Betalingstermijn (dagen)</Label>
         <Input type="number" defaultValue={s.payment_days} onBlur={(e) => Number(e.target.value) !== s.payment_days && saveSetting({ payment_days: Number(e.target.value) })} /></div>
-      <div className="space-y-1"><Label>Btw-nummer Riory</Label>
+      <div className="space-y-1"><Label>Btw-nummer</Label>
         <Input defaultValue={s.company_vat} onBlur={(e) => e.target.value !== s.company_vat && saveSetting({ company_vat: e.target.value })} /></div>
       <div className="space-y-1"><Label>IBAN</Label>
         <Input defaultValue={s.company_iban ?? ""} onBlur={(e) => e.target.value !== (s.company_iban ?? "") && saveSetting({ company_iban: e.target.value || null })} /></div>

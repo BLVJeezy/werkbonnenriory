@@ -3514,9 +3514,16 @@ export type Database = {
           accountant_email: string
           base_address: string
           company_bic: string | null
+          company_city: string | null
+          company_email: string | null
+          company_house_number: string | null
           company_iban: string | null
           company_name: string
+          company_phone: string | null
+          company_postal_code: string | null
+          company_street: string | null
           company_vat: string
+          company_website: string | null
           id: number
           insurance_report_ai_denial: Json | null
           invoice_prefix: string
@@ -3537,9 +3544,16 @@ export type Database = {
           accountant_email?: string
           base_address?: string
           company_bic?: string | null
+          company_city?: string | null
+          company_email?: string | null
+          company_house_number?: string | null
           company_iban?: string | null
           company_name?: string
+          company_phone?: string | null
+          company_postal_code?: string | null
+          company_street?: string | null
           company_vat?: string
+          company_website?: string | null
           id?: number
           insurance_report_ai_denial?: Json | null
           invoice_prefix?: string
@@ -3559,9 +3573,16 @@ export type Database = {
           accountant_email?: string
           base_address?: string
           company_bic?: string | null
+          company_city?: string | null
+          company_email?: string | null
+          company_house_number?: string | null
           company_iban?: string | null
           company_name?: string
+          company_phone?: string | null
+          company_postal_code?: string | null
+          company_street?: string | null
           company_vat?: string
+          company_website?: string | null
           id?: number
           insurance_report_ai_denial?: Json | null
           invoice_prefix?: string

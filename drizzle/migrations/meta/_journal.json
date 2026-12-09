@@ -1289,6 +1289,13 @@
       "when": 1796136467323,
       "tag": "0183_portal_events_and_automations",
       "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1796810244136,
+      "tag": "0184_company_profile_fields",
+      "breakpoints": true
     }
   ]
 }
