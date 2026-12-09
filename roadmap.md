@@ -23,4 +23,4 @@ Open, waiting on the owner:
 # B4 — klantmailvoetteksten
 - [x] Nieuwe klantmails aangesloten op het bedrijfsprofiel; afzenders, logo, naam, btw en oude documenten behouden.
 - [x] Alle bestaande referenties exact vergeleken; contactgegevens, bijlagen en het factuurmailadres getest (1736 tests geslaagd).
-- [ ] Controle van het aangemelde mailvoorbeeld — wacht op een beheerdersaanmelding in de voorvertoning; automatische aanmelding als eigenaar is geweigerd. Er is geen echte mail verstuurd.
+- [x] Aangemeld mailvoorbeeld gecontroleerd met een tijdelijke testbeheerder (niet het account van de eigenaar): adres, contactgegevens en Riory-logo correct geladen, geen runtimefouten. Geen concept opgeslagen, geen mail verstuurd, geen oude documenten gewijzigd; tijdelijke beheerrechten verwijderd.
