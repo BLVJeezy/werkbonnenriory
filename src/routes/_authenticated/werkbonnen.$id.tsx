@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -117,6 +118,8 @@ function Detail() {
   const makeBestek = useServerFn(bestekFromWorkOrder);
   const removePayment = useServerFn(removeWorkOrderPayment);
   const [removingPayment,setRemovingPayment] = useState(false);
+  const [payAsk, setPayAsk] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
   const [kmTried, setKmTried] = useState<string | null>(null);
   const woAddr = data?.wo ? destinationAddress(data.wo) : null;
   const needKm = !!data?.wo && data.wo.distance_km == null && !!woAddr;
@@ -679,10 +682,7 @@ function Detail() {
                     key={m}
                     variant="outline"
                     disabled={!!running}
-                    onClick={async () => {
-                      if (!confirm(`${euro(totals.total)} ontvangen via ${m}? De taak wordt dan afgesloten als werkbon.`)) return;
-                      await finishTask({ paid_method: m, paid_amount: totals.total, paid_at: new Date().toISOString(), status: "afgetekend", signed_at: new Date().toISOString() });
-                    }}
+                    onClick={() => setPayAsk(m)}
                   >
                     Betaald met {m}
                   </Button>
@@ -700,6 +700,34 @@ function Detail() {
                 )}
               </div>
               {running && <p className="text-sm text-muted-foreground">Stop eerst de tijd.</p>}
+              {/* Bevestiging in de app zelf: een browservenster (confirm) wordt in sommige omgevingen stil geweigerd. */}
+              <AlertDialog open={!!payAsk} onOpenChange={(open) => { if (!open && !paying) setPayAsk(null); }}>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{euro(totals.total)} ontvangen via {payAsk}?</AlertDialogTitle>
+                    <AlertDialogDescription>De taak wordt dan afgesloten als werkbon.</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel disabled={paying}>Annuleren</AlertDialogCancel>
+                    <Button
+                      disabled={paying || !payAsk}
+                      onClick={async () => {
+                        if (!payAsk) return;
+                        const at = new Date().toISOString();
+                        setPaying(true);
+                        try {
+                          await finishTask({ paid_method: payAsk, paid_amount: totals.total, paid_at: at, status: "afgetekend", signed_at: at });
+                        } finally {
+                          setPaying(false);
+                          setPayAsk(null);
+                        }
+                      }}
+                    >
+                      {paying ? "Opslaan…" : "Ja, betaald"}
+                    </Button>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             </>
           ) : (
             <p className="text-sm text-muted-foreground">Niet ter plaatse afgerekend.</p>
