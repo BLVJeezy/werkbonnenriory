@@ -1,5 +1,7 @@
 # Bedrijvenomgeving en platformbeheer in gebruik nemen
 
+> **Vervallen op 9 december 2026.** De eigenaar koos voor één app met alle bedrijven; er komt geen apart project. Zie `docs/een-app-ombouw.md`.
+
 Nog niets hiervan is uitgevoerd. Riory blijft bij elke stap ongemoeid: geen enkele stap gebruikt de Riory-database, -logins of -adressen.
 
 ## Wat de eigenaar zelf doet

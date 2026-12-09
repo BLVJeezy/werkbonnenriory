@@ -58,3 +58,10 @@ Open, waiting on the owner:
 - [x] 22 rechtentests en schermcontrole in de lokale demo (843, 390 en 1280 px) geslaagd; beide artefacten gebouwd en gekeurd.
 - [ ] Live zetten — wacht op de aparte backend, een eigen beheeradres en de eerste platformbeheerder (toe te voegen in de databaseconsole van die backend).
 - [ ] Logins aanmaken/uitnodigen en abonnementen vanuit het beheer — niet gebouwd; vraagt een serverdeel in de aparte backend.
+
+## Eén app voor alle bedrijven (keuze 9 dec 2026) — details in docs/een-app-ombouw.md
+- [x] Fundering: bedrijvenlijst, platformbeheerder, kenmerk per bedrijf op alle gegevens (toegang ongewijzigd)
+- [ ] Afscherming per bedrijf in de database, eerst op een kopie, daarna buiten de werkuren
+- [ ] Serverfuncties, geplande taken, openbare adressen, nummering, instellingen en opslag per bedrijf
+- [ ] "Alle bedrijven"-beheer in deze app
+- [ ] Zinspiratie overzetten (pas als een tweede bedrijf open mag)

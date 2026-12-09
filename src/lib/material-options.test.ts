@@ -11,6 +11,7 @@ const product = (over: Partial<{ id: string; name: string; alias: string | null;
   price: over.price ?? 50,
   admin_only: false,
   photo_paths: [],
+  tenant_id: null,
   created_at: "2026-01-01",
 });
 

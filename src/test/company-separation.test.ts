@@ -3,8 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Scheidingscontrole (stap B1): de Riory-app is een omgeving voor één bedrijf. Ze reikt nooit naar de
- * bedrijvenomgeving, en haar database krijgt geen bedrijfsscheiding ("tenants"). De omgekeerde richting
+ * Scheidingscontrole (stap B1): de Riory-app reikt nooit naar de losse
+ * bedrijvenomgeving (eigen backend). Sinds 9 dec 2026 krijgt haar eigen database wel een scheiding per bedrijf ("tenants"). De omgekeerde richting
  * (bedrijvenomgeving → Riory) wordt bewaakt in bedrijven-standalone.test.ts.
  */
 const root = path.resolve(__dirname, "../..");
@@ -39,12 +39,6 @@ export function separationFindings(file: string, text: string): string[] {
   return found;
 }
 
-/** Bedrijfsscheiding hoort niet in de Riory-database. */
-export function tenantFindings(file: string, sql: string): string[] {
-  const hit = sql.match(/\b(tenant_id|current_tenant_id|set_active_tenant|platform_admins|tenant_isolation)\b|\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?tenants"?\b/i);
-  return hit ? [`${file}: ${hit[0]}`] : [];
-}
-
 describe("scheiding tussen Riory en andere bedrijven", () => {
   const rioryFiles = walk(src)
     .filter((f) => /\.(ts|tsx)$/.test(f))
@@ -56,9 +50,6 @@ describe("scheiding tussen Riory en andere bedrijven", () => {
     expect(separationFindings("lib/a.ts", 'const m = await import("./bedrijven/client");')).toHaveLength(1);
     expect(separationFindings("lib/a.ts", "import.meta.env.VITE_PILOT_SUPABASE_URL")).toHaveLength(1);
     expect(separationFindings("lib/a.ts", 'import { supabase } from "@/integrations/supabase/client";')).toEqual([]);
-    expect(tenantFindings("x.sql", "ALTER TABLE public.customers ADD COLUMN tenant_id uuid;")).toHaveLength(1);
-    expect(tenantFindings("x.sql", "CREATE TABLE public.tenants (id uuid);")).toHaveLength(1);
-    expect(tenantFindings("x.sql", "CREATE TABLE public.portal_events (id uuid);")).toEqual([]);
   });
 
   it("geen enkel Riory-bestand reikt naar de bedrijvenomgeving", () => {
@@ -66,11 +57,15 @@ describe("scheiding tussen Riory en andere bedrijven", () => {
     expect(rioryFiles.flatMap(({ file, full }) => separationFindings(file, readFileSync(full, "utf8")))).toEqual([]);
   });
 
-  it("de Riory-database krijgt geen bedrijfsscheiding", () => {
+  it("de bedrijfsscheiding in de Riory-database wist of hernoemt niets", () => {
+    // Keuze van de eigenaar (9 dec 2026): deze app wordt de ene app voor alle bedrijven, met Riory als eerste bedrijf.
     const dir = path.join(root, "drizzle/migrations");
-    const files = readdirSync(dir).filter((f) => f.endsWith(".sql"));
-    expect(files.length).toBeGreaterThan(100);
-    expect(files.flatMap((f) => tenantFindings(f, readFileSync(path.join(dir, f), "utf8")))).toEqual([]);
+    const files = readdirSync(dir).filter((f) => f.endsWith(".sql") && /tenant/i.test(f));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      const sql = readFileSync(path.join(dir, f), "utf8").replace(/--.*$/gm, "");
+      expect(sql, f).not.toMatch(/\b(drop\s+(table|column|schema)|truncate|delete\s+from|rename\s+(to|column))\b/i);
+    }
   });
 
   it("het databasebestand van de bedrijvenomgeving wordt nooit op Riory toegepast", () => {
