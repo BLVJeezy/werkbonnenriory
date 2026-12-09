@@ -197,7 +197,10 @@ function Kalender() {
         <Link to="/werkbonnen/$id" params={{ id: w.id }} className="flex-1 font-bold underline">{werkbonNr(w.number)} {w.customer_name}{w.project_name ? ` · ${w.project_name}` : ""}</Link>
         <Button type="button" size="icon" variant="ghost" title="Verwijderen" aria-label="Taak verwijderen" className="h-7 w-7 shrink-0" onClick={() => deleteTask(qc, w.id, `Taak ${werkbonNr(w.number)} (${w.customer_name})`)}><X /></Button>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2"><CustomerInvite task={w} /></div>
+      <div className="mt-2 space-y-2">
+        <div className="flex flex-wrap items-center gap-2"><CustomerInvite task={w} /></div>
+        {showOnderwegSms(w.status) && <OnderwegSms compact workOrderId={w.id} />}
+      </div>
       {w.no_invoice && <span className="rounded bg-secondary px-1 text-xs font-bold text-secondary-foreground">Niet factureren</span>}
       {isNoAnswer(w.no_answer_at) && <p className="text-xs font-bold">Neemt niet op · {new Date(w.no_answer_at ?? "").toLocaleString("nl-BE")}</p>}
       {w.reopened_at && <p className="text-xs font-bold">Heropend — opnieuw laten aftekenen</p>}
@@ -221,7 +224,6 @@ function Kalender() {
       </>}
       </div>
       <div className={horizontal ? "grid min-w-0 content-start gap-2 sm:grid-cols-2" : "grid min-w-0 grid-cols-2 gap-1.5"}>
-      {showOnderwegSms(w.status) && <div className="col-span-full"><OnderwegSms compact workOrderId={w.id} /></div>}
       <Input key={w.scheduled_date ?? "none"} type="date" aria-label={`Dag taak ${w.number ?? "nieuw"}`} className="mt-0 h-9 min-w-0 bg-background text-xs text-foreground" defaultValue={w.scheduled_date ?? ""} onChange={(e) => { const v = e.target.value || null; if (v !== (w.scheduled_date ?? null)) plan(w.id, v); }} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
       <SearchableSelect aria-label={`Ploeg taak ${w.number ?? "nieuw"}`} className={sel} value={w.technician_id ?? ""} onChange={(e) => set(w.id, { technician_id: e.target.value || null, status: e.target.value ? "toegewezen" : "nieuw" })}>
         <option value="">— Ploeg —</option>

@@ -37,7 +37,6 @@ import { isUrgentOpen, URGENT_RING } from '@/lib/urgent';
 import { WorkOrderPreview } from '@/components/WorkOrderPreview';
 import { startCcvPayment } from '@/lib/ccv.functions';
 import { FirstCustomerLabel } from '@/components/FirstCustomerLabel';
-import { OnderwegSms } from '@/components/OnderwegSms';
 import { OnderwegWhatsApp } from '@/components/OnderwegWhatsApp';
 import { SearchSelect } from '@/components/SearchSelect';
 import { materialChoices } from '@/lib/material-options';
@@ -307,7 +306,6 @@ function Detail() {
       {isAdmin && locked && <TabsList className="h-auto flex-wrap"><TabsTrigger value="werkbon">Werkbon</TabsTrigger><TabsTrigger value="verzekering">Verzekeringsverslag</TabsTrigger></TabsList>}
       {isAdmin && locked && <TabsContent value="verzekering"><InsuranceReportPanel key={id} id={id} notes={wo.work_notes} initialText={wo.insurance_report_text} email={wo.email} /></TabsContent>}
       <TabsContent value="werkbon" className="space-y-6">
-      {(isAdmin || role === "technician") && !locked && <OnderwegSms workOrderId={id} />}
       {(isAdmin || role === "technician") && !locked && <OnderwegWhatsApp workOrderId={id} />}
 
       <section className="grid gap-4 rounded-md border-2 border-primary bg-card p-4 sm:grid-cols-[1fr_10rem]">

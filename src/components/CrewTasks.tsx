@@ -68,6 +68,7 @@ function RowLink({ w, label, extra, below }: { w: Row; label: string; extra?: Re
       {!signed && isNoAnswer(w.no_answer_at) && <Badge variant="destructive">Neemt niet op · {new Date(w.no_answer_at ?? "").toLocaleString("nl-BE", { weekday: "short", hour: "2-digit", minute: "2-digit" })}</Badge>}
       {(isUrgentOpen(w) || w.contract_id || w.no_invoice) && <div className="flex gap-2 text-xs font-bold">{isUrgentOpen(w) && <span className="animate-pulse rounded bg-destructive px-2 py-0.5 text-destructive-foreground">DRINGEND — vandaag helpen</span>}{w.contract_id && <span className="rounded bg-secondary px-2 py-0.5 text-secondary-foreground">Contract — niet factureren</span>}{!w.contract_id && w.no_invoice && <span className="rounded bg-secondary px-2 py-0.5 text-secondary-foreground">Niet factureren</span>}</div>}
       {running && <RunningTask entries={w.time_entries} crewName={w.technicians?.name} />}
+      {showOnderwegSms(w.status) && <OnderwegSms compact workOrderId={w.id} />}
       <Link to="/werkbonnen/$id" params={{ id: w.id }} className="grid min-w-0 grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap sm:gap-4">
         <span className="font-mono text-sm opacity-80">{label} {werkbonNr(w.number)}</span>
         <div className="col-span-full row-start-1 min-w-0 break-words sm:flex-1">
@@ -87,7 +88,6 @@ function RowLink({ w, label, extra, below }: { w: Row; label: string; extra?: Re
         {signed && <WerkbonMailButton workOrderId={w.id} email={w.email} />}
         {!signed && <TaskActions id={w.id} address={destinationAddress(w)} phone={showContact ? w.phone : null} contactPhone={w.site_contact_phone} contactName={w.site_contact_name} runningEntryId={running?.id ?? null} manualTime={!!w.technicians?.manual_time_entry} noAnswerAt={w.no_answer_at} />}
       </div>
-      {showOnderwegSms(w.status) && <OnderwegSms compact workOrderId={w.id} />}
       {showOnderwegSms(w.status) && <OnderwegWhatsApp compact workOrderId={w.id} />}
     </div>
   );
