@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CustomerPicker } from "@/components/CustomerPicker";
 import { SearchSelect } from "@/components/SearchSelect";
 import { QuickCustomer } from "@/components/QuickCustomer";
+import { useOption } from "@/lib/use-modules";
 import { ownSettings } from "@/lib/tenant-settings";
 
 type Line = { kind: "line"; title: string; detail: string; quantity: string; unit: string; unitPrice: string; vatRate: string; discount: string };
@@ -49,6 +50,8 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
   const update = useServerFn(updateInvoice);
   const editing = !!invoice;
   const [open, setOpen] = useState(false);
+  const shippingOn = useOption("verzendkosten");
+  const quickCustomerOn = useOption("klant_bij_factuur");
   const [customerId, setCustomerId] = useState("");
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
@@ -188,7 +191,7 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
         <div className="space-y-1">
           <Label>Klant{(invoice ?? copyFrom) ? ` (huidig: ${((invoice ?? copyFrom)?.customer as { name?: string })?.name ?? "—"})` : ""}</Label>
           <CustomerPicker customers={customers} value={customerId} placeholder={(invoice ?? copyFrom) ? "Andere klant kiezen (optioneel)…" : "Kies klant…"} onChange={chooseCustomer} />
-          <QuickCustomer onCreated={(customer) => chooseCustomer(customer.id, customer)} />
+          {quickCustomerOn && <QuickCustomer onCreated={(customer) => chooseCustomer(customer.id, customer)} />}
         </div>
         <div className="space-y-1">
           <Label>Betreft (referentie, optioneel)</Label>
@@ -235,7 +238,7 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setItems((ls) => [...ls, newLine()])}>+ Lijn toevoegen</Button>
           <Button variant="outline" size="sm" onClick={() => setItems((ls) => [...ls, { kind: "title", title: "", hidePrice: false }, newLine()])}>+ Titel toevoegen</Button>
-          {!creditNote && <Button variant="outline" size="sm" onClick={() => { const fee = shippingLine(0, Number(defaultVat)); setItems((ls) => [...ls, { ...newLine(), title: fee.description, quantity: String(fee.quantity), unit: fee.unit }]); }}>+ Verzendkosten</Button>}
+          {!creditNote && shippingOn && <Button variant="outline" size="sm" onClick={() => { const fee = shippingLine(0, Number(defaultVat)); setItems((ls) => [...ls, { ...newLine(), title: fee.description, quantity: String(fee.quantity), unit: fee.unit }]); }}>+ Verzendkosten</Button>}
         </div>
         <p className="text-xs text-muted-foreground">Lijnen onder een titel worden op de factuur samengeteld bij die titel.</p>
         <label className="flex flex-wrap items-center gap-2 text-sm font-bold">

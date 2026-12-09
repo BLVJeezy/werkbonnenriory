@@ -9,9 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MODULES } from "@/lib/modules";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { MODULES, OPTIONS, disabledModules, disabledOptions, optionPatch, type ModuleKey } from "@/lib/modules";
 import { createPlatformAdmin, createTenant, listPlatformAdmins } from "@/lib/platform.functions";
-import type { PlatformTenant } from "@/lib/platform";
+import { HOME_ONLY_MODULES, type PlatformTenant } from "@/lib/platform";
 
 // Het beheerportaal staat buiten de bedrijfsapp: alleen een beheerder van het platform komt erin, een login van een bedrijf nooit.
 export const Route = createFileRoute("/platform")({
@@ -37,7 +38,13 @@ function PlatformPage() {
   const tenants = useQuery({
     queryKey: KEY,
     enabled: admin.data === true,
-    queryFn: async () => { const { data, error } = await supabase.rpc("platform_tenants"); if (error) throw error; return (data ?? []) as PlatformTenant[]; },
+    queryFn: async () => { 
+      const [list, opts] = await Promise.all([supabase.rpc("platform_tenants"), supabase.rpc("platform_tenant_options")]);
+      if (list.error) throw list.error;
+      if (opts.error) throw opts.error;
+      const off = new Map((opts.data ?? []).map((o) => [o.id, o.options_off]));
+      return (list.data ?? []).map((t) => ({ ...t, options_off: off.get(t.id) ?? [] })) as PlatformTenant[];
+    },
   });
   const me = useQuery({
     queryKey: ["platform", "ik"], enabled: admin.data === true,
@@ -63,6 +70,17 @@ function PlatformPage() {
     onSuccess: () => { toast.success("Opgeslagen"); return qc.invalidateQueries({ queryKey: KEY }); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Opslaan mislukt"),
   });
+
+  const options = useMutation({
+    mutationFn: async (t: { id: string; off: string[] }) => {
+      const { error } = await supabase.rpc("platform_set_tenant_options", { p_id: t.id, p_options_off: t.off });
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Opgeslagen"); return qc.invalidateQueries({ queryKey: KEY }); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Opslaan mislukt"),
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = (tenants.data ?? []).find((t) => t.id === selectedId) ?? null;
 
   if (admin.isPending) return <p className="p-6 text-muted-foreground">Laden…</p>;
   if (admin.data !== true) return <p className="p-6 text-muted-foreground">Deze pagina is alleen voor de globale beheerder.</p>;
@@ -97,6 +115,12 @@ function PlatformPage() {
         </p>
       )}
 
+      {selected ? (
+        <TenantDetail tenant={selected} companyLogin={companyLogin} busy={update.isPending || options.isPending} entering={enter.isPending}
+          onBack={() => setSelectedId(null)} onEnter={() => enter.mutate(selected.id)}
+          onUpdate={(status, locked) => update.mutate({ id: selected.id, status, locked })}
+          onOptions={(off) => options.mutate({ id: selected.id, off })} />
+      ) : (<>
       <NewTenantForm onCreated={() => qc.invalidateQueries({ queryKey: KEY })} />
 
       <section className="space-y-3">
@@ -105,35 +129,19 @@ function PlatformPage() {
         {tenants.isError && <p className="text-destructive">De bedrijven konden niet geladen worden.</p>}
         <ul className="space-y-3">
           {(tenants.data ?? []).map((t) => {
-            const locked = new Set(t.locked_modules);
+            const off = new Set([...disabledModules(t.locked_modules)]).size + disabledOptions(t.options_off).size;
             return (
-              <li key={t.id} className="space-y-3 rounded-md border bg-card p-4" data-testid={`bedrijf-${t.name}`}>
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">{t.name}</p>
-                    <p className="truncate text-sm text-muted-foreground">{t.contact_email || "geen contactadres"} · {t.logins} login{t.logins === 1 ? "" : "s"}</p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                    {!companyLogin && <Button size="sm" disabled={t.status !== "open" || enter.isPending} onClick={() => enter.mutate(t.id)}>In dit bedrijf werken</Button>}
-                    <Label htmlFor={`open-${t.id}`} className="text-sm">{t.status === "open" ? "Open" : "Gesloten"}</Label>
-                    <Switch id={`open-${t.id}`} checked={t.status === "open"} disabled={t.is_home || update.isPending}
-                      onCheckedChange={(on) => update.mutate({ id: t.id, status: on ? "open" : "voorbereiding", locked: t.locked_modules })} />
-                  </div>
+              <li key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border bg-card p-4" data-testid={`bedrijf-${t.name}`}>
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{t.name}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t.status === "open" ? "Open" : "Gesloten"} · {t.logins} login{t.logins === 1 ? "" : "s"} · {off === 0 ? "alles aan" : `${off} ${off === 1 ? "keuze" : "keuzes"} uit`}
+                  </p>
                 </div>
-                {!t.is_home && (
-                  <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium">Onderdelen voor dit bedrijf</legend>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {MODULES.map((m) => (
-                        <label key={m.key} className="flex items-center gap-2 text-sm">
-                          <Checkbox checked={!locked.has(m.key)} disabled={update.isPending}
-                            onCheckedChange={(on) => update.mutate({ id: t.id, status: t.status, locked: on === true ? t.locked_modules.filter((k) => k !== m.key) : [...t.locked_modules, m.key] })} />
-                          <span className="min-w-0">{m.label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                )}
+                <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+                  {!companyLogin && <Button size="sm" disabled={t.status !== "open" || enter.isPending} onClick={() => enter.mutate(t.id)}>In dit bedrijf werken</Button>}
+                  <Button size="sm" variant="outline" onClick={() => setSelectedId(t.id)}>Beheren</Button>
+                </div>
               </li>
             );
           })}
@@ -141,8 +149,89 @@ function PlatformPage() {
       </section>
 
       <GlobalAdmins />
+      </>)}
     </div>
     </div>
+  );
+}
+
+/** Alle keuzes van één bedrijf: open of gesloten, per onderdeel aan of uit, en per onderdeel de keuzes die erbij horen. */
+function TenantDetail({ tenant: t, companyLogin, busy, entering, onBack, onEnter, onUpdate, onOptions }: {
+  tenant: PlatformTenant; companyLogin: boolean; busy: boolean; entering: boolean;
+  onBack: () => void; onEnter: () => void; onUpdate: (status: string, locked: string[]) => void; onOptions: (off: string[]) => void;
+}) {
+  const [confirmOff, setConfirmOff] = useState<ModuleKey | null>(null);
+  const locked = disabledModules(t.locked_modules);
+  const optionsOff = disabledOptions(t.options_off);
+  const setModule = (key: ModuleKey, on: boolean) =>
+    onUpdate(t.status, on ? t.locked_modules.filter((k) => k !== key) : [...t.locked_modules.filter((k) => k !== key), key]);
+  const confirming = MODULES.find((m) => m.key === confirmOff);
+  return (
+    <section className="space-y-4" data-testid="bedrijf-beheren">
+      <Button variant="outline" size="sm" onClick={onBack}>Terug naar bedrijven</Button>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border bg-card p-4">
+        <div className="min-w-0">
+          <h2 className="truncate text-xl font-black">{t.name}</h2>
+          <p className="truncate text-sm text-muted-foreground">{t.contact_email || "geen contactadres"} · {t.logins} login{t.logins === 1 ? "" : "s"}</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          <Label htmlFor="bedrijf-open" className="text-sm">{t.status === "open" ? "Open" : "Gesloten"}</Label>
+          <Switch id="bedrijf-open" checked={t.status === "open"} disabled={t.is_home || busy} onCheckedChange={(on) => onUpdate(on ? "open" : "voorbereiding", t.locked_modules)} />
+        </div>
+        {!companyLogin && <Button size="sm" className="col-span-2 justify-self-start" disabled={t.status !== "open" || entering} onClick={onEnter}>In dit bedrijf werken</Button>}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-lg font-bold">Onderdelen en keuzes</h3>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Uitzetten verbergt het onderdeel of de keuze voor dit bedrijf. Er wordt niets verwijderd: alle gegevens blijven bewaard en komen terug bij aanzetten.
+          Aanzetten geeft niemand extra toegang; dat blijven de logins van het bedrijf bepalen.
+        </p>
+      </div>
+      <ul className="space-y-3">
+        {MODULES.map((m) => {
+          const on = !locked.has(m.key);
+          const choices = OPTIONS.filter((o) => o.module === m.key);
+          return (
+            <li key={m.key} className="rounded-md border bg-card p-4" data-testid={`onderdeel-${m.key}`}>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                <div className="min-w-0">
+                  <Label htmlFor={`pm-${m.key}`} className="font-semibold">{m.label}</Label>
+                  <p className="text-sm text-muted-foreground">{m.description}{!t.is_home && HOME_ONLY_MODULES.includes(m.key) ? " Werkt voorlopig alleen bij het eerste bedrijf." : ""}</p>
+                </div>
+                <Switch id={`pm-${m.key}`} checked={on} disabled={busy} onCheckedChange={(next) => { if (!next && t.is_home) setConfirmOff(m.key); else setModule(m.key, next); }} />
+              </div>
+              {choices.length > 0 && (
+                <ul className="mt-3 space-y-2 border-t pt-3">
+                  {choices.map((o) => (
+                    <li key={o.key}>
+                      <label className={`grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2 text-sm ${on ? "" : "opacity-60"}`}>
+                        <Checkbox className="mt-0.5" checked={on && !optionsOff.has(o.key)} disabled={!on || busy} onCheckedChange={(next) => onOptions(optionPatch(t.options_off, o.key, next === true))} />
+                        <span className="min-w-0"><span className="font-medium">{o.label}</span><span className="block text-muted-foreground">{o.description}</span></span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-sm text-muted-foreground">Dashboard, Kalender, werkbonnen, Klanten, Instellingen en Handleiding blijven voor elk bedrijf aan.</p>
+
+      <AlertDialog open={!!confirming} onOpenChange={(open) => { if (!open) setConfirmOff(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirming?.label} uitzetten voor {t.name}?</AlertDialogTitle>
+            <AlertDialogDescription>Dit onderdeel verdwijnt dan meteen uit het menu van iedereen bij {t.name}. De gegevens blijven bewaard.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuleren</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (confirmOff) setModule(confirmOff, false); setConfirmOff(null); }}>Ja, uitzetten</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
   );
 }
 

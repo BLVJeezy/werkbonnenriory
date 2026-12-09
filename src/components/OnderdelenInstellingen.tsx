@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { MODULES, OPTIONS, disabledModules, modulePatch, type ModuleKey } from "@/lib/modules";
+import { MODULES, UPCOMING_OPTIONS, disabledModules, modulePatch, type ModuleKey } from "@/lib/modules";
 import { MODULES_QUERY_KEY } from "@/lib/use-modules";
 import { ownSettings } from "@/lib/tenant-settings";
 
@@ -50,7 +50,7 @@ export function OnderdelenInstellingen() {
       <div className="rounded-md border bg-muted/40 p-4">
         <p className="text-sm font-semibold">Volgt later — staat nu uit</p>
         <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
-          {OPTIONS.map((o) => <li key={o.key}>{o.label}</li>)}
+          {UPCOMING_OPTIONS.map((o) => <li key={o.key}>{o.label}</li>)}
         </ul>
       </div>
     </section>

@@ -8,6 +8,7 @@ import { companyAddressLine, companyProfile, type CompanyProfile } from "@/lib/c
 import { enterpriseNumber } from "@/lib/company-id";
 import { Textarea } from "@/components/ui/textarea";
 import { DocumentLayoutSettings } from "@/components/DocumentLayoutSettings";
+import { useOption } from "@/lib/use-modules";
 import { RIORY_LOGO_PNG_BASE64 } from "@/lib/riory-logo";
 import { ownSettings } from "@/lib/tenant-settings";
 
@@ -25,6 +26,7 @@ const FIELDS: { column: Column; key: keyof CompanyProfile; label: string; type?:
 ];
 
 export function BedrijfInstellingen() {
+  const layoutOn = useOption("factuuropmaak");
   const qc = useQueryClient();
   const { data: s } = useQuery({
     queryKey: ["factuurinstellingen"],
@@ -80,7 +82,7 @@ export function BedrijfInstellingen() {
         <Label htmlFor="bedrijf-voorwaarden">Algemene voorwaarden</Label>
         <Textarea id="bedrijf-voorwaarden" rows={8} defaultValue={s.terms_text ?? ""} onBlur={(event) => { if (event.target.value !== (s.terms_text ?? "")) void save({ terms_text: event.target.value || null }); }} />
       </section>
-      <DocumentLayoutSettings />
+      {layoutOn && <DocumentLayoutSettings />}
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 /** Het bedrijf van de aangemelde gebruiker. `isHome` = het eerste bedrijf (Riory), waarvan de bestaande bestandspaden zijn. */
-export type MyTenant = { id: string; name: string; isHome: boolean; lockedModules: string[] };
+export type MyTenant = { id: string; name: string; isHome: boolean; lockedModules: string[]; optionsOff: string[] };
 
 let cache: { userId: string; promise: Promise<MyTenant | null> } | null = null;
 
@@ -13,10 +13,11 @@ export async function myTenant(): Promise<MyTenant | null> {
     cache = {
       userId,
       promise: (async () => {
-        const { data, error } = await supabase.rpc("my_tenant");
+        const [{ data, error }, options] = await Promise.all([supabase.rpc("my_tenant"), supabase.rpc("my_tenant_options")]);
         if (error) throw error;
         const row = data?.[0];
-        return row ? { id: row.id, name: row.name, isHome: row.is_home, lockedModules: row.locked_modules ?? [] } : null;
+        // Lukt het lezen van de keuzes niet, dan geldt de vroegere werking: niets uitgezet.
+        return row ? { id: row.id, name: row.name, isHome: row.is_home, lockedModules: row.locked_modules ?? [], optionsOff: options.error ? [] : options.data ?? [] } : null;
       })(),
     };
   }

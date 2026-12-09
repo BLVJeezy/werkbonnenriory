@@ -4581,6 +4581,7 @@ export type Database = {
           locked_modules: string[]
           name: string
           note: string
+          options_off: string[]
           status: string
         }
         ComputedFields: never
@@ -4592,6 +4593,7 @@ export type Database = {
           locked_modules?: string[]
           name: string
           note?: string
+          options_off?: string[]
           status?: string
         }
         Update: {
@@ -4602,6 +4604,7 @@ export type Database = {
           locked_modules?: string[]
           name?: string
           note?: string
+          options_off?: string[]
           status?: string
         }
         Relationships: []
@@ -7096,6 +7099,7 @@ export type Database = {
           name: string
         }[]
       }
+      my_tenant_options: { Args: Record<PropertyKey, never>; Returns: string[] }
       next_invoice_number: { Args: Record<PropertyKey, never>; Returns: string }
       next_quote_number: { Args: Record<PropertyKey, never>; Returns: string }
       next_tenant_number: {
@@ -7148,6 +7152,17 @@ export type Database = {
         }[]
       }
       platform_remove_admin: { Args: { p_user: string }; Returns: undefined }
+      platform_set_tenant_options: {
+        Args: { p_id: string; p_options_off: string[] }
+        Returns: undefined
+      }
+      platform_tenant_options: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          options_off: string[]
+        }[]
+      }
       platform_tenants: {
         Args: Record<PropertyKey, never>
         Returns: {

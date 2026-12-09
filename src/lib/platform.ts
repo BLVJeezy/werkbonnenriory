@@ -15,8 +15,11 @@ export const newTenantSchema = z.object({
 });
 export type NewTenantInput = z.infer<typeof newTenantSchema>;
 
+/** Onderdelen die voorlopig alleen bij het eerste bedrijf werken: ze draaien op zijn koppelingen (tijdklok, loon, historiek). */
+export const HOME_ONLY_MODULES: ModuleKey[] = ["loon", "medewerkers", "interventiekaart"];
+
 export type PlatformTenant = {
-  id: string; name: string; contact_email: string; status: string; is_home: boolean; locked_modules: string[]; created_at: string; logins: number;
+  id: string; name: string; contact_email: string; status: string; is_home: boolean; locked_modules: string[]; options_off: string[]; created_at: string; logins: number;
 };
 
 export const newPlatformAdminSchema = z.object({

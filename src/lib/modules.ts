@@ -60,20 +60,43 @@ export function modulePatch(current: unknown, key: ModuleKey, on: boolean): { di
 }
 
 /**
- * Toegelaten uitbreidingen die nog gebouwd moeten worden. Ze staan uit tot ze afzonderlijk
- * opgeleverd en bewust aangezet zijn; een onbekende naam staat altijd uit.
+ * Keuzes binnen een onderdeel die de globale beheerder per bedrijf kan uitzetten. Zelfde regel als bij
+ * de onderdelen: opgeslagen als lijst van UITGESCHAKELDE keuzes, dus leeg of onleesbaar = zoals voorheen.
+ * Een keuze is een weergavekeuze; ze geeft nooit toegang en verwijdert niets.
  */
 export const OPTIONS = [
-  { key: "voorraadoverzicht", label: "Voorraadoverzicht" },
-  { key: "voorraad_automatisch", label: "Voorraad automatisch bijwerken" },
-  { key: "exporteren", label: "Exporteren uit lijsten" },
-  { key: "verzendkosten", label: "Verzendkosten op facturen" },
-  { key: "productgroepen_dashboard", label: "Productgroepen op Dashboard kiezen" },
-  { key: "factuuropmaak", label: "Factuuropmaak aanpassen" },
-  { key: "nieuwsbriefdienst", label: "Eigen nieuwsbriefdienst" },
-] as const;
+  { key: "verzendkosten", module: "facturen", label: "Verzendkosten op facturen", description: "Knop om een aparte lijn verzendkosten toe te voegen." },
+  { key: "klant_bij_factuur", module: "facturen", label: "Nieuwe klant tijdens factuur", description: "Meteen een klant aanmaken bij het opmaken van een factuur." },
+  { key: "factuuropmaak", module: "facturen", label: "Factuuropmaak aanpassen", description: "Opmaak van documenten wijzigen met voorbeeld en AI-voorstel." },
+  { key: "exporteren", module: "producten", label: "Productlijst exporteren", description: "Knop Exporteren bij de productlijst." },
+  { key: "productgroepen_dashboard", module: "producten", label: "Productgroepen op Dashboard kiezen", description: "Zelf kiezen welke productgroepen bij Omzet per product staan." },
+] as const satisfies readonly { key: string; module: ModuleKey; label: string; description: string }[];
 export type OptionKey = (typeof OPTIONS)[number]["key"];
 
-export function optionEnabled(key: string, raw: unknown): boolean {
-  return OPTIONS.some((o) => o.key === key) && Array.isArray(raw) && raw.includes(key);
+/** Toegelaten uitbreidingen die nog gebouwd moeten worden; ze zijn nergens aan te zetten. */
+export const UPCOMING_OPTIONS = [
+  { key: "voorraadoverzicht", label: "Voorraadoverzicht" },
+  { key: "voorraad_automatisch", label: "Voorraad automatisch bijwerken" },
+  { key: "nieuwsbriefdienst", label: "Eigen nieuwsbriefdienst" },
+] as const;
+
+const KNOWN_OPTIONS = new Set<string>(OPTIONS.map((o) => o.key));
+
+/** Leest de opgeslagen lijst van uitgeschakelde keuzes; onbekende waarden tellen niet mee. */
+export function disabledOptions(raw: unknown): ReadonlySet<OptionKey> {
+  return new Set(Array.isArray(raw) ? raw.filter((v): v is OptionKey => typeof v === "string" && KNOWN_OPTIONS.has(v)) : []);
+}
+
+/** Een keuze staat aan tenzij ze zelf, of het onderdeel waar ze bij hoort, uit staat. */
+export function optionEnabled(key: OptionKey, optionsOff: ReadonlySet<OptionKey>, modulesOff: ReadonlySet<ModuleKey>): boolean {
+  const option = OPTIONS.find((o) => o.key === key);
+  return !!option && !optionsOff.has(key) && !modulesOff.has(option.module);
+}
+
+/** De nieuwe lijst nadat één keuze aan of uit is gezet, in vaste volgorde. */
+export function optionPatch(current: unknown, key: OptionKey, on: boolean): OptionKey[] {
+  const next = new Set(disabledOptions(current));
+  if (on) next.delete(key);
+  else next.add(key);
+  return OPTIONS.map((o) => o.key).filter((k) => next.has(k));
 }

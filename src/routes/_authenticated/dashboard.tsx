@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useOption } from "@/lib/use-modules";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -55,6 +56,7 @@ function Dashboard() {
   const role = useRole();
   const qc = useQueryClient();
   const [groupsBusy, setGroupsBusy] = useState(false);
+  const groupsOn = useOption("productgroepen_dashboard");
   const { data: groupSettings } = useQuery({ queryKey: ["dashboard-product-groups"], enabled: role === "admin", queryFn: async () => { const { data, error } = await ownSettings(supabase.from("settings").select("dashboard_product_groups")).single(); if (error) throw error; return data; } });
   const groups = visibleProductGroups(groupSettings?.dashboard_product_groups);
   const chooseGroup = async (key: string, on: boolean) => {
@@ -290,10 +292,10 @@ function Dashboard() {
         {simplaError && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Historische omzet ontbreekt: {simplaError}. De bedragen zijn onvolledig.</p>}
         {costError && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Kosten en marge zijn onvolledig: {costError}.</p>}
 
-        <details className="border-b border-border pb-3">
+        {groupsOn && <details className="border-b border-border pb-3">
           <summary className="cursor-pointer text-sm font-semibold">Productgroepen kiezen</summary>
           <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">{PRODUCT_GROUPS.map((group) => <label key={group.key} className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={groups.some((selected) => selected.key === group.key)} disabled={groupsBusy} onChange={(event) => void chooseGroup(group.key, event.target.checked)} />{group.label}</label>)}</div>
-        </details>
+        </details>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {productRevenue(prodLines, groups).map((p) => (
             <div key={p.key} className="flex flex-col justify-between rounded-lg border border-border/80 bg-muted/25 p-3.5">

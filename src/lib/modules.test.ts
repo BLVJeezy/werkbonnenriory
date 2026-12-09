@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MODULES, OPTIONS, disabledModules, moduleForPath, modulePatch, optionEnabled, pageVisible, pathEnabled } from "./modules";
+import { MODULES, OPTIONS, UPCOMING_OPTIONS, disabledModules, disabledOptions, moduleForPath, modulePatch, optionEnabled, optionPatch, pageVisible, pathEnabled } from "./modules";
 
 const none = disabledModules([]);
 const all = disabledModules(MODULES.map((m) => m.key));
@@ -90,13 +90,23 @@ describe("Onderdelen aan/uit", () => {
     expect(sql).not.toMatch(/\b(drop|delete|truncate|update|insert|grant|revoke|policy)\b/);
   });
 
-  it("nieuwe uitbreidingen staan uit tot ze bewust aangezet zijn; een onbekende naam staat altijd uit", () => {
+  it("een keuze staat aan tenzij ze zelf of haar onderdeel uit staat; een lege of beschadigde lijst zet niets uit", () => {
     for (const o of OPTIONS) {
-      expect(optionEnabled(o.key, undefined)).toBe(false);
-      expect(optionEnabled(o.key, [])).toBe(false);
-      expect(optionEnabled(o.key, [o.key])).toBe(true);
+      expect(optionEnabled(o.key, disabledOptions(undefined), disabledModules(undefined))).toBe(true);
+      expect(optionEnabled(o.key, disabledOptions("kapot"), disabledModules([]))).toBe(true);
+      expect(optionEnabled(o.key, disabledOptions([o.key]), disabledModules([]))).toBe(false);
+      expect(optionEnabled(o.key, disabledOptions([]), disabledModules([o.module]))).toBe(false);
     }
-    expect(optionEnabled("okioki", ["okioki"])).toBe(false);
-    expect(optionEnabled("reviewmails", ["reviewmails"])).toBe(false);
+    expect([...disabledOptions(["okioki", "reviewmails", 5, "verzendkosten"])]).toEqual(["verzendkosten"]);
+  });
+
+  it("een keuze aan- of uitzetten wijzigt alleen die ene keuze", () => {
+    expect(optionPatch([], "verzendkosten", false)).toEqual(["verzendkosten"]);
+    expect(optionPatch(["exporteren", "verzendkosten"], "verzendkosten", true)).toEqual(["exporteren"]);
+    expect(optionPatch(["onbekend"], "exporteren", true)).toEqual([]);
+  });
+
+  it("nog niet gebouwde uitbreidingen zijn nergens aan te zetten", () => {
+    for (const u of UPCOMING_OPTIONS) expect(OPTIONS.some((o) => o.key === (u.key as string))).toBe(false);
   });
 });
