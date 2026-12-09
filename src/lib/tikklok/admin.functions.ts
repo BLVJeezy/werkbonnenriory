@@ -8,6 +8,7 @@ import { parseSalaryAdvances } from "@/lib/tikklok/salary-advances";
 import { z } from "zod";
 import { compare, hash } from "bcryptjs";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import type { Tables } from "@/integrations/supabase/types";
 import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
 import { recordHoursChange } from "@/lib/tikklok/hours-history";
@@ -28,7 +29,7 @@ async function ensurePinAvailable(pin: string, excludeEmployeeId?: string) {
 }
 
 export const checkAdmin = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     const { data, error } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
     if (error) throw new Error("Rolcontrole mislukt");
@@ -42,7 +43,7 @@ export type Administrator = {
 };
 
 export const listAdministrators = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }): Promise<Administrator[]> => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -71,7 +72,7 @@ const newAdministratorSchema = z.object({
 });
 
 export const createAdministrator = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { email: string; password: string }) => newAdministratorSchema.parse(data))
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
@@ -96,7 +97,7 @@ export const createAdministrator = createServerFn({ method: "POST" })
   });
 
 export const listEmployees = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -109,7 +110,7 @@ export const listEmployees = createServerFn({ method: "GET" })
   });
 
 export const createEmployee = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { name: string; pin: string }) => {
     const name = (data?.name ?? "").trim();
     const pin = (data?.pin ?? "").trim();
@@ -135,7 +136,7 @@ export const createEmployee = createServerFn({ method: "POST" })
   });
 
 export const updateEmployee = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string; name?: string; pin?: string; active?: boolean }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     const out: { id: string; name?: string; pin?: string; active?: boolean } = { id: data.id };
@@ -169,7 +170,7 @@ export const updateEmployee = createServerFn({ method: "POST" })
   });
 
 export const deleteEmployee = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     return { id: data.id };
@@ -221,7 +222,7 @@ export type TimeEntryRequestRow = {
 };
 
 export const listTimeEntryRequests = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { status?: "pending" | "approved" | "rejected" | "all" }) => ({
     status: data?.status ?? "pending",
   }))
@@ -251,7 +252,7 @@ export const listTimeEntryRequests = createServerFn({ method: "POST" })
   });
 
 export const reviewTimeEntryRequest = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string; action: "approve" | "reject"; review_note?: string }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     if (data.action !== "approve" && data.action !== "reject") throw new Error("Ongeldige actie");
@@ -295,7 +296,7 @@ export const reviewTimeEntryRequest = createServerFn({ method: "POST" })
   });
 
 export const getLiveStatus = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }): Promise<LiveStatusRow[]> => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -336,7 +337,7 @@ export const getLiveStatus = createServerFn({ method: "GET" })
   });
 
 export const getReport = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { from: string; to: string }) => {
     if (!data?.from || !data?.to) throw new Error("Periode ontbreekt");
     return { from: data.from, to: data.to };
@@ -390,7 +391,7 @@ function parseISO(v: string, label: string) {
 }
 
 export const updateTimeEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string; clock_in: string; clock_out: string | null }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     const clock_in = parseISO(data.clock_in, "inkloktijd");
@@ -412,7 +413,7 @@ export const updateTimeEntry = createServerFn({ method: "POST" })
   });
 
 export const createManualTimeEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employee_id: string; clock_in: string; clock_out: string }) => {
     if (!data?.employee_id) throw new Error("Personeelslid ontbreekt");
     const clock_in = parseISO(data.clock_in, "starttijd");
@@ -441,7 +442,7 @@ export const createManualTimeEntry = createServerFn({ method: "POST" })
   });
 
 export const deleteTimeEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     return { id: data.id };
@@ -470,7 +471,7 @@ export type EmployeeDossier = {
 };
 
 export const getEmployeeDossier = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employeeId: string }) => {
     if (!data?.employeeId) throw new Error("Personeelslid ontbreekt");
     return data;
@@ -489,7 +490,7 @@ export const getEmployeeDossier = createServerFn({ method: "POST" })
   });
 
 export const saveEmployeeProfile = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: Record<string, unknown> & { employee_id: string }) => {
     if (!data?.employee_id) throw new Error("Personeelslid ontbreekt");
     const email = optionalText(data['email'], 255);
@@ -582,7 +583,7 @@ export const saveEmployeeProfile = createServerFn({ method: "POST" })
   });
 
 export const addEmployeeAbsence = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employee_id: string; absence_type: string; starts_on: string; ends_on: string; notes?: string }) => {
     if (!data?.employee_id || !data.starts_on || !data.ends_on) throw new Error("Vul de periode volledig in");
     if (!["vacation", "sick", "unpaid", "other"].includes(data.absence_type)) throw new Error("Ongeldig afwezigheidstype");
@@ -598,7 +599,7 @@ export const addEmployeeAbsence = createServerFn({ method: "POST" })
   });
 
 export const addEmployeeNote = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employee_id: string; title: string; content: string }) => {
     const title = optionalText(data?.title, 120);
     const content = optionalText(data?.content, 4000);
@@ -614,7 +615,7 @@ export const addEmployeeNote = createServerFn({ method: "POST" })
   });
 
 export const registerEmployeeDocument = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employee_id: string; title: string; document_type: string; storage_path: string; file_name: string; mime_type: string; file_size: number }) => {
     const title = optionalText(data?.title, 120);
     if (!data?.employee_id || !title || !data.storage_path || !data.file_name) throw new Error("Documentgegevens ontbreken");
@@ -651,7 +652,7 @@ export type LeaveRequestRow = {
 };
 
 export const listLeaveRequests = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { status?: "pending" | "approved" | "rejected" | "all" }) => ({
     status: data?.status ?? "pending",
   }))
@@ -685,7 +686,7 @@ export const listLeaveRequests = createServerFn({ method: "POST" })
   });
 
 export const reviewLeaveRequest = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string; action: "approve" | "reject"; review_note?: string }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     if (data.action !== "approve" && data.action !== "reject") throw new Error("Ongeldige actie");
@@ -756,7 +757,7 @@ export type OvertimeAdjustmentRow = {
 };
 
 export const getAdminOvertime = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employeeId: string }) => {
     if (!data?.employeeId) throw new Error("Kies een medewerker");
     return { employeeId: data.employeeId };
@@ -796,7 +797,7 @@ export type OvertimeShortfall = {
 
 // Closed weeks where an employee worked fewer hours than expected (weekly total).
 export const getOvertimeShortfalls = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }): Promise<{ ready: boolean; rows: OvertimeShortfall[] }> => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -822,7 +823,7 @@ export const getOvertimeShortfalls = createServerFn({ method: "POST" })
   });
 
 export const saveOvertimeWeekNote = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: unknown) => z.object({ employeeId: z.string().uuid(), weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: z.string().trim().max(500) }).parse(data))
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
@@ -838,7 +839,7 @@ export const saveOvertimeWeekNote = createServerFn({ method: "POST" })
 
 // Take back overtime from the balance in one go: spread over the oldest open weeks.
 export const recoverOvertime = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: unknown) => {
     const parsed = z.object({ employeeId: z.string().uuid(), hours: z.string().optional(), note: z.string().max(500).optional(), effectiveOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), shortfallWeek: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(data);
     let minutes: number | null = null;
@@ -877,7 +878,7 @@ export const recoverOvertime = createServerFn({ method: "POST" })
   });
 
 export const addOvertimeAdjustment = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employeeId: string; sourceWeek: string; adjustmentType: "recovered" | "paid" | "extra"; hours: string | number; note?: string }) => {
     if (!data?.employeeId) throw new Error("Kies een medewerker");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data.sourceWeek ?? "")) throw new Error("Ongeldige week");
@@ -925,7 +926,7 @@ export const addOvertimeAdjustment = createServerFn({ method: "POST" })
   });
 
 export const resetOvertimeAsPaid = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employeeId: string; password: string; hours?: string; note?: string }) => {
     if (!data?.employeeId) throw new Error("Kies een medewerker");
     if (typeof data.password !== "string" || !data.password) throw new Error("Geef je wachtwoord in");
@@ -982,7 +983,7 @@ export const resetOvertimeAsPaid = createServerFn({ method: "POST" })
   });
 
 export const deleteOvertimeAdjustment = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string }) => {
     if (!data?.id) throw new Error("Registratie ontbreekt");
     return data;
@@ -1013,7 +1014,7 @@ export type AdminMessageRow = {
 };
 
 export const listEmployeeMessages = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }): Promise<AdminMessageRow[]> => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -1046,7 +1047,7 @@ export const listEmployeeMessages = createServerFn({ method: "GET" })
   });
 
 export const createEmployeeMessage = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employee_id?: string | null; title: string; body: string; expires_on?: string | null }) => {
     const title = (data?.title ?? "").trim();
     const body = (data?.body ?? "").trim();
@@ -1074,7 +1075,7 @@ export const createEmployeeMessage = createServerFn({ method: "POST" })
   });
 
 export const setEmployeeMessageActive = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string; active: boolean }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     return { id: data.id, active: !!data.active };
@@ -1088,7 +1089,7 @@ export const setEmployeeMessageActive = createServerFn({ method: "POST" })
   });
 
 export const deleteEmployeeMessage = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     return { id: data.id };

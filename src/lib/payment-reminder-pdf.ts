@@ -14,8 +14,8 @@ export async function createReminderPdf(d: ReminderDocument) {
   let y = 715;
   const chrome = () => {
     page.drawRectangle({ x: 0, y: 835.89, width: 595.28, height: 6, color: orange });
-    page.drawImage(logo, { x: 48, y: 765, width: 125, height: 125 * logo.height / logo.width });
-    page.drawText(safe(`Riory | ${d.number} | ${d.date}`), { x: 48, y: 32, size: 9, font, color: ink });
+    if (!d.ownBrand) page.drawImage(logo, { x: 48, y: 765, width: 125, height: 125 * logo.height / logo.width });
+    page.drawText(safe(`${d.ownBrand ? d.ownBrand.name : 'Riory'} | ${d.number} | ${d.date}`), { x: 48, y: 32, size: 9, font, color: ink });
   };
   const line = (s: string, strong = false, size = 10) => {
     if (y < 65) { page = pdf.addPage([595.28, 841.89]); y = 715; chrome(); }
@@ -39,6 +39,6 @@ export async function createReminderPdf(d: ReminderDocument) {
     }
     line(current, paragraph.startsWith('Totaal te betalen:'));
   }
-  await appendTermsPdf(pdf);
+  if (!d.ownBrand) await appendTermsPdf(pdf);
   return pdf.save();
 }

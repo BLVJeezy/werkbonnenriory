@@ -1,0 +1,20 @@
+import { z } from "zod";
+import type { ModuleKey } from "./modules";
+
+/**
+ * Onderdelen die een nieuw bedrijf niet krijgt: ze draaien op koppelingen, gegevens of juridische teksten van het eerste
+ * bedrijf (Riory). De platformbeheerder kan ze per bedrijf vrijgeven zodra dat bedrijf er zijn eigen versie van heeft.
+ */
+export const DEFAULT_LOCKED_MODULES: ModuleKey[] = ["loon", "boekhouding", "medewerkers", "interventiekaart", "contracten", "nieuwsbrieven"];
+
+export const newTenantSchema = z.object({
+  name: z.string().trim().min(2, "Geef de naam van het bedrijf.").max(120),
+  contactEmail: z.string().trim().toLowerCase().email("Geef een geldig contactadres."),
+  adminEmail: z.string().trim().toLowerCase().email("Geef een geldig e-mailadres voor de beheerder."),
+  adminPassword: z.string().min(10, "Kies een wachtwoord van minstens 10 tekens.").max(72),
+});
+export type NewTenantInput = z.infer<typeof newTenantSchema>;
+
+export type PlatformTenant = {
+  id: string; name: string; contact_email: string; status: string; is_home: boolean; locked_modules: string[]; created_at: string; logins: number;
+};

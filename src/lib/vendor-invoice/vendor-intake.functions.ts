@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { authorizeAppUserOAuth, disconnectAppUser, exchangeAppUserOAuthCode } from "@/integrations/lovable/appUserConnector";
 import { deleteConnectionKeyForUser, getConnectionKeyForUser, saveConnectionKeyForUser } from "@/lib/appUserConnections.server";
 import { VENDOR_CONNECTION_SLOT, VENDOR_MAIL_SCOPES, vendorGraph } from "./vendor-connection.server";
@@ -23,7 +24,7 @@ export type VendorIntakeState = {
 };
 
 export const vendorIntakeState = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }): Promise<VendorIntakeState> => {
     const ctx = context as unknown as Ctx;
     await assertAdmin(ctx);
@@ -38,7 +39,7 @@ const settingsInput = z.object({
   billToName: z.string().trim().max(120), billToVat: z.string().trim().max(20), backfillFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
 });
 export const saveVendorIntakeSettings = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((d) => settingsInput.parse(d))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
@@ -53,7 +54,7 @@ export const saveVendorIntakeSettings = createServerFn({ method: "POST" })
 
 /** Manual check by the admin, with the admin's own rights: the same run a later schedule would do. */
 export const runVendorIntakeNow = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     const ctx = context as unknown as Ctx & { supabase: import("./vendor-intake.server").VendorClient };
     await assertAdmin(ctx);
@@ -64,7 +65,7 @@ export const runVendorIntakeNow = createServerFn({ method: "POST" })
   });
 
 export const startVendorMailboxConnect = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     const ctx = context as unknown as Ctx;
     await assertAdmin(ctx);
@@ -83,7 +84,7 @@ export const startVendorMailboxConnect = createServerFn({ method: "POST" })
   });
 
 export const completeVendorMailboxConnect = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((input: { code: string }) => z.object({ code: z.string().min(1).max(4000) }).parse(input))
   .handler(async ({ data, context }) => {
     const ctx = context as unknown as Ctx;
@@ -102,7 +103,7 @@ export const completeVendorMailboxConnect = createServerFn({ method: "POST" })
   });
 
 export const vendorMailboxStatus = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     const ctx = context as unknown as Ctx;
     await assertAdmin(ctx);
@@ -116,7 +117,7 @@ export const vendorMailboxStatus = createServerFn({ method: "GET" })
   });
 
 export const disconnectVendorMailbox = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     const ctx = context as unknown as Ctx;
     await assertAdmin(ctx);

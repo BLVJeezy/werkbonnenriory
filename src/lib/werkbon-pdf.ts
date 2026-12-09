@@ -42,12 +42,12 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
   let y = 0;
   const footer = () => {
     page.drawRectangle({ x: 0, y: 0, width: W, height: 34, color: ink });
-    page.drawText(`Riory  -  ${companyAddressLine(profile)}  -  ${profile.email}  -  ${profile.website}`, { x: M, y: 13, size: 8.5, font, color: rgb(1, 1, 1) });
+    page.drawText(`${profile.ownBrand ? profile.ownBrand.name : "Riory"}  -  ${companyAddressLine(profile)}  -  ${profile.email}  -  ${profile.website}`, { x: M, y: 13, size: 8.5, font, color: rgb(1, 1, 1) });
   };
   const header = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
     const lw = first ? 170 : 110;
-    page.drawImage(logo, { x: M, y: H - 30 - lw * (logo.height / logo.width), width: lw, height: lw * (logo.height / logo.width) });
+    if (!profile.ownBrand) page.drawImage(logo, { x: M, y: H - 30 - lw * (logo.height / logo.width), width: lw, height: lw * (logo.height / logo.width) });
     footer();
     y = first ? H - 90 : H - 70;
   };
@@ -165,7 +165,7 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
     page.drawImage(image, { x: M + (W - 2 * M - width) / 2, y: y - 12 - height, width, height });
     y -= 320;
   }
-  await appendTermsPdf(doc);
+  if (!profile.ownBrand) await appendTermsPdf(doc);
   return doc.save();
 }
 

@@ -1,3 +1,4 @@
+import { myTenant } from "@/lib/my-tenant";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -25,8 +26,10 @@ export function OnderdelenInstellingen() {
     await qc.invalidateQueries({ queryKey: MODULES_QUERY_KEY });
   }
 
+  const tenant = useQuery({ queryKey: ["mijn-bedrijf"], queryFn: myTenant, staleTime: 300_000 });
   if (!stored) return <p className="text-muted-foreground">Laden…</p>;
   const off = disabledModules(stored);
+  const locked = new Set(tenant.data?.lockedModules ?? []);
   return (
     <section className="space-y-5">
       <p className="text-sm text-muted-foreground">
@@ -37,9 +40,9 @@ export function OnderdelenInstellingen() {
           <li key={m.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3 sm:p-4">
             <div className="min-w-0">
               <Label htmlFor={`onderdeel-${m.key}`} className="font-semibold">{m.label}</Label>
-              <p className="text-sm text-muted-foreground">{m.description}</p>
+              <p className="text-sm text-muted-foreground">{m.description}{locked.has(m.key) ? " Niet beschikbaar voor dit bedrijf." : ""}</p>
             </div>
-            <Switch id={`onderdeel-${m.key}`} checked={!off.has(m.key)} onCheckedChange={(on) => void toggle(m.key, m.label, on)} />
+            <Switch id={`onderdeel-${m.key}`} disabled={locked.has(m.key)} checked={!off.has(m.key) && !locked.has(m.key)} onCheckedChange={(on) => void toggle(m.key, m.label, on)} />
           </li>
         ))}
       </ul>

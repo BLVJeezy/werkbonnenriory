@@ -16,12 +16,12 @@ export const Route = createFileRoute("/api/public/aankoopfacturen/import")({
           const { INVOICE_MAILBOX_KEY } = await import("@/lib/mail-senders");
           const { importPurchaseInvoicesFromMail } = await import("@/lib/purchase-import.server");
           const { runPerTenant, mergeResults } = await import("@/lib/tenant.server");
-          const results = await runPerTenant(supabaseAdmin, async (db) => {
+          const results = await runPerTenant(supabaseAdmin, async (db, tenantId) => {
             const { data: admins } = await db.from("user_roles").select("user_id").eq("role", "admin");
             let key: string | null = null;
             for (const a of admins ?? []) { key = await getConnectionKeyForUser(a.user_id, INVOICE_MAILBOX_KEY); if (key) break; }
             if (!key) return { skipped: "mailbox niet gekoppeld" } as Record<string, unknown>;
-            return (await importPurchaseInvoicesFromMail(db, key, lovableKey)) as Record<string, unknown>;
+            return (await importPurchaseInvoicesFromMail(db, key, lovableKey, await (await import("@/lib/tenant.server")).storagePrefix(tenantId))) as Record<string, unknown>;
           });
           return Response.json(mergeResults(results));
         } catch (e) {

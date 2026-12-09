@@ -13,6 +13,12 @@ function smsConfig() {
   return { configured: missing.length === 0, missing };
 }
 
+/** De sms-koppeling is die van het eerste bedrijf; een ander bedrijf heeft een eigen koppeling nodig. */
+async function smsConfigFor(userId: string) {
+  const { isHomeUser } = await import("@/lib/tenant.server");
+  return (await isHomeUser(userId)) ? smsConfig() : { configured: false, missing: ["een eigen sms-koppeling voor dit bedrijf"] };
+}
+
 async function access(supabase: any, userId: string, workOrderId: string) {
   // RLS: admins see all, crews only their assigned orders.
   const { data: wo } = await supabase.from("work_orders").select("*").eq("id", workOrderId).maybeSingle();
@@ -45,7 +51,7 @@ export const getOnderwegSms = createServerFn({ method: "POST" })
       .from("work_order_sms").select("id, created_at, status, to_number, provider_message_id, error")
       .eq("work_order_id", data.workOrderId).order("created_at", { ascending: false }).limit(20);
     return {
-      config: smsConfig(),
+      config: await smsConfigFor(context.userId),
       canEditNumber: showContact,
       phone: showContact ? raw : norm.ok ? maskPhone(norm.e164) : "",
       phoneValid: norm.ok,
@@ -66,7 +72,7 @@ export const sendOnderwegSms = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { wo, showContact } = await access(context.supabase, context.userId, data.workOrderId);
-    const cfg = smsConfig();
+    const cfg = await smsConfigFor(context.userId);
     if (!cfg.configured) return { ok: false as const, error: `SMS is nog niet ingesteld: ${cfg.missing.join(", ")}. Er is niets verzonden.` };
     // Crews without contact rights cannot redirect the SMS to another number.
     const norm = normalizeMobile(showContact && data.phone ? data.phone : defaultPhone(wo));

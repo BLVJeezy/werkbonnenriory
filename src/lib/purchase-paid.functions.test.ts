@@ -4,6 +4,7 @@ vi.mock('@tanstack/react-start', () => ({ createServerFn: () => {
   const b = { middleware: () => b, inputValidator: (fn: typeof validate) => { validate = fn; return b; }, handler: (fn: (arg: { data: unknown; context: unknown }) => unknown) => async (arg: { data: unknown; context: unknown }) => fn({ ...arg, data: validate(arg.data) }) }; return b;
 } }));
 vi.mock('@/integrations/supabase/auth-middleware', () => ({ requireSupabaseAuth: {} }));
+vi.mock('@/lib/home-tenant.middleware', () => ({ requireHomeTenant: {} }));
 import { markPurchaseInvoicePaid, paymentFile, undoPurchaseInvoicePayment } from './purchase-invoices.functions';
 type Run = (input: unknown) => Promise<unknown>;
 const id = '788b65a0-35f5-47b7-881d-25a1280312b3';

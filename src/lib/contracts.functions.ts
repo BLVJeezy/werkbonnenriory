@@ -31,7 +31,7 @@ export const downloadContractPdf = createServerFn({ method: 'POST' })
     if (!admin) throw new Error('Alleen beheerder');
     const [{ data: contract, error }, { data: settings }] = await Promise.all([
       context.supabase.from('contracts').select('*, customers(*)').eq('id', data.id).single(),
-      ownSettings(context.supabase.from('settings').select('company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone')).maybeSingle(),
+      ownSettings(context.supabase.from('settings').select('company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,profile_fallback')).maybeSingle(),
     ]);
     if (error || !contract) throw new Error('Contract niet gevonden');
     const rawLines = Array.isArray(contract.billing_lines) && contract.billing_lines.length > 0

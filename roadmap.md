@@ -62,10 +62,12 @@ Open, waiting on the owner:
 ## Eén app voor alle bedrijven (keuze 9 dec 2026) — details in docs/een-app-ombouw.md
 - [x] Fundering: bedrijvenlijst, platformbeheerder, kenmerk per bedrijf op alle gegevens (toegang ongewijzigd)
 - [x] Afscherming per bedrijf in de database (9 dec, met ingebouwde voor/na-controle per login)
-- [ ] Verwijzingen over bedrijven heen weigeren (FK-bewaker), vóór een tweede bedrijf opengaat
+- [x] Verwijzingen over bedrijven heen geweigerd; rijen wisselen nooit van bedrijf (9 dec)
 - [x] Geplande taken, mailverzending, nummering en instellingen per bedrijf (9 dec; Riory telt en werkt ongewijzigd verder)
 - [x] Serverfuncties van aangemelde gebruikers (o.a. logins aanmaken) per bedrijf (9 dec)
 - [x] Openbare ingangen (koppelingen met gedeelde sleutel, klantportaal, links met token) per bedrijf
-- [ ] Unieke sleutels en bestandsopslag per bedrijf; tijdklok en loonverwerking apart
-- [ ] "Alle bedrijven"-beheer in deze app
+- [x] Unieke sleutels, bestandsopslag en databasefuncties per bedrijf; tijdklok, loon, Simpla, Peppol, sms alleen Riory (9 dec)
+- [x] Pagina Bedrijven voor de platformbeheerder: aanmaken, openen/sluiten, onderdelen (9 dec; proefbedrijf getest en verwijderd)
+- [ ] Publiceren (wacht op akkoord); daarna de oude klantsleutel over alle bedrijven laten vallen
+- [ ] Vaste Riory-teksten (±80 in 48 bestanden) en eigen koppelingen per bedrijf (sms, Peppol, WhatsApp)
 - [ ] Zinspiratie overzetten (pas als een tweede bedrijf open mag)

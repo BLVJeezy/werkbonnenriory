@@ -1,3 +1,4 @@
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
@@ -16,7 +17,7 @@ function geocoderConfig() {
 const projection = 'id,number,customer_name,address,street,house_number,postal_code,city,use_site_address,site_street,site_house_number,site_postal_code,site_city,status,signed_at,paid_at,scheduled_date,created_at,technician_id,activity_id,no_invoice,subcontract_auto,technicians(name),activities(name)' as const;
 
 export const getInterventionPage = createServerFn({ method: 'POST' })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((input: unknown) => z.object({ offset: z.number().int().min(0) }).parse(input))
   .handler(async ({ data, context }) => {
     const role = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
@@ -33,7 +34,7 @@ export const getInterventionPage = createServerFn({ method: 'POST' })
   });
 
 export const saveInterventionCoordinates = createServerFn({ method: 'POST' })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), lat: z.number().finite().min(-90).max(90), lon: z.number().finite().min(-180).max(180) }).parse(input))
   .handler(async ({ data, context }) => {
     const role = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
@@ -94,7 +95,7 @@ async function loadProjectLocations(supabase: any): Promise<SimplaLocation[]> {
 }
 
 export const getSimplaMapLocations = createServerFn({ method: 'POST' })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((input: unknown) => z.object({ refresh: z.boolean().optional() }).parse(input ?? {}))
   .handler(async ({ data, context }) => {
     const role = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
@@ -116,7 +117,7 @@ export const getSimplaMapLocations = createServerFn({ method: 'POST' })
   });
 
 export const geocodeInterventionBatch = createServerFn({ method: 'POST' })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((input: unknown) => z.object({ ids: z.array(z.string().uuid()).max(25).default([]), refs: z.array(z.string().regex(/^(s:\d+:[fl]|p:[0-9a-f-]{36})$/)).max(25).default([]) }).refine(v => v.ids.length + v.refs.length >= 1 && v.ids.length + v.refs.length <= 25).parse(input))
   .handler(async ({ data, context }) => {
     const role = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });

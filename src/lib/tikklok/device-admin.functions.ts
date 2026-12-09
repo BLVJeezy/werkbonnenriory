@@ -5,6 +5,7 @@ type AuthClient = SupabaseClient<Database>;
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 
 async function verifyAdmin(client: AuthClient, userId: string) {
   await assertAccountAdmin(client, userId);
@@ -13,7 +14,7 @@ async function verifyAdmin(client: AuthClient, userId: string) {
 }
 
 export const listDevices = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     const admin = await verifyAdmin(context.supabase, context.userId);
     const { data, error } = await admin.from("tk_approved_devices").select("id, device_name, status, requested_at, approved_at, last_seen_at").order("requested_at", { ascending: false });
@@ -22,7 +23,7 @@ export const listDevices = createServerFn({ method: "GET" })
   });
 
 export const updateDeviceStatus = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string; status: string }) => z.object({ id: z.string().uuid(), status: z.enum(["approved", "blocked"]) }).parse(data))
   .handler(async ({ data, context }) => {
     const admin = await verifyAdmin(context.supabase, context.userId);
@@ -35,7 +36,7 @@ export const updateDeviceStatus = createServerFn({ method: "POST" })
   });
 
 export const deleteDevice = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string }) => z.object({ id: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     const admin = await verifyAdmin(context.supabase, context.userId);

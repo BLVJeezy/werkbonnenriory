@@ -70,7 +70,7 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
   const chrome = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
     const lw = first ? 150 : 95, lh = lw * (logo.height / logo.width);
-    page.drawImage(logo, { x: M, y: H - 28 - lh, width: lw, height: lh });
+    if (!d.company.profile?.ownBrand) page.drawImage(logo, { x: M, y: H - 28 - lh, width: lw, height: lh });
     page.drawRectangle({ x: 0, y: 0, width: W, height: 32, color: ink });
     page.drawText(pr(supplierFooterLine(d.company)), { x: M, y: 12, size: 8, font, color: white });
     y = first ? H - 118 : H - 72;
@@ -192,6 +192,6 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
   page.drawLine({ start: { x: M, y }, end: { x: M + sigW, y }, thickness: 0.7, color: ink });
   page.drawLine({ start: { x: M + sigW + 24, y }, end: { x: W - M, y }, thickness: 0.7, color: ink });
 
-  await appendTermsPdf(doc);
+  if (!d.company.profile?.ownBrand) await appendTermsPdf(doc);
   return doc.save();
 }

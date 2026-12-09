@@ -149,7 +149,7 @@ export const prepareAudioUpload = createServerFn({ method: "POST" })
       await verifyOwnershipOnServer(context.supabase, data.customerId, data.workOrderId, data.projectId);
 
       const communicationId = crypto.randomUUID();
-      const storagePath = buildCommunicationStoragePath(data.customerId, communicationId, meta.ext);
+      const storagePath = (await (await import("@/lib/tenant.server")).storagePrefixForUser(context.userId)) + buildCommunicationStoragePath(data.customerId, communicationId, meta.ext);
 
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { data: signedUpload, error } = await supabaseAdmin.storage
@@ -194,7 +194,7 @@ export const registerCustomerAudio = createServerFn({ method: "POST" })
     });
     if (!meta.ok) throw new Error(meta.error);
 
-    const expectedPath = buildCommunicationStoragePath(data.customerId, data.communicationId, meta.ext);
+    const expectedPath = (await (await import("@/lib/tenant.server")).storagePrefixForUser(context.userId)) + buildCommunicationStoragePath(data.customerId, data.communicationId, meta.ext);
     if (data.storagePath !== expectedPath) {
       throw new Error("Ongeldig opslagpad voor deze klant.");
     }

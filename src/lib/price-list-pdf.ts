@@ -71,7 +71,7 @@ export async function createPriceListPdf(d: PriceListData): Promise<Uint8Array> 
   const chrome = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
     const lw = first ? 160 : 100, lh = lw * (logo.height / logo.width);
-    page.drawImage(logo, { x: M, y: H - 30 - lh, width: lw, height: lh });
+    if (!d.company.profile?.ownBrand) page.drawImage(logo, { x: M, y: H - 30 - lh, width: lw, height: lh });
     page.drawRectangle({ x: 0, y: 0, width: W, height: 34, color: ink });
     page.drawText(pr(supplierFooterLine(d.company)), { x: M, y: 13, size: 8, font, color: white });
     y = first ? H - 130 : H - 80;

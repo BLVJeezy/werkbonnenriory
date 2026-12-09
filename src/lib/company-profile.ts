@@ -12,6 +12,8 @@ export type CompanyProfile = {
   email: string;
   website: string;
   phone: string;
+  /** Alleen bij andere bedrijven dan het eerste: eigen naam en btw-nummer, en dus geen Riory-logo, -voorwaarden of -terugvalwaarden. */
+  ownBrand?: { name: string; vat: string };
 };
 
 export type CompanyProfileSource = {
@@ -22,6 +24,10 @@ export type CompanyProfileSource = {
   company_email?: string | null;
   company_website?: string | null;
   company_phone?: string | null;
+  company_name?: string | null;
+  company_vat?: string | null;
+  /** false = bedrijf zonder terugval op de vaste Riory-gegevens. */
+  profile_fallback?: boolean | null;
 };
 
 export const DEFAULT_COMPANY_PROFILE: CompanyProfile = {
@@ -37,6 +43,14 @@ export const DEFAULT_COMPANY_PROFILE: CompanyProfile = {
 const pick = (value: string | null | undefined, fallback: string) => (value ?? "").trim() || fallback;
 
 export function companyProfile(s?: CompanyProfileSource | null): CompanyProfile {
+  if (s?.profile_fallback === false) {
+    const own = (value: string | null | undefined) => (value ?? "").trim();
+    return {
+      street: own(s.company_street), houseNumber: own(s.company_house_number), postalCode: own(s.company_postal_code), city: own(s.company_city),
+      email: own(s.company_email), website: own(s.company_website), phone: own(s.company_phone),
+      ownBrand: { name: own(s.company_name), vat: own(s.company_vat) },
+    };
+  }
   const d = DEFAULT_COMPANY_PROFILE;
   return {
     street: pick(s?.company_street, d.street),
@@ -66,7 +80,7 @@ export async function loadCompanyProfile(client: unknown, tenantId?: string | nu
     const { data } = await ownSettings(
       (client as SettingsReader)
         .from("settings")
-        .select("company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone"),
+        .select("company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,company_name,company_vat,profile_fallback"),
       tenantId,
     ).maybeSingle();
     return companyProfile(data as CompanyProfileSource | null);

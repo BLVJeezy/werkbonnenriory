@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { requireApprovedDevice } from '@/lib/tikklok/device-access.server';
 import { findEmployeeByPin, pinValidator } from '@/lib/tikklok/pin-access.server';
 import { brusselsDate, type CalendarEvent } from '@/lib/tikklok/calendar-rules';
@@ -20,7 +21,7 @@ const reminderInput = z.object({
 }).refine(v => v.lead_minutes.length === 0 || v.event_time !== null, 'Kies een beginuur voor een herinnering in minuten');
 const eventInput = z.object({ reminder: reminderInput.optional(),  id: z.string().uuid().optional(), title: z.string().trim().min(1).max(120), body: z.string().trim().max(2000), event_date: date, employee_id: z.string().uuid().nullable(), notify_all: z.boolean(), popup_enabled: z.boolean(), recurrence_unit: z.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']).default('none'), recurrence_interval: z.number().int().min(1).max(365).default(1), recurrence_until: date.nullable().default(null) }).refine(v => v.notify_all || v.employee_id !== null, 'Kies een medewerker of iedereen').refine(v => !v.recurrence_until || v.recurrence_until >= v.event_date, 'De einddatum moet op of na de begindatum liggen');
 
-export const getCalendar = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
+export const getCalendar = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth, requireHomeTenant]).handler(async ({ context }) => {
   const { data: allowed, error: roleError } = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
   if (roleError || !allowed) throw new Error('Geen beheerdersrechten');
   const [events, profiles, employees, settings] = await Promise.all([
@@ -34,7 +35,7 @@ export const getCalendar = createServerFn({ method: 'POST' }).middleware([requir
   return { today: brusselsDate(), remindersReady: reminders.ready, reminders: reminders.rows, events: events.data ?? [], people: (employees.data ?? []).map(e => ({ id: e.id, name: e.name, birth_date: profiles.data?.find(p => p.employee_id === e.id)?.birth_date ?? null })), birthdayNotifyAll: settings.data?.birthday_notify_all ?? false };
 });
 
-export const saveCalendarEvent = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((data: Omit<CalendarEvent, 'id'> & { id?: string; reminder?: z.input<typeof reminderInput> }) => eventInput.parse(data)).handler(async ({ data, context }) => {
+export const saveCalendarEvent = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth, requireHomeTenant]).inputValidator((data: Omit<CalendarEvent, 'id'> & { id?: string; reminder?: z.input<typeof reminderInput> }) => eventInput.parse(data)).handler(async ({ data, context }) => {
   const { data: allowed, error: roleError } = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
   if (roleError || !allowed) throw new Error('Geen beheerdersrechten');
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
@@ -49,7 +50,7 @@ export const saveCalendarEvent = createServerFn({ method: 'POST' }).middleware([
   return { ok: true };
 });
 
-export const deleteCalendarEvent = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((data: { id: string }) => z.object({ id: z.string().uuid() }).parse(data)).handler(async ({ data, context }) => {
+export const deleteCalendarEvent = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth, requireHomeTenant]).inputValidator((data: { id: string }) => z.object({ id: z.string().uuid() }).parse(data)).handler(async ({ data, context }) => {
   const { data: allowed, error: roleError } = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
   if (roleError || !allowed) throw new Error('Geen beheerdersrechten');
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
@@ -58,7 +59,7 @@ export const deleteCalendarEvent = createServerFn({ method: 'POST' }).middleware
   return { ok: true };
 });
 
-export const saveBirthdayAudience = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth]).inputValidator((data: { notifyAll: boolean }) => z.object({ notifyAll: z.boolean() }).parse(data)).handler(async ({ data, context }) => {
+export const saveBirthdayAudience = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth, requireHomeTenant]).inputValidator((data: { notifyAll: boolean }) => z.object({ notifyAll: z.boolean() }).parse(data)).handler(async ({ data, context }) => {
   const { data: allowed, error: roleError } = await context.supabase.rpc('has_role', { _user_id: context.userId, _role: 'admin' });
   if (roleError || !allowed) throw new Error('Geen beheerdersrechten');
   const { supabaseAdmin } = await import('@/integrations/supabase/client.server');

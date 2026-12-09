@@ -53,7 +53,7 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   const chrome = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
     const lw = first ? layout.logoWidth : 100, lh = lw * (logo.height / logo.width);
-    page.drawImage(logo, { x: M, y: H - 30 - lh, width: lw, height: lh });
+    if (!d.company.profile?.ownBrand) page.drawImage(logo, { x: M, y: H - 30 - lh, width: lw, height: lh });
     page.drawRectangle({ x: 0, y: 0, width: W, height: 34, color: ink });
     const footer = supplierFooterLines(d.company, layout.footerLines);
     footer.forEach((line, index) => {
@@ -191,6 +191,6 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   if (open <= 0.005 || d.total < 0) page.drawText(pr(`Mededeling: ${paymentReference}`), { x: M + 12, y: y - 30, size: 9.5, font, color: ink });
   y -= boxHeight + 8;
 
-  await appendTermsPdf(doc);
+  if (!d.company.profile?.ownBrand) await appendTermsPdf(doc);
   return doc.save();
 }

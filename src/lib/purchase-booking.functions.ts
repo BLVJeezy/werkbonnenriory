@@ -1,3 +1,4 @@
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { createServerFn } from '@tanstack/react-start';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import { bookableAccounts, learnedAccount, lineKey, type BookingRule } from './purchase-booking';
@@ -121,13 +122,14 @@ async function peppyrusParticipant(): Promise<{ participantId: string | null; se
 export const peppyrusStatus = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context);
-    const configured = !!process.env['PEPPYRUS_API_KEY'];
+    // De Peppyrus-koppeling is die van het eerste bedrijf.
+    const configured = !!process.env['PEPPYRUS_API_KEY'] && await (await import('./tenant.server')).isHomeUser(context.userId);
     const live = process.env['PEPPYRUS_LIVE'] === 'true';
     if (!configured) return { configured, live, participantId: null, error: null };
     return { configured, live, ...(await peppyrusParticipant()) };
   });
 
-export const importFromPeppyrus = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+export const importFromPeppyrus = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     await assertAdmin(context);
 
@@ -136,7 +138,7 @@ export const importFromPeppyrus = createServerFn({ method: 'POST' }).middleware(
   });
 
 /** Sends a labelled test invoice to Riory's own Peppol address, so the receive flow can be checked without a real supplier. */
-export const sendPeppyrusTestInvoice = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+export const sendPeppyrusTestInvoice = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     await assertAdmin(context);
     const { data: s } = await ownSettings(context.supabase.from('settings').select('company_name,company_vat,company_iban,company_bic')).single();

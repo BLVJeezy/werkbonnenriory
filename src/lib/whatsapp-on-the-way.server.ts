@@ -31,9 +31,9 @@ export type WhatsAppTransport = (
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<any> }>;
 
 /** Reads server-only WhatsApp Cloud API config. Defaults strictly disabled. */
-export function readWhatsAppCloudConfig(): WhatsAppCloudConfig {
+export function readWhatsAppCloudConfig(home = true): WhatsAppCloudConfig {
   return {
-    enabled: process.env["WHATSAPP_ON_THE_WAY_ENABLED"] === "true",
+    enabled: home && process.env["WHATSAPP_ON_THE_WAY_ENABLED"] === "true",
     phoneNumberId: (process.env["WHATSAPP_PHONE_NUMBER_ID"] ?? "").trim(),
     apiVersion: (process.env["WHATSAPP_API_VERSION"] ?? "v25.0").trim(),
     accessToken: (process.env["WHATSAPP_ACCESS_TOKEN"] ?? "").trim(),

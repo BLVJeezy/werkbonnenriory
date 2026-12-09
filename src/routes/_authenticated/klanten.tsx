@@ -802,7 +802,7 @@ function Klanten() {
         toast.error("Geen klanten gevonden. Zorg voor een kolom 'Naam'.");
         return;
       }
-      const { error } = await supabase.from("customers").upsert(unique, { onConflict: "identity_key" });
+      const { error } = await supabase.from("customers").upsert(unique, { onConflict: "tenant_id,identity_key" });
       if (error) throw error;
       toast.success(`${unique.length} klant(en) ingelezen`);
       qc.invalidateQueries({ queryKey: ["customers"] });

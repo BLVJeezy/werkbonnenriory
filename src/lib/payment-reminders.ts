@@ -9,7 +9,7 @@ export type ReminderHistory = { stage: number; status: string; sent_at: string |
 export type ReminderDocument = {
   stage: ReminderStage; debtorKind: DebtorKind; date: string; deadline: string; number: string;
   recipient: string; subject: string; body: string; principal: number; compensation: number; total: number;
-  customer: InvoiceCustomer; companyName: string; companyVat: string; iban: string;
+  customer: InvoiceCustomer; companyName: string; companyVat: string; iban: string; ownBrand?: { name: string; vat: string } | undefined;
 };
 export const reminderTitles = { 1: 'Eerste betalingsherinnering', 2: 'Tweede betalingsherinnering', 3: 'Ingebrekestelling – laatste aanmaning' };
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -96,5 +96,5 @@ export function buildReminder(o: {
     '', `Heeft u inmiddels betaald, stuur ons dan uw betalingsbewijs. Betwist u het saldo of wenst u een betalingsregeling, neem dan onmiddellijk contact op via ${cp.email}. Een betwisting wordt beoordeeld vóór verdere invorderingsstappen.`,
     '', `Met vriendelijke groeten,\n${o.companyName}\n${cp.email}\n${cp.website}`,
   ].join('\n');
-  return { stage, debtorKind, date: today, deadline, number: i.number, recipient: i.customer.email.trim(), subject: `${title} – factuur ${i.number} – ${o.companyName}`, body, principal: balance, compensation, total: round(balance + compensation), customer: i.customer, companyName: o.companyName, companyVat: o.companyVat, iban: o.iban };
+  return { stage, debtorKind, date: today, deadline, number: i.number, recipient: i.customer.email.trim(), subject: `${title} – factuur ${i.number} – ${o.companyName}`, body, principal: balance, compensation, total: round(balance + compensation), customer: i.customer, companyName: o.companyName, companyVat: o.companyVat, iban: o.iban, ownBrand: cp.ownBrand };
 }

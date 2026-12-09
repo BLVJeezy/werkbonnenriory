@@ -1,3 +1,4 @@
+import { storagePathForMe } from "@/lib/my-tenant";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -310,12 +311,12 @@ export function GroundPlanEditorDialog({
       let finalBgPath = bgPath;
       if (bgFile) {
         const ext = bgFile.name.split(".").pop()?.toLowerCase() || "jpg";
-        finalBgPath = `${folder}/grondplan-bg-${crypto.randomUUID()}.${ext}`;
+        finalBgPath = await storagePathForMe(`${folder}/grondplan-bg-${crypto.randomUUID()}.${ext}`);
         const upBg = await supabase.storage.from(BUCKET).upload(finalBgPath, bgFile, { contentType: bgFile.type || "image/jpeg" });
         if (upBg.error) throw new Error(`Grondplan uploaden mislukt: ${upBg.error.message}`);
       }
 
-      const renderedPath = `${folder}/grondplan-${crypto.randomUUID()}.png`;
+      const renderedPath = await storagePathForMe(`${folder}/grondplan-${crypto.randomUUID()}.png`);
       const upRender = await supabase.storage.from(BUCKET).upload(renderedPath, blob, { contentType: "image/png" });
       if (upRender.error) throw new Error(`Tekening opslaan mislukt: ${upRender.error.message}`);
 

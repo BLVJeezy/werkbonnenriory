@@ -1,13 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { incidentSchema, type IncidentInput } from "./incident-rules";
 import type { Tables } from "@/integrations/supabase/types";
 
 export type IncidentRow = Tables<"tk_employee_incidents"> & { employee_name: string; read_at: string | null };
 
 export const listIncidents = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((v: { employee_id?: string }) => z.object({ employee_id: z.string().uuid().optional() }).parse(v))
   .handler(async ({ data, context }): Promise<IncidentRow[]> => {
     const role = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
@@ -23,7 +24,7 @@ export const listIncidents = createServerFn({ method: "POST" })
   });
 
 export const recordIncident = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((v: IncidentInput) => incidentSchema.parse(v))
   .handler(async ({ data, context }) => {
     const role = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
@@ -61,7 +62,7 @@ export const recordIncident = createServerFn({ method: "POST" })
   });
 
 export const sendIncident = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((v: { id: string }) => z.object({ id: z.string().uuid() }).parse(v))
   .handler(async ({ data, context }) => {
     const role = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });

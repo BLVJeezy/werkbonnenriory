@@ -26,6 +26,7 @@ export const getWorkOrderWhatsAppStatus = createServerFn({ method: "GET" })
         return supabaseAdmin;
       },
       userId: context.userId,
+      config: (await import("@/lib/whatsapp-on-the-way.server")).readWhatsAppCloudConfig(await (await import("@/lib/tenant.server")).isHomeUser(context.userId)),
       workOrderId: data.workOrderId,
     });
   });
@@ -52,6 +53,7 @@ export const sendWorkOrderWhatsAppOnTheWay = createServerFn({ method: "POST" })
           return supabaseAdmin;
         },
         userId: context.userId,
+      config: (await import("@/lib/whatsapp-on-the-way.server")).readWhatsAppCloudConfig(await (await import("@/lib/tenant.server")).isHomeUser(context.userId)),
         workOrderId: data.workOrderId,
       });
     },

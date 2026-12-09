@@ -5,6 +5,7 @@ type AuthClient = SupabaseClient<Database>;
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { compare } from "bcryptjs";
 import { requireApprovedDevice } from "@/lib/tikklok/device-access.server";
 import {
@@ -57,14 +58,14 @@ function monthRange(period: string) {
 // ---------- Settings ----------
 
 export const getPayrollSettings = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     await ensureAdmin(context.supabase, context.userId);
     return loadSettings();
   });
 
 export const updatePayrollSettings = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: Partial<PayrollSettings> & { disclaimer?: string }) => data)
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
@@ -107,7 +108,7 @@ export type PayrollProfileRow = {
 };
 
 export const listPayrollProfiles = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }): Promise<PayrollProfileRow[]> => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -162,7 +163,7 @@ const profileSchema = z.object({
 });
 
 export const savePayrollProfile = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: any) => profileSchema.parse(data))
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
@@ -214,7 +215,7 @@ async function studentHoursThisYear(employeeId: string, period: string) {
 }
 
 export const calculatePayrollMonth = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { period: string; preview?: boolean }) => {
     if (!/^\d{4}-\d{2}$/.test(data?.period ?? "")) throw new Error("Ongeldige periode (YYYY-MM)");
     return { period: data.period, preview: data.preview === true };
@@ -395,7 +396,7 @@ async function loadPayrollRunRows(period: string): Promise<PayrollRunRow[]> {
 }
 
 export const listPayrollRuns = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { period: string }) => {
     if (!/^\d{4}-\d{2}$/.test(data?.period ?? "")) throw new Error("Ongeldige periode");
     return { period: data.period };
@@ -406,7 +407,7 @@ export const listPayrollRuns = createServerFn({ method: "POST" })
   });
 
 export const markPayrollPaid = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { period: string; paid: boolean }) => {
     if (!/^\d{4}-\d{2}$/.test(data?.period ?? "")) throw new Error("Ongeldige periode");
     return { period: data.period, paid: data.paid !== false };
@@ -424,7 +425,7 @@ export const markPayrollPaid = createServerFn({ method: "POST" })
   });
 
 export const getPayslipCompany = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -433,7 +434,7 @@ export const getPayslipCompany = createServerFn({ method: "GET" })
   });
 
 export const exportPayrollCsv = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { period: string }) => {
     if (!/^\d{4}-\d{2}$/.test(data?.period ?? "")) throw new Error("Ongeldige periode");
     return { period: data.period };
@@ -514,11 +515,11 @@ async function personnelEstimate(client: AuthClient, userId: string, companyId: 
   return { rows, overlaps: overlappingPersonnelCategories((budgets ?? []).map(b => b.category)), budget: completePersonnelTotal(rows.map(r => r.budget)), estimated: completePersonnelTotal(rows.map(r => r.estimated)) };
 }
 
-export const getPersonnelBudget = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+export const getPersonnelBudget = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: unknown) => personnelInput.parse(data))
   .handler(({ data, context }) => personnelEstimate(context.supabase, context.userId, data.companyId, data.period));
 
-export const savePersonnelBudget = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+export const savePersonnelBudget = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: unknown) => personnelInput.parse(data))
   .handler(async ({ data, context }) => {
     const estimate = await personnelEstimate(context.supabase, context.userId, data.companyId, data.period);

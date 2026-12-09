@@ -45,6 +45,7 @@ import { Route as AuthenticatedNietMeerNodigRouteImport } from './routes/_authen
 import { Route as AuthenticatedNieuwsbrievenRouteImport } from './routes/_authenticated/nieuwsbrieven'
 import { Route as AuthenticatedOffertesRouteImport } from './routes/_authenticated/offertes'
 import { Route as AuthenticatedPlanningRouteImport } from './routes/_authenticated/planning'
+import { Route as AuthenticatedPlatformRouteImport } from './routes/_authenticated/platform'
 import { Route as AuthenticatedPloegproductenRouteImport } from './routes/_authenticated/ploegproducten'
 import { Route as AuthenticatedPloegvoorraadRouteImport } from './routes/_authenticated/ploegvoorraad'
 import { Route as AuthenticatedProductenRouteImport } from './routes/_authenticated/producten'
@@ -282,6 +283,11 @@ const AuthenticatedOffertesRoute = AuthenticatedOffertesRouteImport.update({
 const AuthenticatedPlanningRoute = AuthenticatedPlanningRouteImport.update({
   id: '/planning',
   path: '/planning',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPlatformRoute = AuthenticatedPlatformRouteImport.update({
+  id: '/platform',
+  path: '/platform',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedPloegproductenRoute =
@@ -580,6 +586,7 @@ export interface FileRoutesByFullPath {
   '/nieuwsbrieven': typeof AuthenticatedNieuwsbrievenRoute
   '/offertes': typeof AuthenticatedOffertesRoute
   '/planning': typeof AuthenticatedPlanningRoute
+  '/platform': typeof AuthenticatedPlatformRoute
   '/ploegproducten': typeof AuthenticatedPloegproductenRoute
   '/ploegvoorraad': typeof AuthenticatedPloegvoorraadRoute
   '/producten': typeof AuthenticatedProductenRoute
@@ -662,6 +669,7 @@ export interface FileRoutesByTo {
   '/nieuwsbrieven': typeof AuthenticatedNieuwsbrievenRoute
   '/offertes': typeof AuthenticatedOffertesRoute
   '/planning': typeof AuthenticatedPlanningRoute
+  '/platform': typeof AuthenticatedPlatformRoute
   '/ploegproducten': typeof AuthenticatedPloegproductenRoute
   '/ploegvoorraad': typeof AuthenticatedPloegvoorraadRoute
   '/producten': typeof AuthenticatedProductenRoute
@@ -746,6 +754,7 @@ export interface FileRoutesById {
   '/_authenticated/nieuwsbrieven': typeof AuthenticatedNieuwsbrievenRoute
   '/_authenticated/offertes': typeof AuthenticatedOffertesRoute
   '/_authenticated/planning': typeof AuthenticatedPlanningRoute
+  '/_authenticated/platform': typeof AuthenticatedPlatformRoute
   '/_authenticated/ploegproducten': typeof AuthenticatedPloegproductenRoute
   '/_authenticated/ploegvoorraad': typeof AuthenticatedPloegvoorraadRoute
   '/_authenticated/producten': typeof AuthenticatedProductenRoute
@@ -831,6 +840,7 @@ export interface FileRouteTypes {
     | '/nieuwsbrieven'
     | '/offertes'
     | '/planning'
+    | '/platform'
     | '/ploegproducten'
     | '/ploegvoorraad'
     | '/producten'
@@ -913,6 +923,7 @@ export interface FileRouteTypes {
     | '/nieuwsbrieven'
     | '/offertes'
     | '/planning'
+    | '/platform'
     | '/ploegproducten'
     | '/ploegvoorraad'
     | '/producten'
@@ -996,6 +1007,7 @@ export interface FileRouteTypes {
     | '/_authenticated/nieuwsbrieven'
     | '/_authenticated/offertes'
     | '/_authenticated/planning'
+    | '/_authenticated/platform'
     | '/_authenticated/ploegproducten'
     | '/_authenticated/ploegvoorraad'
     | '/_authenticated/producten'
@@ -1336,6 +1348,13 @@ declare module '@tanstack/react-router' {
       path: '/planning'
       fullPath: '/planning'
       preLoaderRoute: typeof AuthenticatedPlanningRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/platform': {
+      id: '/_authenticated/platform'
+      path: '/platform'
+      fullPath: '/platform'
+      preLoaderRoute: typeof AuthenticatedPlatformRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/ploegproducten': {
@@ -1691,6 +1710,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedNieuwsbrievenRoute: typeof AuthenticatedNieuwsbrievenRoute
   AuthenticatedOffertesRoute: typeof AuthenticatedOffertesRoute
   AuthenticatedPlanningRoute: typeof AuthenticatedPlanningRoute
+  AuthenticatedPlatformRoute: typeof AuthenticatedPlatformRoute
   AuthenticatedPloegproductenRoute: typeof AuthenticatedPloegproductenRoute
   AuthenticatedPloegvoorraadRoute: typeof AuthenticatedPloegvoorraadRoute
   AuthenticatedProductenRoute: typeof AuthenticatedProductenRoute
@@ -1730,6 +1750,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedNieuwsbrievenRoute: AuthenticatedNieuwsbrievenRoute,
   AuthenticatedOffertesRoute: AuthenticatedOffertesRoute,
   AuthenticatedPlanningRoute: AuthenticatedPlanningRoute,
+  AuthenticatedPlatformRoute: AuthenticatedPlatformRoute,
   AuthenticatedPloegproductenRoute: AuthenticatedPloegproductenRoute,
   AuthenticatedPloegvoorraadRoute: AuthenticatedPloegvoorraadRoute,
   AuthenticatedProductenRoute: AuthenticatedProductenRoute,

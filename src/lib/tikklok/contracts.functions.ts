@@ -4,6 +4,7 @@ import type { Database } from "@/integrations/supabase/types";
 type AuthClient = SupabaseClient<Database>;
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import type { CompanySettings, ContractRow, ContractType } from "@/lib/tikklok/contract-types";
 import { CONTRACT_TYPES, selectedContractBenefits } from "@/lib/tikklok/contract-types";
 import { recordHoursChange } from "@/lib/tikklok/hours-history";
@@ -31,7 +32,7 @@ const numOrNull = (value: unknown) => {
 // ---------------------------------------------------------------------------
 
 export const getCompanySettings = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }): Promise<CompanySettings> => {
     const supabaseAdmin = await ensureAdmin(context.supabase, context.userId);
     const { data, error } = await supabaseAdmin
@@ -52,7 +53,7 @@ export const getCompanySettings = createServerFn({ method: "GET" })
   });
 
 export const saveCompanySettings = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: Partial<CompanySettings> & { id: string }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     return {
@@ -93,7 +94,7 @@ export const saveCompanySettings = createServerFn({ method: "POST" })
 // ---------------------------------------------------------------------------
 
 export const listContracts = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }): Promise<ContractRow[]> => {
     const supabaseAdmin = await ensureAdmin(context.supabase, context.userId);
     const { data, error } = await supabaseAdmin
@@ -135,7 +136,7 @@ export type ContractDefaults = {
 };
 
 export const getContractDefaults = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { employee_id: string }) => {
     if (!data?.employee_id) throw new Error("Kies een medewerker");
     return { employee_id: data.employee_id };
@@ -225,7 +226,7 @@ type GenerateInput = {
 };
 
 export const generateContract = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: GenerateInput) => {
     if (!data?.employee_id) throw new Error("Kies een medewerker");
     const contractType = text(data.contract_type, 30) as ContractType;
@@ -390,7 +391,7 @@ export const generateContract = createServerFn({ method: "POST" })
   });
 
 export const updateContractBody = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string; body: string }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     const body = typeof data.body === "string" ? data.body.slice(0, 60000) : "";
@@ -413,7 +414,7 @@ export const updateContractBody = createServerFn({ method: "POST" })
   });
 
 export const setContractStatus = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string; status: string; employer_name?: string }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     const status = text(data.status, 30);
@@ -435,7 +436,7 @@ export const setContractStatus = createServerFn({ method: "POST" })
   });
 
 export const signEmployerContract = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string; fullName: string; signatureImage: string }) => {
     if (!data?.id) throw new Error("Kies een contract");
     const fullName = text(data.fullName, 120);
@@ -460,7 +461,7 @@ export const signEmployerContract = createServerFn({ method: "POST" })
   });
 
 export const deleteContract = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { id: string }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     return { id: data.id };

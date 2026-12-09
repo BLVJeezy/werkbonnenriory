@@ -57,8 +57,8 @@ export function BedrijfInstellingen() {
             <Input
               id={`bedrijf-${f.column}`}
               type={f.type ?? "text"}
-              key={profile[f.key]}
-              defaultValue={profile[f.key]}
+              key={String(profile[f.key] ?? "")}
+              defaultValue={String(profile[f.key] ?? "")}
               onBlur={(e) => {
                 const v = e.target.value.trim();
                 if (v === profile[f.key]) return;

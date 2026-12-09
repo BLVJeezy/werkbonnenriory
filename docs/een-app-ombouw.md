@@ -16,8 +16,8 @@ hernoemen, Riory blijft exact werken zoals nu, niets publiceren zonder akkoord.
       bestaande regels. De migratie telde zelf per login en per tabel de zichtbare rijen vóór en na (identiek, anders
       teruggedraaid). Daarna gecontroleerd met een proeflogin zonder rol (ziet niets), als beheerder, ploeg en marketing;
       een rij naar een ander bedrijf verplaatsen wordt geweigerd.
-- [ ] B-b2 FK-bewaker en `assert_same_tenant` (verwijzingen over bedrijven heen weigeren); nodig vóór een tweede
-      bedrijf opengaat, niet voor Riory alleen.
+- [x] B-b2 (9 dec 2026, `0191_tenant_hardening`) Op elke tabel een trigger `ab_same_tenant`: een rij wisselt nooit van bedrijf
+      (ook niet met volledige rechten) en kan niet verwijzen naar een rij van een ander bedrijf. Een login hoort bij één bedrijf.
 - [ ] B-c `tenant_id` verplicht maken zodra B-b een week zonder lege waarden draait.
 
 ## Stap C — scheiding per bedrijf in de code
@@ -45,23 +45,39 @@ hernoemen, Riory blijft exact werken zoals nu, niets publiceren zonder akkoord.
       filteren ook in de database op bedrijf. Links met een geheim token (offerte, afspraak, document, mail-open, filmpje,
       werkbon ondertekenen, ploeg-/medewerkeruitnodiging, uitschrijven) zoeken eerst het bedrijf van hun rij via `tenantDbForRow`.
       Open: een tweede bedrijf heeft eigen sleutels en een eigen portaaladres nodig; `nieuwsbrief-afbeelding` hoort bij de opslagstap.
-- [ ] C-4 Unieke sleutels per bedrijf (o.a. `invoices_number_key` is nog globaal naast de nieuwe sleutel per bedrijf;
-      `upsert` kan anders een rij van een ander bedrijf raken), SQL-taak `close_subcontractor_work_orders`, en een
-      instellingenrij + tellers bij het aanmaken van een bedrijf.
-- [ ] Bestandsopslag (7 opslagplaatsen) per bedrijf.
-- [ ] Koppelingen per bedrijf: Outlook, Peppyrus, Ponto, sms/WhatsApp, bpost. Riory houdt zijn huidige koppelingen.
-- [ ] Alleen bij Riory zichtbaar en ongewijzigd: Simpla-historiek, Boekhouding/Finance, klantportaal-API, tijdklok,
-      loonverwerking, WhatsApp-sjabloon, Lovable-facturen.
+- [x] C-4 (9 dec 2026) Unieke sleutels per bedrijf: factuurnummer, leverancier, klantsector, syndicus, project, ingelezen
+      aankoopdocument, boekingsregel. Databasefuncties met verhoogde rechten zoeken alleen binnen het eigen bedrijf
+      (klant bij taak, leverancier bij aankoop, foto-overzicht, prijsindexatie, aankoopinlezing, bankkoppeling, concept wissen).
+      **Nog open na publicatie:** de oude sleutel `customers_identity_key_idx` (klant uniek over alle bedrijven) laten vallen; de
+      gepubliceerde klantimport uit Excel gebruikt hem nog. Tot dan krijgt een ander bedrijf een foutmelding bij een klant met
+      exact dezelfde naam en adres als een klant van Riory.
+- [x] Bestandsopslag: bestaande paden zijn van het eerste bedrijf; elk ander bedrijf bewaart onder `t/<bedrijf>/` (RESTRICTIVE
+      regel op `storage.objects`; client via `storagePathForMe`, server via `storagePrefix`). Nieuwsbriefafbeeldingen en
+      leningdocumenten zijn nog niet aangepast en weigeren voor een ander bedrijf.
+- [x] Riory-eigen onderdelen: tijdklok-tabellen hebben `home_only`; serverfuncties van tijdklok, loonverwerking, Lovable-facturen,
+      Simpla en Peppyrus weigeren andere bedrijven (`requireHomeTenant`); sms, WhatsApp en Peppol-verzending staan voor hen uit.
+- [x] Bedrijfsgegevens: `settings.profile_fallback = false` voor nieuwe bedrijven → geen terugval op Riory-adres, geen Riory-logo of
+      -voorwaarden in pdf's, eigen naam in mailkop en -voet (`CompanyProfile.ownBrand`).
+- [ ] Koppelingen per bedrijf: eigen sms, Peppol, WhatsApp, bpost. Riory houdt zijn huidige koppelingen.
+- [ ] Vaste Riory-teksten: ongeveer 80 vermeldingen van "Riory" in 48 bestanden (mailteksten, klantpagina's, contracttekst,
+      app-naam, dashboardsecties met Simpla). Contracten en nieuwsbrieven zijn daarom vergrendeld voor nieuwe bedrijven.
 
 ## Stap D — beheerportaal en bedrijfsfuncties
 
-- [ ] "Alle bedrijven" in deze app voor platformbeheerders (bedrijf aanmaken, openen, logins, onderdelen).
+- [x] (9 dec 2026) Pagina **Bedrijven** (`/platform`, alleen platformbeheerder): bedrijf aanmaken met eerste beheerder, openen/sluiten,
+      onderdelen vrijgeven of vergrendelen. Geen inzage in gegevens van een bedrijf. Nieuwe bedrijven starten met
+      `DEFAULT_LOCKED_MODULES` (loon, boekhouding, medewerkers, interventiekaart, contracten, nieuwsbrieven).
 - [ ] Het losse `/bedrijven`-bouwdoel en het losse platformbeheer worden daarna overbodig; pas verwijderen na akkoord.
 
 ## Stap E — bestaande bedrijven overzetten
 
 - [ ] Zinspiratie/Bijz Inspiratie importeren onder een eigen bedrijf; logins opnieuw aanmaken.
 
-## Pas hierna mag een tweede bedrijf open
+## Vóór een echt tweede bedrijf
 
-De database weigert een tweede open bedrijf (`tenants_single_open`) tot stap C af is.
+De database laat nu meerdere open bedrijven toe. Getest met een proefbedrijf (daarna verwijderd): het ziet en raakt niets van
+Riory, Riory ziet niets van het proefbedrijf, nummering en bestanden zijn gescheiden. Nog te doen, in deze volgorde:
+
+1. **Publiceren.** De gepubliceerde app draait nog de oude servercode; die kent de scheiding in geplande taken en mail niet.
+2. Daarna `customers_identity_key_idx` laten vallen (zie C-4).
+3. Vaste Riory-teksten en de koppelingen per bedrijf (zie boven).

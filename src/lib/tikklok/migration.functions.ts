@@ -1,11 +1,12 @@
 import { createServerFn } from '@tanstack/react-start';
 import { compare } from 'bcryptjs';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { assertAccountAdmin } from '@/lib/admin-accounts';
 import { migrationPinSchema, migrationSections } from './migration-rules';
 
 export const getTikklokMigrationStatus = createServerFn({ method: 'GET' })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     await assertAccountAdmin(context.supabase, context.userId);
     const counts = await Promise.all(migrationSections.map(async ([table, label, expected]) => {
@@ -20,7 +21,7 @@ export const getTikklokMigrationStatus = createServerFn({ method: 'GET' })
   });
 
 export const testMigratedPin = createServerFn({ method: 'POST' })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((input: unknown) => migrationPinSchema.parse(input))
   .handler(async ({ data, context }) => {
     await assertAccountAdmin(context.supabase, context.userId);
@@ -31,7 +32,7 @@ export const testMigratedPin = createServerFn({ method: 'POST' })
   });
 
 export const checkTikklokMailbox = createServerFn({ method: 'GET' })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     await assertAccountAdmin(context.supabase, context.userId);
     const { tikklokMailbox } = await import('./mailbox.server');

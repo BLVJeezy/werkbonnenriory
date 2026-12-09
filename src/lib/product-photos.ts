@@ -1,7 +1,7 @@
 export const PRODUCT_PHOTO_BUCKET = "product-fotos";
 
 export function validProductPhotoPath(path: unknown): path is string {
-  return typeof path === "string" && /^[0-9a-f-]{36}\.(jpg|png)$/.test(path);
+  return typeof path === "string" && /^(t\/[0-9a-f-]{36}\/)?[0-9a-f-]{36}\.(jpg|png)$/.test(path);
 }
 
 export function productPhotoPaths(paths: unknown): string[] {

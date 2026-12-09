@@ -5,6 +5,7 @@ vi.mock("@tanstack/react-start", () => ({ createServerFn: () => {
   return builder;
 } }));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
+vi.mock("@/lib/home-tenant.middleware", () => ({ requireHomeTenant: {} }));
 import { simplaDashboardProducts } from "./simpla-product-revenue.functions";
 
 type Result = { lines: { amount: number }[]; error: string | null; costError: string | null };

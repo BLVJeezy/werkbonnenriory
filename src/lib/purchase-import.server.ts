@@ -87,12 +87,14 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
 type Graph = (path: string, init?: RequestInit) => Promise<Response>;
 
 /** Peppol first, then missing documents from the verified accounting mailbox. */
-export async function importPurchaseInvoicesFromMail(supabase: any, connectionKey: string, lovableKey: string) {
+export async function importPurchaseInvoicesFromMail(supabase: any, connectionKey: string, lovableKey: string, pathPrefix = '') {
   const { receivePeppolInvoices } = await import('./peppol-receive.server');
-  return peppolBeforeMail(() => receivePeppolInvoices(supabase), () => readPurchaseMail(supabase, connectionKey, lovableKey));
+  // Peppol-ontvangst loopt over de koppeling van het eerste bedrijf (leeg padvoorvoegsel); een ander bedrijf leest alleen zijn eigen mailbox.
+  if (pathPrefix !== '') return readPurchaseMail(supabase, connectionKey, lovableKey, pathPrefix);
+  return peppolBeforeMail(() => receivePeppolInvoices(supabase), () => readPurchaseMail(supabase, connectionKey, lovableKey, pathPrefix));
 }
 
-async function readPurchaseMail(supabase: any, connectionKey: string, lovableKey: string) {
+async function readPurchaseMail(supabase: any, connectionKey: string, lovableKey: string, pathPrefix = '') {
   const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
   const { WERKBON_MAIL_SCOPES } = await import("@/lib/outlook-scopes");
   const graph: Graph = (path, init) =>
@@ -166,7 +168,7 @@ async function readPurchaseMail(supabase: any, connectionKey: string, lovableKey
           parsed = normalizePurchaseInvoice(raw);
         } else parsed = await extractReceipt(lovableKey, contentBytes, mime);
         if (!parsed.lines.length || !parsed.total) throw new Error('Geen aankoopfactuur met lijnen en bedrag gevonden');
-        const path = `mail/${crypto.randomUUID()}.${mime === 'application/pdf' ? 'pdf' : mime.split('/')[1]}`;
+        const path = `${pathPrefix}mail/${crypto.randomUUID()}.${mime === 'application/pdf' ? 'pdf' : mime.split('/')[1]}`;
         const { error: upErr } = await supabase.storage.from("aankoopfacturen").upload(path, bytes, { contentType: mime });
         if (upErr) throw new Error(`PDF opslaan mislukt: ${upErr.message}`);
         const { data: result, error: insErr } = await supabase.rpc('ingest_purchase_document', { p_attachment_key: attachmentKey, p_document: {

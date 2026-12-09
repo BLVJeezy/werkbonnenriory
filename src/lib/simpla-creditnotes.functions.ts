@@ -1,3 +1,4 @@
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { mapSimplaPurchaseCreditNotes, mapSimplaSalesCreditNotes } from "./simpla-creditnotes";
@@ -20,7 +21,7 @@ async function fetchSimpla(token: string, datatype: string): Promise<Record<stri
 }
 
 export const importSimplaCreditNotes = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: { companyId: string }) => {
     if (!data?.companyId || typeof data.companyId !== "string") throw new Error("Bedrijf ontbreekt");
     return data;

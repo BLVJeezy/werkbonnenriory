@@ -49,7 +49,7 @@ export function tenantDb<C extends { from: (table: Any) => Any; rpc: (...args: A
 
 /** Open bedrijven, oudste eerst. Het eerste is het bedrijf waarvan de koppelingen op serverniveau staan (Riory). */
 export async function openTenantIds(admin: { from: (table: Any) => Any }): Promise<string[]> {
-  const { data, error } = await admin.from("tenants").select("id").eq("status", "open").order("created_at").order("id");
+  const { data, error } = await admin.from("tenants").select("id").eq("status", "open").order("is_home", { ascending: false }).order("created_at").order("id");
   if (error) throw new Error("Bedrijven lezen mislukt");
   return ((data ?? []) as { id: string }[]).map((row) => row.id);
 }
@@ -112,7 +112,12 @@ export async function resolveTenantId(scope: TenantScope): Promise<string> {
   if (scope.userId) {
     const { data } = await supabaseAdmin.from("user_roles").select("tenant_id").eq("user_id", scope.userId).not("tenant_id", "is", null).order("tenant_id").limit(1);
     const own = data?.[0]?.tenant_id;
-    if (own) return own;
+    if (own) {
+      // Een gesloten bedrijf werkt niet meer, ook niet via functies met volledige rechten.
+      const { data: tenant } = await supabaseAdmin.from("tenants").select("status").eq("id", own).maybeSingle();
+      if (tenant?.status !== "open") throw new Error("Dit bedrijf is niet actief");
+      return own;
+    }
   }
   const ids = await openTenantIds(supabaseAdmin);
   if (ids.length === 1 && ids[0]) return ids[0];
@@ -158,4 +163,29 @@ export async function tenantDbForRow(table: string, column: string, value: strin
 export async function homeTenantDb() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return runForHomeTenant(supabaseAdmin, async (db) => db);
+}
+
+/** Of dit het eerste bedrijf is: het bedrijf waarvan de koppelingen op serverniveau zijn (Peppol, sms, Simpla, tijdklok). */
+export async function isHomeTenant(tenantId: string | null | undefined): Promise<boolean> {
+  if (!tenantId) return false;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await supabaseAdmin.from("tenants").select("is_home").eq("id", tenantId).maybeSingle();
+  return data?.is_home === true;
+}
+
+export async function isHomeUser(userId: string): Promise<boolean> {
+  try { return await isHomeTenant(await resolveTenantId({ userId })); } catch { return false; }
+}
+
+/** Weigert een onderdeel dat op een koppeling van het eerste bedrijf draait voor gebruikers van een ander bedrijf. */
+export async function assertHomeUser(userId: string, feature: string): Promise<void> {
+  if (!(await isHomeUser(userId))) throw new Error(`${feature} is voor dit bedrijf nog niet gekoppeld.`);
+}
+
+/** Voorvoegsel voor bestandspaden: leeg voor het eerste bedrijf (bestaande paden), anders t/<bedrijf>/. */
+export async function storagePrefix(tenantId: string): Promise<string> {
+  return (await isHomeTenant(tenantId)) ? "" : `t/${tenantId}/`;
+}
+export async function storagePrefixForUser(userId: string): Promise<string> {
+  return storagePrefix(await resolveTenantId({ userId }));
 }

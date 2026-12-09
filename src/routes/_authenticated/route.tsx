@@ -1,7 +1,7 @@
 import { SavingsQuarterAlert } from "@/components/SavingsQuarterAlert";
 import { createFileRoute, Link, Outlet, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -111,6 +111,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/ploegproducten", group: "Beheer", label: "Producten per ploeg" },
   { prefix: "/medewerkers", group: "Beheer", label: "Medewerkers" },
   { prefix: "/instellingen", group: "Beheer", label: "Instellingen" },
+  { prefix: "/platform", group: "Beheer", label: "Bedrijven" },
   { prefix: "/handleiding", group: "Beheer", label: "Handleiding" },
 ];
 
@@ -123,6 +124,10 @@ function Layout() {
   const { disabled, ready: modulesReady } = useDisabledModules();
   // A switch only ever hides: every menu entry keeps its own role condition and gets this one on top.
   const shown = (path: string) => modulesReady && pathEnabled(path, disabled);
+  const platformAdmin = useQuery({
+    queryKey: ["platform", "beheerder"], enabled: role === "admin", staleTime: 300_000,
+    queryFn: async () => { const { data, error } = await supabase.rpc("is_platform_admin"); if (error) throw error; return data === true; },
+  });
   const marketingHome = pathEnabled("/nieuwsbrieven", disabled) ? "/nieuwsbrieven" : "/klanten";
   const home = role === "admin" ? "/dashboard" : role === "marketing" ? marketingHome : sections.personal ? "/mijn-werk" : "/kalender";
   const adminSet = useLargeText();
@@ -355,6 +360,12 @@ function Layout() {
                 <Link to="/medewerkers" className={navCls} activeProps={active} title="Medewerkers">
                   <Users className="h-4 w-4 shrink-0" />
                   {navLabel("Medewerkers", isMobile)}
+                </Link>
+              )}
+              {platformAdmin.data === true && (
+                <Link to="/platform" className={navCls} activeProps={active} title="Bedrijven">
+                  <Settings className="h-4 w-4 shrink-0" />
+                  {navLabel("Bedrijven", isMobile)}
                 </Link>
               )}
               <Link to="/instellingen" className={navCls} activeProps={active} title="Instellingen">
@@ -633,7 +644,7 @@ function Layout() {
       </div>
 
       {role === "admin" && <OverdueAfterNoticeAlert />}
-      {role === "admin" && <SavingsQuarterAlert />}
+      {role === "admin" && shown("/boekhouding") && <SavingsQuarterAlert />}
     </div>
   );
 }

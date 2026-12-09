@@ -244,13 +244,14 @@ export const sendInvoiceCopy = createServerFn({ method: "POST" })
     const pdf = b64(await createInvoicePdf(d));
     const { invoiceUbl } = await import("@/lib/invoice-ubl");
     const { peppolIdFromVat } = await import('./invoice');
-    const ubl = b64(new TextEncoder().encode(invoiceUbl(d, { senderId: '0208:0840931404', receiverId: peppolIdFromVat(d.customer.vatNumber), pdfBase64: pdf, creditNote: inv.kind === "creditnota" })));
+    const copyHome = await (await import('./tenant.server')).isHomeTenant(inv.tenant_id);
+    const ubl = b64(new TextEncoder().encode(invoiceUbl(d, { senderId: copyHome ? '0208:0840931404' : (peppolIdFromVat(d.company.vat) ?? ''), receiverId: peppolIdFromVat(d.customer.vatNumber), pdfBase64: pdf, creditNote: inv.kind === "creditnota" })));
     const { prepareDocument } = await import('./document-tracking.server');
     const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, data.to, pdf, inv.tenant_id);
     const { invoiceMailWithCc, OKIOKI_INVOICE_EMAIL } = await import('./invoice-delivery');
     const { isFullyPaid } = await import("@/lib/invoice");
     const { data: st } = await ownSettings(context.supabase.from("settings").select("peppol_active")).maybeSingle();
-    const peppolActive = Boolean(st?.peppol_active);
+    const peppolActive = copyHome ? Boolean(st?.peppol_active) : true;
     const payload = invoiceMailWithCc(data.to, d.number, pdf, ubl, label, tracking.url, isFullyPaid(d.total, d.paidAmount), !peppolActive);
     const admins = await (await import("./tenant.server")).tenantAdmins({ userId: context.userId });
     const { getConnectionKeyForUser } = await import('./appUserConnections.server');

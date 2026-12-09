@@ -3,6 +3,11 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { mergeResults, tenantDb, TENANT_HEADER } from "@/lib/tenant.server";
 import { ownSettings } from "@/lib/tenant-settings";
+import { companyProfile, DEFAULT_COMPANY_PROFILE } from "@/lib/company-profile";
+import { brandedMailHtml } from "@/lib/mail-html";
+import { tenantStoragePath } from "@/lib/my-tenant";
+import { DEFAULT_LOCKED_MODULES } from "@/lib/platform";
+import { disabledModules } from "@/lib/modules";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -137,6 +142,7 @@ describe("volledige rechten buiten de bedrijfsgrens", () => {
     "lib/document-tracking.server.ts": "verslag krijgt het bedrijf van het brondocument",
     "lib/communications.functions.ts": "alleen bestandsopslag (volgt in de opslagstap)",
     "lib/quotes.functions.ts": "mailafzender: zoekt de beheerders van het eigen bedrijf",
+    "lib/platform.functions.ts": "platformbeheer: maakt de eerste login van een nieuw bedrijf, meteen binnen dat bedrijf",
     "lib/appointments.server.ts": "afzender uit het bedrijf van de taak",
   };
   // Aparte, niet-ingeschakelde of Riory-eigen blokken met een eigen vrijgave: tijdklok, loonverwerking, Lovable-facturen.
@@ -191,5 +197,73 @@ describe("openbare ingangen blijven binnen één bedrijf", () => {
     expect(sql).toMatch(/i\.tenant_id = \(SELECT public\.default_tenant_id\(\)\)/);
     expect(sql).toMatch(/WHERE email=v_email AND tenant_id=v_tenant/);
     expect(sql).not.toMatch(/\bDROP\b|\bGRANT\b|CREATE POLICY/i);
+  });
+});
+
+describe("een tweede bedrijf neemt niets over van het eerste", () => {
+  const src = path.resolve(__dirname, "..");
+  const read = (rel: string) => readFileSync(path.join(src, rel), "utf8");
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+    const file = path.join(dir, name);
+    return statSync(file).isDirectory() ? walk(file) : [file];
+  });
+
+  it("bedrijfsgegevens van een ander bedrijf vallen nooit terug op die van Riory", () => {
+    const own = companyProfile({ profile_fallback: false, company_name: "Fictief bv", company_vat: "BE0123456789", company_street: "Proefstraat" });
+    expect(own).toEqual({ street: "Proefstraat", houseNumber: "", postalCode: "", city: "", email: "", website: "", phone: "", ownBrand: { name: "Fictief bv", vat: "BE0123456789" } });
+    expect(JSON.stringify(own)).not.toMatch(/Natveld|Bilzen|riory/i);
+    // Het eerste bedrijf behoudt zijn terugval exact.
+    expect(companyProfile({ company_street: "" })).toEqual(DEFAULT_COMPANY_PROFILE);
+    expect(companyProfile({ profile_fallback: true })).toEqual(DEFAULT_COMPANY_PROFILE);
+  });
+
+  it("een klantmail van een ander bedrijf draagt geen naam, logo, adres of btw-nummer van Riory", () => {
+    const html = brandedMailHtml("Beste klant\n\nUw afspraak is bevestigd.", undefined, null, null, companyProfile({ profile_fallback: false, company_name: "Fictief bv", company_vat: "BE0123456789", company_street: "Proefstraat", company_house_number: "1", company_postal_code: "1000", company_city: "Brussel", company_email: "info@fictief.example" }));
+    expect(html).toContain("Fictief bv");
+    expect(html).toContain("info@fictief.example");
+    expect(html).not.toMatch(/riory|0840|Natveld|Bilzen/i);
+  });
+
+  it("elke lezing van bedrijfsgegevens met een kolomlijst vraagt ook of terugval is toegelaten", () => {
+    const files = walk(path.join(src, "lib")).concat(walk(path.join(src, "components"))).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f));
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      for (const m of text.matchAll(/from\(["']settings["']\)\s*\.select\(["']([^"']+)["']\)/g)) {
+        if (/company_street/.test(m[1] as string)) expect(m[1], file).toMatch(/profile_fallback/);
+      }
+    }
+  });
+
+  it("bestanden van een ander bedrijf krijgen een eigen map; die van het eerste bedrijf houden hun pad", () => {
+    expect(tenantStoragePath({ id: A, isHome: true }, "abc/foto.jpg")).toBe("abc/foto.jpg");
+    expect(tenantStoragePath({ id: B, isHome: false }, "abc/foto.jpg")).toBe(`t/${B}/abc/foto.jpg`);
+  });
+
+  it("tijdklok, loonverwerking, Lovable-facturen en Simpla zijn op de server alleen voor het eerste bedrijf", () => {
+    const files = walk(path.join(src, "lib")).map((f) => path.relative(src, f).split(path.sep).join("/"))
+      .filter((rel) => /^lib\/(tikklok|payroll|vendor-invoice)\/.*\.functions\.ts$/.test(rel) || /^lib\/(simpla-[a-z-]+|intervention-map)\.functions\.ts$/.test(rel));
+    expect(files.length).toBeGreaterThan(10);
+    for (const rel of files) {
+      const text = read(rel);
+      const all = text.match(/\.middleware\(\[requireSupabaseAuth/g)?.length ?? 0;
+      const guarded = text.match(/\.middleware\(\[requireSupabaseAuth, requireHomeTenant/g)?.length ?? 0;
+      expect(guarded, rel).toBe(all);
+    }
+  });
+
+  it("een nieuw bedrijf start zonder de onderdelen die op Riory-koppelingen of -teksten draaien", () => {
+    expect([...disabledModules(DEFAULT_LOCKED_MODULES)].sort()).toEqual(["boekhouding", "contracten", "interventiekaart", "loon", "medewerkers", "nieuwsbrieven"]);
+  });
+
+  it("de afschermingsmigratie houdt verwijzingen, bestanden en automatische koppelingen binnen één bedrijf", () => {
+    const sql = read("../drizzle/migrations/0191_tenant_hardening.sql");
+    expect(sql).toMatch(/CREATE TRIGGER ab_same_tenant BEFORE INSERT OR UPDATE/);
+    expect(sql).toMatch(/Gegevens kunnen niet naar een ander bedrijf verhuizen/);
+    expect(sql).toMatch(/CREATE POLICY tenant_isolation ON storage\.objects AS RESTRICTIVE/);
+    expect(sql).toMatch(/CREATE POLICY home_only ON public\./);
+    expect(sql).toMatch(/ON CONFLICT\(tenant_id,identity_key\)/);
+    expect(sql).toMatch(/w\.tenant_id = public\.current_tenant_id\(\)/);
+    expect(sql).toMatch(/IF NOT public\.is_platform_admin\(\) THEN RAISE EXCEPTION/);
+    expect(sql).not.toMatch(/DROP TABLE|DROP COLUMN|TRUNCATE|DROP POLICY/i);
   });
 });

@@ -1,3 +1,4 @@
+import { storagePathForMe } from "@/lib/my-tenant";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -29,7 +30,7 @@ export function WorkOrderVideos({ workOrderId, customerId, hasEmail }: { workOrd
     for (const f of Array.from(files)) {
       if (!f.type.startsWith("video/")) { toast.error(`${f.name}: kies een videobestand`); continue; }
       const ext = (f.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
-      const path = `${workOrderId}/${crypto.randomUUID()}.${ext}`;
+      const path = await storagePathForMe(`${workOrderId}/${crypto.randomUUID()}.${ext}`);
       const { error } = await supabase.storage.from(BUCKET).upload(path, f, { contentType: f.type });
       if (error) { toast.error(`${f.name} uploaden mislukt`); continue; }
       try {

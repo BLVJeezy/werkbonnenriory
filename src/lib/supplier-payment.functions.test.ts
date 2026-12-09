@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@tanstack/react-start', () => ({ createServerFn: () => { const b = { middleware: () => b, inputValidator: () => b, handler: (fn: unknown) => fn }; return b; } }));
 vi.mock('@/integrations/supabase/auth-middleware', () => ({ requireSupabaseAuth: {} }));
+vi.mock('@/lib/home-tenant.middleware', () => ({ requireHomeTenant: {} }));
 import { updatePurchaseInvoice } from './purchase-invoices.functions';
 import { saveSupplier } from './suppliers.functions';
 

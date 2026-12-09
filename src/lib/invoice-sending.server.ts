@@ -83,14 +83,16 @@ export async function sendOne(supabase: any, inv: any) {
   try {
     const d = await pdfData(supabase, inv);
     const { data: s } = await ownSettings(supabase.from("settings").select("peppol_active")).maybeSingle();
-    const peppolActive = Boolean(s?.peppol_active);
+    // Peppol en de boekhoudkopie lopen over de koppelingen van het eerste bedrijf; een ander bedrijf verstuurt alleen zijn eigen klantmail.
+    const home = await (await import("@/lib/tenant.server")).isHomeTenant(inv.tenant_id);
+    const peppolActive = home ? Boolean(s?.peppol_active) : true;
     const label = inv.kind === "creditnota" ? "Creditnota" : "Factuur";
     const { createInvoicePdf } = await import("@/lib/invoice-pdf");
     const pdf = b64(await createInvoicePdf(d));
     const { invoiceUbl } = await import("@/lib/invoice-ubl");
     const receiverId = peppolIdFromVat(d.customer.vatNumber);
     const peppyrusKey = process.env['PEPPYRUS_API_KEY'];
-    const senderId = peppolActive && receiverId && !inv.peppol_sent_at && peppyrusKey ? await peppyrusSenderId(peppyrusKey) : SENDER_PEPPOL_ID;
+    const senderId = !home ? (peppolIdFromVat(d.company.vat) ?? "") : peppolActive && receiverId && !inv.peppol_sent_at && peppyrusKey ? await peppyrusSenderId(peppyrusKey) : SENDER_PEPPOL_ID;
     const ubl = b64(new TextEncoder().encode(invoiceUbl(d, { senderId, receiverId, pdfBase64: pdf, creditNote: inv.kind === "creditnota" })));
     await deliverInvoice({
       customer: d.customer, pdfSent: Boolean(inv.pdf_sent_at), okiokiSent: Boolean(inv.okioki_sent_at), peppolActive,
@@ -113,7 +115,7 @@ export async function sendOne(supabase: any, inv: any) {
     });
     // Peppol leg: only for Belgian VAT customers, once (peppol_sent_at), and never blocks the mail that already went out.
     let peppolNote: string | null = null;
-    if (peppolActive && receiverId && !inv.peppol_sent_at) {
+    if (home && peppolActive && receiverId && !inv.peppol_sent_at) {
       try {
         if (!peppyrusKey) throw new Error('Peppyrus-sleutel ontbreekt');
         const credit = inv.kind === 'creditnota';

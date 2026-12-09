@@ -1,6 +1,7 @@
 import { afterEach, expect,it,vi } from 'vitest';
 vi.mock('@tanstack/react-start',()=>({createServerFn:()=>{const b={middleware:()=>b,handler:(fn:unknown)=>fn,inputValidator:()=>b};return b}}));
 vi.mock('@/integrations/supabase/auth-middleware',()=>({requireSupabaseAuth:{}}));
+vi.mock('@/lib/home-tenant.middleware', () => ({ requireHomeTenant: {} }));
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
 it('retains project addresses when Simpla connection fails',async()=>{
  vi.stubEnv('SIMPLA_API_TOKEN','test');vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new Error('connection')));

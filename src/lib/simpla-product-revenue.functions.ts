@@ -1,3 +1,4 @@
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import { fetchAll } from "./fetch-all";
 
 /** Alleen-lezen: Simpla-verkooplijnen voor de dashboardtegels. Schrijft niets weg, ook niet naar de boekhouding. */
 export const simplaDashboardProducts = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((i) => z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(i))
   .handler(async ({ data, context }) => {
     const { data: admin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });

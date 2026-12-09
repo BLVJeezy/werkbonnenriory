@@ -1,3 +1,4 @@
+import { storagePathForMe } from "@/lib/my-tenant";
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ImagePlus, X } from "lucide-react";
@@ -35,7 +36,7 @@ export function ProductPhotoEditor({ value: storedPaths, onChange, title = "Prod
       for (const file of Array.from(files)) {
         if (!["image/jpeg", "image/png"].includes(file.type)) throw new Error("Gebruik JPG- of PNG-foto’s.");
         if (file.size > 5 * 1024 * 1024) throw new Error("Deze foto is te groot (maximaal 5 MB).");
-        const path = `${crypto.randomUUID()}.${file.type === "image/png" ? "png" : "jpg"}`;
+        const path = await storagePathForMe(`${crypto.randomUUID()}.${file.type === "image/png" ? "png" : "jpg"}`);
         const { error } = await supabase.storage.from(PRODUCT_PHOTO_BUCKET).upload(path, file, { contentType: file.type });
         if (error) throw error;
         added.push(path);

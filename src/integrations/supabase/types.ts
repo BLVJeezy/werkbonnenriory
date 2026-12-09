@@ -4233,6 +4233,7 @@ export type Database = {
           ponto_client_ciphertext: string | null
           ponto_last_sync: string | null
           portal_automations: NonNullable<Json>
+          profile_fallback: boolean
           tenant_id: string | null
           terms_text: string | null
         }
@@ -4267,6 +4268,7 @@ export type Database = {
           ponto_client_ciphertext?: string | null
           ponto_last_sync?: string | null
           portal_automations?: NonNullable<Json>
+          profile_fallback?: boolean
           tenant_id?: string | null
           terms_text?: string | null
         }
@@ -4300,6 +4302,7 @@ export type Database = {
           ponto_client_ciphertext?: string | null
           ponto_last_sync?: string | null
           portal_automations?: NonNullable<Json>
+          profile_fallback?: boolean
           tenant_id?: string | null
           terms_text?: string | null
         }
@@ -4571,6 +4574,8 @@ export type Database = {
           contact_email: string
           created_at: string
           id: string
+          is_home: boolean
+          locked_modules: string[]
           name: string
           note: string
           status: string
@@ -4580,6 +4585,8 @@ export type Database = {
           contact_email?: string
           created_at?: string
           id?: string
+          is_home?: boolean
+          locked_modules?: string[]
           name: string
           note?: string
           status?: string
@@ -4588,6 +4595,8 @@ export type Database = {
           contact_email?: string
           created_at?: string
           id?: string
+          is_home?: boolean
+          locked_modules?: string[]
           name?: string
           note?: string
           status?: string
@@ -7046,6 +7055,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      home_tenant_id: { Args: Record<PropertyKey, never>; Returns: string }
       ingest_purchase_document: {
         Args: { p_attachment_key?: string; p_document: Json }
         Returns: Json
@@ -7073,6 +7083,15 @@ export type Database = {
         Returns: string
       }
       my_technician_id: { Args: Record<PropertyKey, never>; Returns: string }
+      my_tenant: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          is_home: boolean
+          locked_modules: string[]
+          name: string
+        }[]
+      }
       next_invoice_number: { Args: Record<PropertyKey, never>; Returns: string }
       next_quote_number: { Args: Record<PropertyKey, never>; Returns: string }
       next_tenant_number: {
@@ -7096,6 +7115,27 @@ export type Database = {
           work_notes: string
           work_order_id: string
         }[]
+      }
+      platform_create_tenant: {
+        Args: { p_contact_email: string; p_name: string }
+        Returns: string
+      }
+      platform_tenants: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          contact_email: string
+          created_at: string
+          id: string
+          is_home: boolean
+          locked_modules: string[]
+          logins: number
+          name: string
+          status: string
+        }[]
+      }
+      platform_update_tenant: {
+        Args: { p_id: string; p_locked_modules: string[]; p_status: string }
+        Returns: undefined
       }
       reconcile_purchase_payment: {
         Args: {
@@ -7180,6 +7220,7 @@ export type Database = {
         }
         Returns: number
       }
+      storage_rel_name: { Args: { p_name: string }; Returns: string }
       tech_reopen_work_order: { Args: { _id: string }; Returns: undefined }
       tk_import_snapshot: { Args: { p_data: Json }; Returns: Json }
       tk_record_employee_incident: {

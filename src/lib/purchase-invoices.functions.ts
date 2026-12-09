@@ -1,3 +1,4 @@
+import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizePurchaseInvoice, type ParsedPurchaseInvoice } from "@/lib/purchase-invoice";
@@ -27,7 +28,7 @@ export const importPurchaseInvoices = createServerFn({ method: "POST" })
     if (!key) throw new Error("Koppel eerst de mailbox boekhouding@riory.be bij Facturen");
     const { importPurchaseInvoicesFromMail } = await import("@/lib/purchase-import.server");
     const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
-    return importPurchaseInvoicesFromMail(supabaseAdmin, key, lovableKey);
+    return importPurchaseInvoicesFromMail(supabaseAdmin, key, lovableKey, await (await import("@/lib/tenant.server")).storagePrefixForUser(context.userId));
   });
 
 /** Admin corrects the parsed values before approving. */
@@ -210,7 +211,7 @@ export const attachPurchasePdf = createServerFn({ method: 'POST' })
     if (error || !row) throw new Error('Factuur niet gevonden');
     const bytes = Uint8Array.from(atob(data.base64), c => c.charCodeAt(0));
     if (new TextDecoder().decode(bytes.slice(0,5)) !== '%PDF-') throw new Error('Geen geldig PDF-bestand');
-    const path = `${data.id}/${crypto.randomUUID()}.pdf`;
+    const path = `${await (await import('./tenant.server')).storagePrefixForUser(context.userId)}${data.id}/${crypto.randomUUID()}.pdf`;
     const storage = context.supabase.storage.from('aankoopfacturen');
     const { error: uploadError } = await storage.upload(path, bytes, { contentType: 'application/pdf' });
     if (uploadError) throw new Error('PDF opslaan mislukt');
@@ -233,7 +234,7 @@ export const importReceipt = createServerFn({ method: 'POST' }).middleware([requ
     const { data: existing } = await context.supabase.from('purchase_invoices').select('id').eq('upload_hash', hash).maybeSingle();
     if (existing) return { id: existing.id, duplicate: true, unread: false };
     const ext = data.mime === 'application/pdf' ? 'pdf' : data.mime.split('/')[1];
-    const path = `tickets/${crypto.randomUUID()}.${ext}`;
+    const path = `${await (await import('./tenant.server')).storagePrefixForUser(context.userId)}tickets/${crypto.randomUUID()}.${ext}`;
     const storage = context.supabase.storage.from('aankoopfacturen');
     const { error: uploadError } = await storage.upload(path, bytes, { contentType: data.mime });
     if (uploadError) throw new Error('Origineel document opslaan mislukt');
@@ -262,7 +263,7 @@ export const importReceipt = createServerFn({ method: 'POST' }).middleware([requ
 
 /** Reads unpaid purchase bills from Simpla (read-only API) and adds new ones for admin review. */
 export const importPurchasesFromSimpla = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
     await assertAdmin(context);
     const token = process.env['SIMPLA_API_TOKEN'];

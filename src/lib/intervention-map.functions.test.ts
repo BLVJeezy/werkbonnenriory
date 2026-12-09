@@ -3,6 +3,7 @@ vi.mock('@tanstack/react-start', () => ({ createServerFn: () => {
   const builder = { middleware: () => builder, inputValidator: () => builder, handler: (fn: unknown) => fn }; return builder;
 } }));
 vi.mock('@/integrations/supabase/auth-middleware', () => ({ requireSupabaseAuth: {} }));
+vi.mock('@/lib/home-tenant.middleware', () => ({ requireHomeTenant: {} }));
 import { getInterventionPage, getSimplaMapLocations, saveInterventionCoordinates, geocodeInterventionBatch } from './intervention-map.functions';
 const read = getInterventionPage as unknown as (args: unknown) => Promise<unknown>;
 const save = saveInterventionCoordinates as unknown as (args: unknown) => Promise<unknown>;
