@@ -12,6 +12,7 @@ export type PilotTable = (typeof PILOT_TABLES)[number];
 
 export const PILOT_RPCS = [
   "company_update_profile",
+  "company_set_newsletter_provider",
   "company_set_member",
   "company_save_customer",
   "company_save_activity",

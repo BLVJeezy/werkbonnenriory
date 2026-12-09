@@ -1,5 +1,5 @@
 import { SearchableSelect } from "@/components/SearchableSelect";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { LoaderCircle, Search } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,12 +49,31 @@ import {
   type CustomerSector,
 } from "@/lib/customer-categories";
 import { useMarketingAccess, useRole } from "@/lib/use-role";
+import { useDisabledModules } from "@/lib/use-modules";
+import { customerSection } from "@/lib/customer-section";
+import { Syndici } from "./syndici";
 
 export const Route = createFileRoute("/_authenticated/klanten")({
-  validateSearch: (search: Record<string, unknown>): { q?: string } => (typeof search["q"] === "string" && search["q"] ? { q: search["q"] } : {}),
+  validateSearch: (search: Record<string, unknown>): { q?: string; tab?: "syndici" } => ({ ...(typeof search["q"] === "string" && search["q"] ? { q: search["q"] } : {}), ...(search["tab"] === "syndici" ? { tab: "syndici" as const } : {}) }),
   head: () => ({ meta: [{ title: "Klanten — Riory Werkbonnen" }, { name: "description", content: "Opgeslagen klanten van Riory, met Excel-import." }, { property: "og:title", content: "Klanten — Riory Werkbonnen" }, { property: "og:description", content: "Opgeslagen klanten van Riory, met Excel-import." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
-  component: Klanten,
+  component: KlantenPage,
 });
+
+function KlantenPage() {
+  const navigate = useNavigate();
+  const role = useRole();
+  const search = Route.useSearch();
+  const { disabled, ready } = useDisabledModules();
+  const section = customerSection(search.tab, role === "admin", !disabled.has("syndici"));
+  if (role === "admin" && !ready) return <p className="text-muted-foreground">Laden…</p>;
+  return <div className="space-y-5">
+    {role === "admin" && <nav className="flex gap-2" aria-label="Klanten en syndici">
+      <Button variant={section === "klanten" ? "default" : "outline"} aria-pressed={section === "klanten"} onClick={() => void navigate({ to: "/klanten", search: {} })}>Klanten</Button>
+      {!disabled.has("syndici") && <Button variant={section === "syndici" ? "default" : "outline"} aria-pressed={section === "syndici"} onClick={() => void navigate({ to: "/klanten", search: { tab: "syndici" } })}>Syndici</Button>}
+    </nav>}
+    {section === "syndici" ? <Syndici /> : section === "uitgeschakeld" ? <p className="text-muted-foreground">Dit onderdeel is uitgeschakeld.</p> : <Klanten />}
+  </div>;
+}
 
 const FIELDS: { key: keyof CustomerRow; label: string; className: string }[] = [
   { key: "name", label: "Naam", className: "min-w-48 flex-1" },

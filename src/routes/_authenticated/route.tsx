@@ -275,12 +275,6 @@ function Layout() {
                 <Users className="h-4 w-4 shrink-0" />
                 {navLabel("Klanten", isMobile)}
               </Link>
-              {shown("/syndici") && (
-                <Link to="/syndici" className={navCls} activeProps={active} title="Syndici">
-                  <Building2 className="h-4 w-4 shrink-0" />
-                  {navLabel("Syndici", isMobile)}
-                </Link>
-              )}
               {shown("/fotos") && (
                 <Link to="/fotos" className={navCls} activeProps={active} title="Foto's">
                   <Camera className="h-4 w-4 shrink-0" />

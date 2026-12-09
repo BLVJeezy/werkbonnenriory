@@ -3524,7 +3524,9 @@ export type Database = {
           company_street: string | null
           company_vat: string
           company_website: string | null
+          dashboard_product_groups: string[] | null
           disabled_modules: string[]
+          document_layout: Json | null
           id: number
           insurance_report_ai_denial: Json | null
           invoice_prefix: string
@@ -3555,7 +3557,9 @@ export type Database = {
           company_street?: string | null
           company_vat?: string
           company_website?: string | null
+          dashboard_product_groups?: string[] | null
           disabled_modules?: string[]
+          document_layout?: Json | null
           id?: number
           insurance_report_ai_denial?: Json | null
           invoice_prefix?: string
@@ -3585,7 +3589,9 @@ export type Database = {
           company_street?: string | null
           company_vat?: string
           company_website?: string | null
+          dashboard_product_groups?: string[] | null
           disabled_modules?: string[]
+          document_layout?: Json | null
           id?: number
           insurance_report_ai_denial?: Json | null
           invoice_prefix?: string

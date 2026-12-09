@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import migration from "../../drizzle/pending/bedrijven_pilot.sql?raw";
+import newsletterSchema from "../../docs/pending/bedrijven-newsletter-provider.sql?raw";
 import { PILOT_RPCS, PILOT_TABLES, signInFailed, toPilotError, type PilotTransport } from "../lib/bedrijven/transport";
 
 /**
@@ -68,6 +69,7 @@ export async function createBzDb(): Promise<BzDb> {
   const db = new PGlite();
   await db.exec(bzBackend);
   await db.exec(migration);
+  await db.exec(newsletterSchema);
   await db.exec(bzSeed);
   // Eén verbinding: elke vraag wisselt van rol, dus ze lopen na elkaar.
   let queue: Promise<unknown> = Promise.resolve();

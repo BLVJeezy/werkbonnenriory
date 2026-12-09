@@ -6,6 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { companyAddressLine, companyProfile, type CompanyProfile } from "@/lib/company-profile";
 import { enterpriseNumber } from "@/lib/company-id";
+import { Textarea } from "@/components/ui/textarea";
+import { DocumentLayoutSettings } from "@/components/DocumentLayoutSettings";
+import { RIORY_LOGO_PNG_BASE64 } from "@/lib/riory-logo";
 
 type Patch = Database["public"]["Tables"]["settings"]["Update"];
 type Column = "company_street" | "company_house_number" | "company_postal_code" | "company_city" | "company_email" | "company_website" | "company_phone";
@@ -70,6 +73,13 @@ export function BedrijfInstellingen() {
         {ent ? <><dt className="text-muted-foreground">Ondernemingsnummer</dt><dd>{ent}</dd></> : null}
       </dl>
       <p className="text-sm text-muted-foreground">Btw-nummer, IBAN en BIC pas je aan bij Factuurinstellingen.</p>
+      <section className="space-y-3 border-t border-border pt-5">
+        <h2 className="text-base font-bold">Huisstijl en voorwaarden</h2>
+        <img src={`data:image/png;base64,${RIORY_LOGO_PNG_BASE64}`} alt="Riory-logo" className="h-16 w-auto max-w-full object-contain" />
+        <Label htmlFor="bedrijf-voorwaarden">Algemene voorwaarden</Label>
+        <Textarea id="bedrijf-voorwaarden" rows={8} defaultValue={s.terms_text ?? ""} onBlur={(event) => { if (event.target.value !== (s.terms_text ?? "")) void save({ terms_text: event.target.value || null }); }} />
+      </section>
+      <DocumentLayoutSettings />
     </section>
   );
 }

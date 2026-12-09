@@ -8,7 +8,8 @@ import { invoiceVatNotices } from './invoice-vat-notices';
 import { invoicePaymentReference } from './invoice-payment-reference';
 import { buildSepaQr } from './sepa-qr';
 import { splitLineText } from './line-text';
-import { supplierFooterLine } from './company-id';
+import { supplierFooterLines } from './company-id';
+import { documentLayout, type DocumentLayout } from './document-layout';
 import QRCode from 'qrcode';
 
 export type InvoicePdfData = {
@@ -21,6 +22,7 @@ export type InvoicePdfData = {
   reference?: string;
   /** Free explanation written by the admin, shown under the totals. */
   note?: string | null;
+  layout?: DocumentLayout;
 };
 
 const W = 595.28, H = 841.89, M = 48;
@@ -29,6 +31,7 @@ const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("nl-BE
 
 /** Worker-compatible invoice PDF in the riory.be style, with the general terms appended on their own pages. */
 export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
+  const layout = documentLayout(d.layout);
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -49,10 +52,15 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   let y = 0;
   const chrome = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
-    const lw = first ? 160 : 100, lh = lw * (logo.height / logo.width);
+    const lw = first ? layout.logoWidth : 100, lh = lw * (logo.height / logo.width);
     page.drawImage(logo, { x: M, y: H - 30 - lh, width: lw, height: lh });
     page.drawRectangle({ x: 0, y: 0, width: W, height: 34, color: ink });
-    page.drawText(pr(supplierFooterLine(d.company)), { x: M, y: 13, size: 8, font, color: white });
+    const footer = supplierFooterLines(d.company, layout.footerLines);
+    footer.forEach((line, index) => {
+      const text = pr(line);
+      const size = layout.footerLines === 1 ? 8 : Math.min(8, 8 * (W - 2 * M) / Math.max(1, font.widthOfTextAtSize(text, 8)));
+      page.drawText(text, { x: M, y: layout.footerLines === 1 ? 13 : 21 - index * 11, size, font, color: white });
+    });
     y = first ? H - 120 : H - 80;
   };
   const ensure = (h: number) => { if (y - h < 56) { page = doc.addPage([W, H]); chrome(false); } };

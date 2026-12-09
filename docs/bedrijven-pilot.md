@@ -214,3 +214,12 @@ De backend gebruikt dan de afgeschermde platformintake; de browser krijgt nooit
 platformcredentials. Alleen een geverifieerde winkel- en factuurstatus mag bij
 toekomstige live activering een echte factuur opleveren. De huidige demo
 bundelt uitsluitend fictieve gegevens en hoort niet in het live artefact.
+
+## Nieuwsbriefdienst per bedrijf — voorbereid, niet aangesloten
+
+- Iedere zaakvoerder kiest zelfstandig Geen dienst, Brevo, Mailchimp, MailerLite of Andere dienst bij Instellingen.
+- De keuze is geen verbinding en activeert geen verzending; er worden nergens sleutels opgeslagen of uitschrijvingen overgenomen.
+- `docs/pending/bedrijven-newsletter-provider.sql` is een aanvullend script ná de basispilot, uitsluitend voor de aparte bedrijvenbackend. Het weigert de Riory-database en is niet live toegepast.
+- Schrijven gebeurt via de owner-gecontroleerde `company_set_newsletter_provider`; planner, uitvoerder en zaakvoerder van een ander bedrijf krijgen geen toegang.
+- Getest met twee verzonnen bedrijven: elk kiest een eigen dienst en leest die terug nadat het andere bedrijf een andere dienst koos. De lokale demo gebruikte de echte PGlite-bestanden via browsernetwerkvervanging omdat de devserver ze buiten zijn bestandenlijst aantrof; geen bedrijfsantwoorden of functies nagebootst, geen externe verzoeken.
+- De Zinspiratie-proefexport is gecontroleerd, niet geïmporteerd; zie `docs/zinspiratie-proefexport-controle.md` voor de vereiste volledige bestemming.

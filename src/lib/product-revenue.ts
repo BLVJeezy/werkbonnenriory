@@ -23,3 +23,9 @@ export function productRevenue(lines: ProductLine[], groups = PRODUCT_GROUPS) {
     };
   });
 }
+
+/** Only choose which existing groups are displayed; classification and totals remain unchanged. */
+export function visibleProductGroups(raw: unknown): ProductGroup[] {
+  if (!Array.isArray(raw)) return PRODUCT_GROUPS;
+  return PRODUCT_GROUPS.filter((group) => raw.includes(group.key));
+}

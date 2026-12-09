@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { setDocumentMode, updateCompany, type DocumentMode } from "@/lib/bedrijven/api";
+import { setDocumentMode, setNewsletterProvider, updateCompany, type DocumentMode } from "@/lib/bedrijven/api";
+import { NEWSLETTER_PROVIDERS, newsletterProvider } from "@/lib/bedrijven/newsletter-provider";
 import { canOpen, deliveryNoteLabel, MODE_LABEL, workOrderLabel } from "@/lib/bedrijven/rules";
 import { useCompany, usePilot, useSave } from "./context";
 import { Field, inputClass, NoAccess, Panel } from "./parts";
@@ -18,6 +19,8 @@ export function SettingsScreen() {
   const [deliveryPrefix, setDeliveryPrefix] = useState(company.delivery_note_prefix);
   const [shopOrders, setShopOrders] = useState(company.shop_orders_enabled);
   const [savingDocuments, setSavingDocuments] = useState(false);
+  const [provider, setProvider] = useState(newsletterProvider(company.newsletter_provider));
+  const [savingProvider, setSavingProvider] = useState(false);
   if (!canOpen(role, "instellingen")) return <NoAccess />;
 
   const submit = async (event: FormEvent) => {
@@ -64,6 +67,13 @@ export function SettingsScreen() {
         <label className="flex items-center gap-2"><input type="checkbox" checked={shopOrders} onChange={(e) => setShopOrders(e.target.checked)} />Webshopbestellingen tonen</label>
         <p className="text-sm text-muted-foreground">Geen webshopverbinding of verzending. Ingelezen bestellingen maken hoogstens een conceptfactuur aan.</p>
         <Button type="submit" disabled={savingDocuments}>Documentkeuze bewaren</Button>
+      </form>
+    </Panel>
+    <Panel title="Nieuwsbriefdienst">
+      <form className="space-y-3" onSubmit={async (event) => { event.preventDefault(); if (savingProvider) return; setSavingProvider(true); try { if (await save(() => setNewsletterProvider(transport, company.id, provider), "Nieuwsbriefkeuze bewaard")) await queryClient.invalidateQueries({ queryKey: ["bedrijven", "sessie"] }); } finally { setSavingProvider(false); } }}>
+        <Field label="Dienst voor dit bedrijf"><select aria-label="Dienst voor dit bedrijf" className={inputClass} value={provider} disabled={savingProvider} onChange={(event) => setProvider(newsletterProvider(event.target.value))}>{NEWSLETTER_PROVIDERS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></Field>
+        <p className="text-sm text-muted-foreground">Nog niet gekoppeld. Er worden geen nieuwsbrieven verstuurd.</p>
+        <Button type="submit" disabled={savingProvider}>Keuze bewaren</Button>
       </form>
     </Panel>
   </>);

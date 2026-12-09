@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
@@ -16,7 +16,8 @@ import { addDays, format, parseISO } from "date-fns";
 import { computeTotals } from "@/lib/billing";
 import { totalSeconds } from "@/lib/time";
 import { productRevenue, type ProductLine } from "@/lib/product-revenue";
-import { PRODUCT_GROUPS } from "@/lib/product-revenue";
+import { PRODUCT_GROUPS, visibleProductGroups } from "@/lib/product-revenue";
+import { toast } from "sonner";
 import { appProductLines } from "@/lib/product-sales";
 import { fetchAll } from "@/lib/fetch-all";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,21 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 
 function Dashboard() {
   const role = useRole();
+  const qc = useQueryClient();
+  const [groupsBusy, setGroupsBusy] = useState(false);
+  const { data: groupSettings } = useQuery({ queryKey: ["dashboard-product-groups"], enabled: role === "admin", queryFn: async () => { const { data, error } = await supabase.from("settings").select("dashboard_product_groups").eq("id", 1).single(); if (error) throw error; return data; } });
+  const groups = visibleProductGroups(groupSettings?.dashboard_product_groups);
+  const chooseGroup = async (key: string, on: boolean) => {
+    const selected = new Set(groups.map((group) => group.key));
+    if (on) selected.add(key); else selected.delete(key);
+    setGroupsBusy(true);
+    try {
+      const { error } = await supabase.from("settings").update({ dashboard_product_groups: PRODUCT_GROUPS.map((group) => group.key).filter((value) => selected.has(value)) }).eq("id", 1);
+      if (error) throw error;
+      await qc.invalidateQueries({ queryKey: ["dashboard-product-groups"] });
+    } catch { toast.error("Productgroepen konden niet worden opgeslagen"); }
+    finally { setGroupsBusy(false); }
+  };
   const isEmployee = useIsEmployee();
   const navigate = useNavigate();
   const [currentDay, setCurrentDay] = useState(dashboardToday);
@@ -273,8 +289,12 @@ function Dashboard() {
         {simplaError && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Historische omzet ontbreekt: {simplaError}. De bedragen zijn onvolledig.</p>}
         {costError && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Kosten en marge zijn onvolledig: {costError}.</p>}
 
+        <details className="border-b border-border pb-3">
+          <summary className="cursor-pointer text-sm font-semibold">Productgroepen kiezen</summary>
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">{PRODUCT_GROUPS.map((group) => <label key={group.key} className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={groups.some((selected) => selected.key === group.key)} disabled={groupsBusy} onChange={(event) => void chooseGroup(group.key, event.target.checked)} />{group.label}</label>)}</div>
+        </details>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {productRevenue(prodLines).map((p) => (
+          {productRevenue(prodLines, groups).map((p) => (
             <div key={p.key} className="flex flex-col justify-between rounded-lg border border-border/80 bg-muted/25 p-3.5">
               <div>
                 <div className="flex items-baseline justify-between gap-2">

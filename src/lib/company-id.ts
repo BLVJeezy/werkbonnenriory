@@ -15,3 +15,13 @@ export const supplierFooterLine = (company: { name: string; vat: string; profile
     .filter(Boolean)
     .join("  -  ");
 };
+
+export function supplierFooterLines(company: Parameters<typeof supplierFooterLine>[0], lines: 1 | 2 = 1): string[] {
+  if (lines === 1) return [supplierFooterLine(company)];
+  const p = company.profile ?? DEFAULT_COMPANY_PROFILE;
+  const ent = enterpriseNumber(company.vat);
+  return [
+    [company.name, companyAddressLine(p)].filter(Boolean).join("  -  "),
+    [company.vat, ent ? `Ondernemingsnummer ${ent}` : "", p.email, p.website].filter(Boolean).join("  -  "),
+  ];
+}

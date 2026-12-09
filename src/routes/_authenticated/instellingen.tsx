@@ -33,7 +33,7 @@ function Instellingen() {
           <TabsTrigger value="onderdelen">Onderdelen</TabsTrigger>
           <TabsTrigger value="factuur">Factuurinstellingen</TabsTrigger>
           <TabsTrigger value="vestigingen">Vestigingen</TabsTrigger>
-          <TabsTrigger value="beheerders">Beheerders</TabsTrigger>
+          <TabsTrigger value="beheerders">Logins</TabsTrigger>
         </TabsList>
 
         <TabsContent value="ploegen" className="rounded-xl border border-border/90 bg-card p-4 shadow-xs sm:p-6">
@@ -55,6 +55,7 @@ function Instellingen() {
           <VestigingenBeheer />
         </TabsContent>
         <TabsContent value="beheerders" className="rounded-xl border border-border/90 bg-card p-4 shadow-xs sm:p-6">
+          <h2 className="mb-4 text-base font-bold">Riory — beheerders</h2>
           <AdminUsers />
         </TabsContent>
       </Tabs>

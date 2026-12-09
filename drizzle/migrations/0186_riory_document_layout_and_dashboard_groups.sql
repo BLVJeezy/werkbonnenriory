@@ -1,0 +1,5 @@
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS document_layout jsonb, ADD COLUMN IF NOT EXISTS dashboard_product_groups text[];
+ALTER TABLE public.settings ADD CONSTRAINT settings_dashboard_product_groups_known CHECK (dashboard_product_groups IS NULL OR dashboard_product_groups <@ ARRAY['cam32','cam75','cam125','septisch','regenput','riostop']::text[]);
+ALTER TABLE public.settings ADD CONSTRAINT settings_document_layout_valid CHECK (document_layout IS NULL OR (jsonb_typeof(document_layout) = 'object' AND document_layout->>'logoWidth' IN ('140','160') AND document_layout->>'footerLines' IN ('1','2')));
+COMMENT ON COLUMN public.settings.document_layout IS 'Optional approved invoice presentation only. NULL retains existing Riory rendering; never changes monetary values or stored deliveries.';
+COMMENT ON COLUMN public.settings.dashboard_product_groups IS 'Visible existing revenue group keys only; NULL retains all groups. Does not alter accounting calculations or historical data.';

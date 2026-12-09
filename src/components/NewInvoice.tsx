@@ -4,10 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { allCustomers } from "@/lib/customers";
+import { allCustomers, type CustomerRow } from "@/lib/customers";
 import { euro } from "@/lib/billing";
 import { vatRateForCustomer } from "@/lib/vat-number";
-import { activityLineValues, buildManualCreditNote, buildManualInvoice, groupInvoiceLines, lineTotals, splitTravelLine, travelKmLine, type InvoiceLine } from "@/lib/invoice";
+import { activityLineValues, buildManualCreditNote, buildManualInvoice, groupInvoiceLines, lineTotals, shippingLine, splitTravelLine, travelKmLine, type InvoiceLine } from "@/lib/invoice";
 import { formatAddress } from "@/lib/address";
 import { quoteDistance } from "@/lib/distance.functions";
 import { createManualInvoice, updateInvoice } from "@/lib/invoices.functions";
@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CustomerPicker } from "@/components/CustomerPicker";
 import { SearchSelect } from "@/components/SearchSelect";
+import { QuickCustomer } from "@/components/QuickCustomer";
 
 type Line = { kind: "line"; title: string; detail: string; quantity: string; unit: string; unitPrice: string; vatRate: string; discount: string };
 type Title = { kind: "title"; title: string; hidePrice: boolean };
@@ -126,9 +127,9 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
     if (await computeKm(c)) setKmOn(true);
   }
 
-  function chooseCustomer(id: string) {
+  function chooseCustomer(id: string, created?: CustomerRow) {
     setCustomerId(id);
-    const c = customers.find((x) => x.id === id);
+    const c = created ?? customers.find((x) => x.id === id);
     if (!c) return;
     // BE/NL-btw-nummer verlegt de heffing (0%); Nederlandse particulieren 21%; vrij beroep altijd 21%.
     const def = String(vatRateForCustomer(c.vat_number, 21, undefined, { postalCode: c.postal_code, vrijBeroep: !!c.vrij_beroep, defaultRate: c.default_vat_rate }));
@@ -184,8 +185,9 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
       <h3 className="text-lg font-black uppercase">{invoice ? `${docLabel} ${invoice.number} aanpassen` : copyFrom ? `Nieuwe factuur op basis van ${copyFrom.number}` : creditNote ? "Nieuwe creditnota" : "Nieuwe factuur"}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label>Klant{(invoice ?? copyFrom) ? ` (huidig: ${((invoice ?? copyFrom)!.customer as { name?: string })?.name ?? "—"})` : ""}</Label>
+          <Label>Klant{(invoice ?? copyFrom) ? ` (huidig: ${((invoice ?? copyFrom)?.customer as { name?: string })?.name ?? "—"})` : ""}</Label>
           <CustomerPicker customers={customers} value={customerId} placeholder={(invoice ?? copyFrom) ? "Andere klant kiezen (optioneel)…" : "Kies klant…"} onChange={chooseCustomer} />
+          <QuickCustomer onCreated={(customer) => chooseCustomer(customer.id, customer)} />
         </div>
         <div className="space-y-1">
           <Label>Betreft (referentie, optioneel)</Label>
@@ -232,6 +234,7 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setItems((ls) => [...ls, newLine()])}>+ Lijn toevoegen</Button>
           <Button variant="outline" size="sm" onClick={() => setItems((ls) => [...ls, { kind: "title", title: "", hidePrice: false }, newLine()])}>+ Titel toevoegen</Button>
+          {!creditNote && <Button variant="outline" size="sm" onClick={() => { const fee = shippingLine(0, Number(defaultVat)); setItems((ls) => [...ls, { ...newLine(), title: fee.description, quantity: String(fee.quantity), unit: fee.unit }]); }}>+ Verzendkosten</Button>}
         </div>
         <p className="text-xs text-muted-foreground">Lijnen onder een titel worden op de factuur samengeteld bij die titel.</p>
         <label className="flex flex-wrap items-center gap-2 text-sm font-bold">

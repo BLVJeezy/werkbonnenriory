@@ -38,3 +38,16 @@ Open, waiting on the owner:
 
 # Andere bedrijven — vraag naar overstap
 - [x] Voorwaarden nagekeken en toegelicht: aparte omgeving aansluiten, ontbrekende bedrijfsfuncties en proefimport controleren; nog geen betrouwbare overstapdatum.
+
+# Afgesproken ombouw — resterende uitvoering
+- [x] Klanten en Syndici samengebracht met behoud van kaarten, rechten, schakelaars en het oude /syndici-adres; Marketing krijgt geen syndicusbeheer.
+- [x] Productexport beperkt tot de gefilterde zichtbare productrijen; Riory heeft voorlopig geen voorraad, dus geen beginvoorraad of automatische voorraadwijziging geactiveerd.
+- [x] Facturen: nieuwe klant in het formulier, afzonderlijke verzendkosten en bevestigbare logo-/voettekstopmaak met PDF-voorbeeld en gevalideerde, onopgeslagen AI-voorstellen; oude verzonden documenten behouden.
+- [x] Bedrijf: huidige huisstijl/voorwaarden samengebracht en bestaand beheerdersoverzicht onder Logins; ploeglogins en rechten behouden.
+- [ ] Nieuwe instelbare mailafzenders nog niet aangesloten — blokkade: afzendercontrole met de bestaande eigenaarsmailbox is niet uitvoerbaar met de tijdelijke testlogin; huidige adressen en koppelingen blijven behouden.
+- [x] Dashboard: keuze uit zes bestaande productgroepen; alleen zichtbaarheid verandert, niet periode- of rekenregels.
+- [x] Nieuwsbriefdienst per apart bedrijf voorbereid; eigenaar kiest via afgeschermde functie, twee fictieve bedrijven lezen eigen keuzes terug. Aanvullend script docs/pending/bedrijven-newsletter-provider.sql hoort alleen in de aparte backend, is nergens live toegepast. Geen koppeling of verzending; Peppyrus en historische Simpla-uitlezing behouden.
+- [ ] Echte bedrijvenomgeving en verhuis — blokkade: geen ingestelde aparte backend/eigen adres; de huidige proefversie heeft geen volledige bestemming voor Zinspiratie-product, leverancier, voorraad en bedrijfsprofiel. Geen gedeeltelijke import of nieuwe tenant in Riory.
+- [x] Zinspiratie-export alleen-lezen gecontroleerd: 117 vermeldingen en alle 116 SHA-256-controles correct; 1 klant, 1 product, 1 leverancier, 2 voorraadbewegingen; bron ongewijzigd. Verslag: docs/zinspiratie-proefexport-controle.md.
+- [x] Schermcontrole met tijdelijke beheerder en Marketing; fictieve klant en testrechten verwijderd, niets verstuurd, geen factuur of instellingen opgeslagen. Alle 20 documentreferenties gelijk. Lokale bedrijvendemo gestopt.
+- [ ] Publicatie — wacht op uitdrukkelijk publicatieakkoord en beoordeling van de reeds eerder klaargezette, afzonderlijke tijdklok-/loonblokken.

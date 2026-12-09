@@ -12,6 +12,7 @@ import { PriceListActions } from "@/components/PriceListActions";
 import { ProductPhotoEditor, ProductPhotoGallery } from "@/components/ProductPhotos";
 import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
+import { downloadCsv, listCsv } from "@/lib/list-export";
 
 export const Route = createFileRoute("/_authenticated/producten")({
   head: () => ({ meta: [{ title: "Producten — Riory Werkbonnen" }, { name: "description", content: "Beheer de producten en materialen voor Riory-werkbonnen." }, { property: "og:title", content: "Producten — Riory Werkbonnen" }, { property: "og:description", content: "Beheer de producten en materialen voor Riory-werkbonnen." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -62,7 +63,7 @@ function Producten() {
         title="Producten"
         subtitle="Beheer materialen, prijzen, aliassen voor ploegen en productfoto’s."
         badge={<Badge variant="secondary" className="font-mono">{visible.length} / {data.length}</Badge>}
-        actions={<PriceListActions />}
+        actions={<><PriceListActions /><Button variant="outline" disabled={!sort.sorted.length} onClick={() => downloadCsv(`producten-${new Date().toISOString().slice(0, 10)}.csv`, listCsv(["Product", "Alias", "Omschrijving", "Eenheid", "Prijs excl. btw"], sort.sorted.map((p) => [p.name, p.alias, p.description, p.unit, Number(p.price)])))}>Exporteren</Button></>}
       />
 
       <form onSubmit={add} className="space-y-3 rounded-xl border border-border/90 bg-card p-4 shadow-xs">

@@ -161,7 +161,7 @@ function Fiche({
   );
 }
 
-function Syndici() {
+export function Syndici() {
   const qc = useQueryClient();
   const { data = [] } = useQuery({ queryKey: ["customers"], queryFn: () => allCustomers(supabase) });
   const { data: directory = [] } = useQuery({
