@@ -5,7 +5,7 @@ import type { NewsletterProvider } from "./newsletter-provider";
 /** Alle lees- en schrijfbewerkingen van de bedrijvenomgeving. Wie wat mag, beslist de database; dit bestand geeft alleen door. */
 export type CompanyRole = "owner" | "planner" | "technician";
 export type DocumentMode = "werkbonnen" | "leverbonnen" | "beide";
-export type Company = { id: string; name: string; org_number: string | null; work_order_prefix: string; document_mode: DocumentMode; delivery_note_prefix: string; shop_orders_enabled: boolean; newsletter_provider?: NewsletterProvider };
+export type Company = { id: string; name: string; org_number: string | null; work_order_prefix: string; document_mode: DocumentMode; delivery_note_prefix: string; shop_orders_enabled: boolean; newsletter_provider?: NewsletterProvider; modules_off?: unknown };
 export type Membership = { company: Company; role: CompanyRole; displayName: string };
 export type Member = { user_id: string; role: CompanyRole; display_name: string; active: boolean };
 export type Customer = {
@@ -46,7 +46,7 @@ export async function myMemberships(t: PilotTransport): Promise<Membership[]> {
   const userId = await t.auth.userId();
   if (!userId) return [];
   const [companies, members] = await Promise.all([
-    t.select<Company>("companies", { columns: "id,name,org_number,work_order_prefix,document_mode,delivery_note_prefix,shop_orders_enabled,newsletter_provider", order: [{ column: "name" }] }),
+    t.select<Company>("companies", { columns: "id,name,org_number,work_order_prefix,document_mode,delivery_note_prefix,shop_orders_enabled,newsletter_provider,modules_off", order: [{ column: "name" }] }),
     t.select<{ company_id: string; role: CompanyRole; display_name: string; active: boolean }>("company_members", {
       columns: "company_id,role,display_name,active", eq: { user_id: userId },
     }),

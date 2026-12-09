@@ -10,6 +10,9 @@ import { contentSecurityPolicy } from "./csp";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const src = path.resolve(here, "..");
+// Tweede, apart artefact: het platformbeheer (BEDRIJVEN_TARGET=beheer) met een eigen startpagina en eigen uitvoermap.
+const beheer = process.env["BEDRIJVEN_TARGET"] === "beheer";
+const root = beheer ? path.join(here, "beheer") : here;
 
 /** Alleen in het artefact: de browser zelf laat geen verzoek toe buiten het eigen adres en de eigen backend. */
 function csp(pilotUrl: string | undefined): Plugin {
@@ -26,7 +29,7 @@ export default defineConfig(({ mode }) => {
   // Alleen VITE_PILOT_*: instellingen van de bestaande app komen nooit in dit artefact, ook niet als ze in de omgeving staan.
   const env = loadEnv(mode, here, "VITE_PILOT_");
   return {
-    root: here,
+    root,
     envDir: here,
     envPrefix: "VITE_PILOT_",
     publicDir: path.join(here, "public"),
@@ -38,8 +41,8 @@ export default defineConfig(({ mode }) => {
       ],
     },
     optimizeDeps: { exclude: ["@electric-sql/pglite"] },
-    build: { outDir: path.resolve(src, "../dist/bedrijven"), emptyOutDir: true, sourcemap: false },
-    server: { port: 4173, strictPort: true },
-    preview: { port: 4174, strictPort: true },
+    build: { outDir: path.resolve(src, beheer ? "../dist/bedrijven-beheer" : "../dist/bedrijven"), emptyOutDir: true, sourcemap: false },
+    server: { port: beheer ? 4175 : 4173, strictPort: true },
+    preview: { port: beheer ? 4176 : 4174, strictPort: true },
   };
 });

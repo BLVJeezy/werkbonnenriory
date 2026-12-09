@@ -20,13 +20,15 @@ const REASON_TEXT: Record<PilotConfigReason, string> = {
 };
 
 /** Niets ingesteld bouwt een gesloten artefact; half of fout ingesteld wordt geweigerd, nooit stil gebouwd. */
-export function checkStandaloneEnv(env: PilotEnv): StandaloneEnvCheck {
+export function checkStandaloneEnv(env: PilotEnv, reservedOrigins: string[] = []): StandaloneEnvCheck {
   const given = [env.pilotUrl, env.pilotKey, env.pilotOrigins].map((v) => (v ?? "").trim());
   if (given.every((v) => !v)) return { mode: "closed" };
   if (given.some((v) => !v)) return { mode: "refused", problems: [REASON_TEXT.missing] };
   const origins = (env.pilotOrigins ?? "").split(",").map((o) => o.trim().replace(/\/+$/, "").toLowerCase()).filter(Boolean);
   const problems: string[] = [];
   for (const origin of origins) {
+    // Het platformbeheer deelt nooit een adres met de omgeving waar bedrijven zich aanmelden.
+    if (reservedOrigins.includes(origin)) problems.push(`${origin}: dit adres is van de bedrijvenomgeving`);
     const local = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
     if (!/^https:\/\/[^/]+$/.test(origin) && !local) problems.push(`${origin}: geen geldig adres (https://… zonder pad)`);
     const config = resolvePilotConfig(env, origin);
@@ -47,7 +49,11 @@ export const FORBIDDEN_TERMS = [
   "tikklok",
   "klantportaal",
   "boekhouding",
-  "nieuwsbrief",
+  // De eigen nieuwsbriefkeuze van een bedrijf mag; de nieuwsbriefschermen en -tabellen van de bestaande app niet.
+  "/nieuwsbrieven",
+  "nieuwsbrief/uitschrijven",
+  "newsletter_campaigns",
+  "newsletter_consent",
   "voorbeeld.test",
   "Fixture-wachtwoord",
   "pglite",
@@ -55,6 +61,9 @@ export const FORBIDDEN_TERMS = [
   "platform_add_member",
   "service_role",
 ] as const;
+
+/** Extra voor het artefact van de bedrijven: geen spoor van het platformbeheer. */
+export const COMPANY_ARTIFACT_FORBIDDEN = ["platform_admin_", "platform_admins", "platformbeheer"];
 
 export type ArtifactFile = { path: string; text: string };
 export type Finding = { path: string; problem: string };

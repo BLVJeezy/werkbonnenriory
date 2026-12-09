@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkStandaloneEnv, scanArtifact } from "../bedrijven-app/build-rules";
+import { checkStandaloneEnv, COMPANY_ARTIFACT_FORBIDDEN, scanArtifact } from "../bedrijven-app/build-rules";
 import { contentSecurityPolicy } from "../bedrijven-app/csp";
 
 const good = {
@@ -104,6 +104,23 @@ describe("los bouwdoel: bron", () => {
     expect(files).toContain("routes/bedrijven.tsx");
     expect(files).toContain("lib/bedrijven/client.ts");
     expect(files.some((f) => f.startsWith("test/") || f.startsWith("integrations/") || f.includes(".functions") || f.includes(".server"))).toBe(false);
+  });
+  it("het artefact van de bedrijven bevat niets van het platformbeheer", () => {
+    expect(reach("bedrijven-app/main.tsx").filter((f) => f.includes("platform") || f.includes("beheer"))).toEqual([]);
+    expect(scanArtifact([{ path: "index.html", text: "" }, { path: "assets/a.js", text: 'rpc("platform_admin_overview")' }], COMPANY_ARTIFACT_FORBIDDEN).map((f) => f.path)).toEqual(["assets/a.js"]);
+  });
+  it("de ingang van het platformbeheer bereikt alleen het beheer, geen schermen of tabellen van de bedrijven", () => {
+    const files = reach("bedrijven-app/beheer/main.tsx");
+    const ADMIN_ALLOWED = /^(bedrijven-app\/beheer\/(main|mount)\.tsx|components\/bedrijven\/(platform\/\w+|parts)\.tsx|components\/ui\/(button|sonner)\.tsx|lib\/bedrijven\/platform\/[\w-]+\.ts|lib\/bedrijven\/(api|config|legacy-hosts|modules|newsletter-provider|rules|transport)\.ts|lib\/utils\.ts|styles\.css)$/;
+    expect(files.filter((f) => !ADMIN_ALLOWED.test(f))).toEqual([]);
+    expect(files).toContain("lib/bedrijven/platform/client.ts");
+    expect(readFileSync(path.join(src, "lib/bedrijven/platform/client.ts"), "utf8")).not.toMatch(/\.from\(/);
+    expect(readFileSync(path.join(src, "bedrijven-app/beheer/index.html"), "utf8")).not.toMatch(/demo|riory|lovable|https?:\/\/(?!www\.w3\.org)/i);
+    expect(reach("bedrijven-app/beheer/demo.tsx")).toContain("test/bedrijven-db.ts");
+  });
+  it("het platformbeheer deelt geen adres met de bedrijven", () => {
+    expect(checkStandaloneEnv({ ...good, pilotOrigins: "https://beheer.voorbeeld.test" }, ["https://app.voorbeeld.test"]).mode).toBe("configured");
+    expect(checkStandaloneEnv(good, ["https://app.voorbeeld.test"]).mode).toBe("refused");
   });
   it("de testdatabase zit alleen achter de lokale demo", () => {
     expect(reach("bedrijven-app/demo.tsx")).toContain("test/bedrijven-db.ts");

@@ -1,4 +1,5 @@
 import type { CompanyRole, DeliveryNoteStatus, DocumentMode, ShopOrderStatus, WorkOrderStatus } from "./api";
+import { moduleEnabled, type CompanyModule } from "./modules";
 
 /** Weergaveregels van de bedrijvenomgeving. Ze bepalen alleen wat een scherm toont; de database beslist wat mag. */
 export const ROLE_LABEL: Record<CompanyRole, string> = { owner: "Zaakvoerder", planner: "Planner", technician: "Uitvoerder" };
@@ -12,11 +13,16 @@ const PAGES: Record<CompanyRole, PilotPage[]> = {
 };
 /** Welke onderdelen bij de documentkeuze van het bedrijf horen; de rest hangt alleen van de rol af. */
 const WORK_ORDER_PAGES: PilotPage[] = ["planning", "mijn-werk", "activiteiten"];
-export type CompanyDocuments = { document_mode: DocumentMode; shop_orders_enabled: boolean };
+export type CompanyDocuments = { document_mode: DocumentMode; shop_orders_enabled: boolean; modules_off?: unknown };
+/** Onderdeel dat het platformbeheer kan uitschakelen; pagina's zonder onderdeel blijven altijd beschikbaar. */
+const PAGE_MODULE: Partial<Record<PilotPage, CompanyModule>> = {
+  planning: "werkbonnen", "mijn-werk": "werkbonnen", activiteiten: "werkbonnen", leverbonnen: "leverbonnen", bestellingen: "bestellingen",
+};
 /** Zonder opgave: een bedrijf dat alleen met werkbonnen werkt, zonder webshop (de standaard). */
 const DEFAULT_DOCUMENTS: CompanyDocuments = { document_mode: "werkbonnen", shop_orders_enabled: false };
 const inUse = (page: PilotPage, d: CompanyDocuments) =>
-  page === "leverbonnen" ? d.document_mode !== "werkbonnen"
+  PAGE_MODULE[page] && !moduleEnabled(d.modules_off, PAGE_MODULE[page]) ? false
+    : page === "leverbonnen" ? d.document_mode !== "werkbonnen"
     : page === "bestellingen" ? d.shop_orders_enabled
     : WORK_ORDER_PAGES.includes(page) ? d.document_mode !== "leverbonnen" : true;
 export const pagesFor = (role: CompanyRole, d: CompanyDocuments = DEFAULT_DOCUMENTS): PilotPage[] => PAGES[role].filter((page) => inUse(page, d));

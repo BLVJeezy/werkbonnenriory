@@ -1,6 +1,9 @@
 import { PGlite } from "@electric-sql/pglite";
 import migration from "../../drizzle/pending/bedrijven_pilot.sql?raw";
 import newsletterSchema from "../../docs/pending/bedrijven-newsletter-provider.sql?raw";
+import platformSchema from "../../docs/pending/bedrijven-platform-admin.sql?raw";
+import { PLATFORM_RPCS } from "../lib/bedrijven/platform/transport";
+import type { PlatformTransport } from "../lib/bedrijven/platform/transport";
 import { PILOT_RPCS, PILOT_TABLES, signInFailed, toPilotError, type PilotTransport } from "../lib/bedrijven/transport";
 
 /**
@@ -19,6 +22,8 @@ export const bz = {
   both: "10000000-0000-4000-8000-0000000000c1",
   /** Heeft een login maar geen enkel lidmaatschap. */
   stranger: "10000000-0000-4000-8000-0000000000d1",
+  /** Platformbeheerder: geen lid van een bedrijf. */
+  platformAdmin: "10000000-0000-4000-8000-0000000000e1",
 } as const;
 
 export const bzAccounts: Record<string, string> = {
@@ -30,7 +35,9 @@ export const bzAccounts: Record<string, string> = {
   "uitvoerder@tuinaanleg-voorbeeld.test": bz.techB,
   "dubbel@voorbeeld.test": bz.both,
   "zonder-bedrijf@voorbeeld.test": bz.stranger,
+  "beheer@platform-voorbeeld.test": bz.platformAdmin,
 };
+export const BZ_PLATFORM_ADMIN_EMAIL = "beheer@platform-voorbeeld.test";
 export const BZ_PASSWORD = "Fixture-wachtwoord-1";
 
 export const bzBackend = `
@@ -49,6 +56,7 @@ INSERT INTO auth.users (id, email) VALUES ${Object.entries(bzAccounts).map(([ema
 SET ROLE service_role;
 SELECT public.platform_create_company('Dakwerken Voorbeeld', 'BE 0000.000.097', '${bz.ownerA}', 'Zaakvoerder A');
 SELECT public.platform_create_company('Tuinaanleg Voorbeeld', NULL, '${bz.ownerB}', 'Zaakvoerder B');
+INSERT INTO public.platform_admins (user_id, display_name) VALUES ('${bz.platformAdmin}', 'Beheerder Voorbeeld');
 RESET ROLE;
 `;
 
@@ -70,6 +78,7 @@ export async function createBzDb(): Promise<BzDb> {
   await db.exec(bzBackend);
   await db.exec(migration);
   await db.exec(newsletterSchema);
+  await db.exec(platformSchema);
   await db.exec(bzSeed);
   // Eén verbinding: elke vraag wisselt van rol, dus ze lopen na elkaar.
   let queue: Promise<unknown> = Promise.resolve();
@@ -119,6 +128,47 @@ const literal = (value: unknown): string => {
   if (typeof value === "object") return `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
   return `'${String(value).replaceAll("'", "''")}'`;
 };
+
+const testAuth = (onChange?: (user: string | null) => void) => {
+  let user: string | null = null;
+  const listeners = new Set<() => void>();
+  const change = (next: string | null) => {
+    user = next;
+    onChange?.(next);
+    listeners.forEach((l) => l());
+  };
+  const auth: PilotTransport["auth"] = {
+    userId: async () => user,
+    async signIn(email, password) {
+      const id = bzAccounts[email.toLowerCase()];
+      if (!id || password !== BZ_PASSWORD) throw signInFailed();
+      change(id);
+    },
+    async signOut() { change(null); },
+    onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+  };
+  return { auth, change, current: () => user };
+};
+
+/** Verbinding van het platformbeheer tegen de testdatabase: alleen de benoemde beheerfuncties, met de rol van de login. */
+export function createPlatformTestTransport(p: BzDb): PlatformTransport & { loginAs: (userId: string | null) => void } {
+  const session = testAuth();
+  return {
+    loginAs: session.change,
+    auth: session.auth,
+    async rpc<T>(fn: string, args: Record<string, unknown>) {
+      if (!(PLATFORM_RPCS as readonly string[]).includes(fn)) throw new Error(`Functie niet toegelaten: ${fn}`);
+      const list = Object.entries(args).map(([k, v]) => `${ident(k)} => ${Array.isArray(v) ? `ARRAY[${v.map(literal).join(", ")}]::text[]` : literal(v)}`).join(", ");
+      const user = session.current();
+      try {
+        const rows = user ? await p.as<{ v: unknown }>(user, `SELECT public.${fn}(${list}) AS v`) : await p.anon<{ v: unknown }>(`SELECT public.${fn}(${list}) AS v`);
+        return (rows[0]?.v ?? null) as T;
+      } catch (error) {
+        throw toPilotError(error as { message?: string; code?: string });
+      }
+    },
+  };
+}
 
 /**
  * Dezelfde twee bewerkingen als de echte verbinding (lezen per tabel, benoemde functie aanroepen),

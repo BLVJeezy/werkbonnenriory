@@ -14,7 +14,9 @@
     "test:watch": "vitest",
     "bedrijven:build": "bun src/bedrijven-app/build.ts",
     "bedrijven:preview": "vite preview --config src/bedrijven-app/vite.config.ts",
-    "bedrijven:demo": "vite --config src/bedrijven-app/vite.config.ts --open /demo.html"
+    "bedrijven:demo": "vite --config src/bedrijven-app/vite.config.ts --open /demo.html",
+    "bedrijven:beheer:build": "bun src/bedrijven-app/build.ts beheer",
+    "bedrijven:beheer:demo": "BEDRIJVEN_TARGET=beheer vite --config src/bedrijven-app/vite.config.ts --open /demo.html"
   },
   "overrides": {
     "rolldown": "1.2.1"

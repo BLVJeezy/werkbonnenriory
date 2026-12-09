@@ -223,3 +223,26 @@ bundelt uitsluitend fictieve gegevens en hoort niet in het live artefact.
 - Schrijven gebeurt via de owner-gecontroleerde `company_set_newsletter_provider`; planner, uitvoerder en zaakvoerder van een ander bedrijf krijgen geen toegang.
 - Getest met twee verzonnen bedrijven: elk kiest een eigen dienst en leest die terug nadat het andere bedrijf een andere dienst koos. De lokale demo gebruikte de echte PGlite-bestanden via browsernetwerkvervanging omdat de devserver ze buiten zijn bestandenlijst aantrof; geen bedrijfsantwoorden of functies nagebootst, geen externe verzoeken.
 - De Zinspiratie-proefexport is gecontroleerd, niet geïmporteerd; zie `docs/zinspiratie-proefexport-controle.md` voor de vereiste volledige bestemming.
+
+## Platformbeheer (overkoepelend beheerportaal)
+
+Eén beheer boven alle bedrijven, volledig los van Riory en van de schermen van de bedrijven zelf.
+
+- **Eigen artefact, eigen adres**: `bun run bedrijven:beheer:build` → `dist/bedrijven-beheer`. Het opent alleen op de adressen in
+  `VITE_PILOT_ADMIN_ORIGINS`; een adres dat ook in `VITE_PILOT_ORIGINS` staat of van de bestaande app is, wordt geweigerd. Zonder die
+  instelling wordt een gesloten artefact gebouwd. Het artefact van de bedrijven bevat geen spoor van het beheer (bouwkeuring).
+- **Database**: `docs/pending/bedrijven-platform-admin.sql`, toe te passen ná `bedrijven_pilot.sql` en
+  `bedrijven-newsletter-provider.sql`, uitsluitend in de aparte backend (het bestand weigert de Riory-database). Nergens toegepast.
+- **Wie is beheerder**: een rij in `platform_admins`, alleen toe te voegen in de databaseconsole van de aparte backend:
+  `insert into public.platform_admins (user_id, display_name) values ('<login-id>', 'Naam');`. Niemand kan die tabel via de app lezen
+  of schrijven; elke beheerfunctie (`platform_admin_*`) kijkt zelf na of de aanvrager een actieve beheerder is.
+- **Wat het beheer kan**: bedrijven zien (naam, status, aantal logins, onderdelen), een leeg bedrijf aanmaken voor een bestaande login,
+  toegangen toevoegen op e-mailadres, rol/naam wijzigen of toegang intrekken (nooit de laatste actieve zaakvoerder), een bedrijf
+  deactiveren/activeren en onderdelen aan/uit zetten. Elke actie komt in een beheerlogboek.
+- **Wat het beheer niet kan**: klanten, werkbonnen, leverbonnen, bestellingen of documenten van een bedrijf lezen; logins of
+  wachtwoorden aanmaken (de login moet al bestaan in de aparte backend); iets wissen.
+- **Onderdelen**: Planning en werkbonnen, Leverbonnen, Webshopbestellingen, Nieuwsbriefdienst. Opgeslagen als lijst van
+  uitgeschakelde onderdelen (`companies.modules_off`, standaard leeg = alles aan). Uitschakelen verbergt de schermen en een
+  databasetrigger blokkeert elke wijziging via elke weg; bestaande gegevens blijven staan en komen terug bij inschakelen.
+- **Lokaal bekijken**: `bun run bedrijven:beheer:demo` (verzonnen bedrijven in het geheugen, niets wordt bewaard).
+- **Nog niet**: abonnementen/facturatie van het platform, logins aanmaken of uitnodigen vanuit het beheer, wachtwoordherstel.

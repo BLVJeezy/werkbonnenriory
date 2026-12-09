@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { setDocumentMode, setNewsletterProvider, updateCompany, type DocumentMode } from "@/lib/bedrijven/api";
 import { NEWSLETTER_PROVIDERS, newsletterProvider } from "@/lib/bedrijven/newsletter-provider";
+import { moduleEnabled } from "@/lib/bedrijven/modules";
 import { canOpen, deliveryNoteLabel, MODE_LABEL, workOrderLabel } from "@/lib/bedrijven/rules";
 import { useCompany, usePilot, useSave } from "./context";
 import { Field, inputClass, NoAccess, Panel } from "./parts";
@@ -69,6 +70,7 @@ export function SettingsScreen() {
         <Button type="submit" disabled={savingDocuments}>Documentkeuze bewaren</Button>
       </form>
     </Panel>
+    {moduleEnabled(company.modules_off, "nieuwsbrief") && (
     <Panel title="Nieuwsbriefdienst">
       <form className="space-y-3" onSubmit={async (event) => { event.preventDefault(); if (savingProvider) return; setSavingProvider(true); try { if (await save(() => setNewsletterProvider(transport, company.id, provider), "Nieuwsbriefkeuze bewaard")) await queryClient.invalidateQueries({ queryKey: ["bedrijven", "sessie"] }); } finally { setSavingProvider(false); } }}>
         <Field label="Dienst voor dit bedrijf"><select aria-label="Dienst voor dit bedrijf" className={inputClass} value={provider} disabled={savingProvider} onChange={(event) => setProvider(newsletterProvider(event.target.value))}>{NEWSLETTER_PROVIDERS.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select></Field>
@@ -76,5 +78,6 @@ export function SettingsScreen() {
         <Button type="submit" disabled={savingProvider}>Keuze bewaren</Button>
       </form>
     </Panel>
+    )}
   </>);
 }

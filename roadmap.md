@@ -51,3 +51,10 @@ Open, waiting on the owner:
 - [x] Zinspiratie-export alleen-lezen gecontroleerd: 117 vermeldingen en alle 116 SHA-256-controles correct; 1 klant, 1 product, 1 leverancier, 2 voorraadbewegingen; bron ongewijzigd. Verslag: docs/zinspiratie-proefexport-controle.md.
 - [x] Schermcontrole met tijdelijke beheerder en Marketing; fictieve klant en testrechten verwijderd, niets verstuurd, geen factuur of instellingen opgeslagen. Alle 20 documentreferenties gelijk. Lokale bedrijvendemo gestopt.
 - [ ] Publicatie — wacht op uitdrukkelijk publicatieakkoord en beoordeling van de reeds eerder klaargezette, afzonderlijke tijdklok-/loonblokken.
+
+# Platformbeheer — overkoepelend beheerportaal
+- [x] Eigen artefact op een eigen adres (`bedrijven:beheer:build`), dicht zonder instellingen; het artefact van de bedrijven bevat niets van het beheer.
+- [x] Bedrijven, toegangen en onderdelen beheren via afgeschermde databasefuncties; geen inzage in klanten, werkbonnen of documenten; uitschakelen wist niets.
+- [x] 22 rechtentests en schermcontrole in de lokale demo (843, 390 en 1280 px) geslaagd; beide artefacten gebouwd en gekeurd.
+- [ ] Live zetten — wacht op de aparte backend, een eigen beheeradres en de eerste platformbeheerder (toe te voegen in de databaseconsole van die backend).
+- [ ] Logins aanmaken/uitnodigen en abonnementen vanuit het beheer — niet gebouwd; vraagt een serverdeel in de aparte backend.
