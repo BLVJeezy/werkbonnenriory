@@ -14,6 +14,7 @@ import { ownSettings } from "@/lib/tenant-settings";
 import { logoProblem } from "@/lib/brand-logo";
 import { InvoiceMailboxConnect } from "@/components/MailboxConnect";
 import { Button } from "@/components/ui/button";
+import { VoorwaardenUpload } from "@/components/VoorwaardenUpload";
 
 type Patch = Database["public"]["Tables"]["settings"]["Update"];
 type Column = "company_street" | "company_house_number" | "company_postal_code" | "company_city" | "company_email" | "company_website" | "company_phone";
@@ -123,7 +124,8 @@ export function BedrijfInstellingen() {
         ) : (
         <img src={`data:image/png;base64,${RIORY_LOGO_PNG_BASE64}`} alt="Riory-logo" className="h-16 w-auto max-w-full object-contain" />
         )}
-        <Label htmlFor="bedrijf-voorwaarden">Algemene voorwaarden</Label>
+        {own && <VoorwaardenUpload id="bedrijf-voorwaarden-pdf" name={s.company_terms_name} present={!!s.company_terms_pdf} onSave={save} />}
+        <Label htmlFor="bedrijf-voorwaarden">{own ? "Algemene voorwaarden als tekst (wordt niet op documenten gedrukt)" : "Algemene voorwaarden"}</Label>
         <Textarea id="bedrijf-voorwaarden" rows={8} defaultValue={s.terms_text ?? ""} onBlur={(event) => { if (event.target.value !== (s.terms_text ?? "")) void save({ terms_text: event.target.value || null }); }} />
       </section>
       {layoutOn && <DocumentLayoutSettings />}

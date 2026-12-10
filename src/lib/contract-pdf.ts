@@ -191,6 +191,6 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
   page.drawLine({ start: { x: M, y }, end: { x: M + sigW, y }, thickness: 0.7, color: ink });
   page.drawLine({ start: { x: M + sigW + 24, y }, end: { x: W - M, y }, thickness: 0.7, color: ink });
 
-  if (!d.company.profile?.ownBrand) await appendTermsPdf(doc);
+  await appendTermsPdf(doc, d.company.profile?.ownBrand);
   return doc.save();
 }

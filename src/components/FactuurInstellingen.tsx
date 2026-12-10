@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { VoorwaardenUpload } from "@/components/VoorwaardenUpload";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
@@ -58,7 +59,8 @@ export function FactuurInstellingen() {
           <p className="text-sm text-muted-foreground">Zet dit aan zodra je Peppol-adres echt actief is.</p>
         </div>
       </div>}
-      <div className="space-y-1 sm:col-span-2"><Label>Algemene voorwaarden (komen achteraan op elke factuur)</Label>
+      {s.profile_fallback === false && <div className="sm:col-span-2"><VoorwaardenUpload id="factuur-voorwaarden-pdf" name={s.company_terms_name} present={!!s.company_terms_pdf} onSave={saveSetting} /></div>}
+      <div className="space-y-1 sm:col-span-2"><Label>{s.profile_fallback === false ? "Algemene voorwaarden als tekst (wordt niet op documenten gedrukt)" : "Algemene voorwaarden (komen achteraan op elke factuur)"}</Label>
         <Textarea rows={10} defaultValue={s.terms_text ?? ""} onBlur={(e) => e.target.value !== (s.terms_text ?? "") && saveSetting({ terms_text: e.target.value || null })} /></div>
     </section>
   );

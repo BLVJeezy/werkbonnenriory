@@ -277,7 +277,7 @@ export const downloadInvoiceUbl = createServerFn({ method: "POST" })
       const label = inv.kind === "creditnota" ? "Creditnota" : "Factuur";
       return { xml, filename: ublFilename("Verkoop", label, inv.number) };
     }
-    const { data: s } = await ownSettings(supabase.from("settings").select("company_name, company_vat,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,profile_fallback,company_logo,vat_exempt")).single();
+    const { data: s } = await ownSettings(supabase.from("settings").select("company_name, company_vat,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,profile_fallback,company_logo,company_terms_pdf,vat_exempt")).single();
     const { data: p, error } = await supabase.from("purchase_invoices").select("*").eq("id", data.id).single();
     if (error || !p) throw new Error("Aankoopfactuur niet gevonden");
     const buyer = { name: s?.company_name ?? "Riory BV", vat: s?.company_vat ?? "BE0840931404", profile: companyProfile(s) };

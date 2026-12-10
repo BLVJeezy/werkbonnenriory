@@ -4219,6 +4219,8 @@ export type Database = {
           company_phone: string | null
           company_postal_code: string | null
           company_street: string | null
+          company_terms_name: string | null
+          company_terms_pdf: string | null
           company_vat: string
           company_website: string | null
           dashboard_product_groups: string[] | null
@@ -4256,6 +4258,8 @@ export type Database = {
           company_phone?: string | null
           company_postal_code?: string | null
           company_street?: string | null
+          company_terms_name?: string | null
+          company_terms_pdf?: string | null
           company_vat?: string
           company_website?: string | null
           dashboard_product_groups?: string[] | null
@@ -4292,6 +4296,8 @@ export type Database = {
           company_phone?: string | null
           company_postal_code?: string | null
           company_street?: string | null
+          company_terms_name?: string | null
+          company_terms_pdf?: string | null
           company_vat?: string
           company_website?: string | null
           dashboard_product_groups?: string[] | null

@@ -287,6 +287,6 @@ export async function createQuotePdf(d: QuotePdfData, photos: readonly Uint8Arra
     y -= 320;
   }
 
-  if (!report && !d.company.profile?.ownBrand) await appendTermsPdf(doc);
+  if (!report) await appendTermsPdf(doc, d.company.profile?.ownBrand);
   return doc.save();
 }

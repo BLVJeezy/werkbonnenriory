@@ -1422,6 +1422,13 @@
       "when": 1796916894372,
       "tag": "0202_tenant_peppol_environment",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1796917698029,
+      "tag": "0203_company_terms_pdf",
+      "breakpoints": true
     }
   ]
 }

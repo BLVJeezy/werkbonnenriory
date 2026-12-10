@@ -164,7 +164,7 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
     page.drawImage(image, { x: M + (W - 2 * M - width) / 2, y: y - 12 - height, width, height });
     y -= 320;
   }
-  if (!profile.ownBrand) await appendTermsPdf(doc);
+  await appendTermsPdf(doc, profile.ownBrand);
   return doc.save();
 }
 

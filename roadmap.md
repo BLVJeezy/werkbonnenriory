@@ -96,3 +96,6 @@ Open, waiting on the owner:
 - [x] Gewone facturen en creditnota’s van een ander bedrijf vertrekken via zijn eigen Peppol-koppeling (echte omgeving); aankoopfacturen komen elke vijf minuten en via de knop binnen bij de eigen aankopen. Niet met een echte sleutel getest.
 - [x] Melding eigenaar "Peppyrus zou toch in orde moeten zijn": koppeling van Riory nagekeken (live, antwoordt, vandaag nog ontvangen); niets gewijzigd.
 - [x] Onderdelen aan/uit alleen nog in het Beheerportaal; tab uit Instellingen verwijderd, eerdere eigen keuze van Zinspiratie (Syndici uit) overgenomen in het portaal.
+
+## Eigen algemene voorwaarden per bedrijf (10 dec 2026)
+- [x] Uploadvak (PDF) bij Instellingen → Bedrijf en Factuurinstellingen voor andere bedrijven dan Riory; pagina's komen achteraan op hun documenten. Riory houdt zijn vaste voorwaarden.

@@ -39,6 +39,6 @@ export async function createReminderPdf(d: ReminderDocument) {
     }
     line(current, paragraph.startsWith('Totaal te betalen:'));
   }
-  if (!d.ownBrand) await appendTermsPdf(pdf);
+  await appendTermsPdf(pdf, d.ownBrand);
   return pdf.save();
 }

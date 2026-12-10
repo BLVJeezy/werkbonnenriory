@@ -193,6 +193,6 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   if (open <= 0.005 || d.total < 0) page.drawText(pr(`Mededeling: ${paymentReference}`), { x: M + 12, y: y - 30, size: 9.5, font, color: ink });
   y -= boxHeight + 8;
 
-  if (!d.company.profile?.ownBrand) await appendTermsPdf(doc);
+  await appendTermsPdf(doc, d.company.profile?.ownBrand);
   return doc.save();
 }
