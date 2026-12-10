@@ -65,3 +65,23 @@ export const createPlatformAdmin = createServerFn({ method: "POST" })
     if (addError) { await supabaseAdmin.auth.admin.deleteUser(created.user.id); throw new Error("De globale beheerder koppelen mislukte."); }
     return { ok: true as const };
   });
+
+/** Only a global admin can submit a bounded, verified trial archive. SQL imports it atomically. */
+export const importTenantTrial = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: FormData) => {
+    const file = input.get("archive");
+    if (!(file instanceof File) || file.size > 2_000_000) throw new Error("Kies een geldige proefexport van maximaal 2 MB.");
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const { data: allowed, error: authError } = await context.supabase.rpc("is_global_admin", { _user_id: context.userId });
+    if (authError || allowed !== true) throw new Error("Alleen voor globale beheerders.");
+    const file = data.get("archive");
+    if (!(file instanceof File)) throw new Error("Export ontbreekt.");
+    const { readTrialZip } = await import("./tenant-trial-import");
+    const { payload, hash } = await readTrialZip(new Uint8Array(await file.arrayBuffer()));
+    const { data: id, error } = await context.supabase.rpc("platform_import_trial", { p_payload: payload, p_hash: hash });
+    if (error || !id) throw new Error(error?.message ?? "Proefimport mislukt; er is niets overgezet.");
+    return { id, name: payload.name };
+  });

@@ -4572,6 +4572,36 @@ export type Database = {
           },
         ]
       }
+      tenant_trial_imports: {
+        Row: {
+          archive_hash: string
+          created_at: string
+          payload: NonNullable<Json>
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          archive_hash: string
+          created_at?: string
+          payload: NonNullable<Json>
+          tenant_id: string
+        }
+        Update: {
+          archive_hash?: string
+          created_at?: string
+          payload?: NonNullable<Json>
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tenant_trial_imports_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tenants: {
         Row: {
           contact_email: string
@@ -7138,6 +7168,10 @@ export type Database = {
         Returns: string
       }
       platform_enter_tenant: { Args: { p_id: string }; Returns: undefined }
+      platform_import_trial: {
+        Args: { p_hash: string; p_payload: Json }
+        Returns: string
+      }
       platform_leave_tenant: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -7174,6 +7208,17 @@ export type Database = {
           logins: number
           name: string
           status: string
+        }[]
+      }
+      platform_trial_imports: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          customers: number
+          products: number
+          stock_balance: number
+          stock_moves: number
+          suppliers: number
+          tenant_id: string
         }[]
       }
       platform_update_tenant: {

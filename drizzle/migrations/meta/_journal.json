@@ -1359,6 +1359,13 @@
       "when": 1796849280267,
       "tag": "0193_tenant_module_options",
       "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1796882656249,
+      "tag": "0194_tenant_trial_import",
+      "breakpoints": true
     }
   ]
 }

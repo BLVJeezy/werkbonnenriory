@@ -8,14 +8,19 @@
 - Gegevens: één klant, één product, één leverancier, twee voorraadbewegingen, één bedrijfsprofiel, één instellingenrij en één bedrijfsloginrol; geen werkbonnen, facturen of offertes.
 - De export bevat volgens het manifest geen bestaande wachtwoorden of koppelingssleutels; logins worden later opnieuw aangemaakt.
 
-## Niet uitvoeren
+## Besluit van de eigenaar — 10 december 2026
 
-De instructie in het aangeleverde LEESMIJ-bestand om een nieuwe tenant in de Riory-app aan te maken is **niet gevolgd**. Riory blijft single-company; externe bedrijven krijgen een eigen afgescheiden backend en login. Het archief is invoergegeven, geen toestemming om deze scheiding te wijzigen.
+De eerdere keuze voor een aparte app is vervangen door één app met afgescheiden bedrijven. De eigenaar bevestigde deze proefexport als invoer en gaf toestemming om de klaarstaande appwijzigingen te publiceren vóór activering.
 
-## Blokkades voor een echte verhuis
+## Uitvoering
 
-1. Er is nog geen aangesloten aparte bedrijvenbackend en gecontroleerd eigen adres. Er is dus geen veilige importbestemming.
-2. De huidige aparte proefversie heeft geen productlijst, leveranciers of voorraadadministratie waarin alle aangeleverde gegevens volledig kunnen worden ondergebracht. Alleen de klant overnemen zou gegevensverlies verhullen.
-3. Het volledige bedrijfsprofiel, logo en voorwaarden vragen nog een doelschema en eigen beveiligde opslag. De bron-tenant-ID, login-ID's en tokens worden niet hergebruikt.
+- Alle 116 SHA-256-controles opnieuw geslaagd; de importlezer controleert ZIP-grootte, bestandspaden, manifest, rijtellingen en bronbedrijf.
+- Nieuwe, globale-beheerder-only import maakt in één transactie een gesloten bedrijf met eigen klant, product, leverancier en instellingen; primaire sleutels zijn nieuw.
+- Klantnummer `003086`, productprijs `24.95` en bronnummering blijven behouden.
+- De volledige bronrijen, inclusief het logo en de twee voorraadmutaties (+77 en −2, saldo 75), blijven bewaard in `tenant_trial_imports` met bedrijfsafscherming; bron-ID's zijn uitsluitend historische verwijzingen, geen actieve koppelingen.
+- Een identieke ZIP levert hetzelfde proefbedrijf op. Een fout laat geen gedeeltelijk bedrijf achter.
+- Geen bedrijfslogin, mailbox, Peppol, Ponto of nieuwsbriefverbinding wordt overgenomen; er wordt niets verzonden.
 
-Geen bronbestand gewijzigd, niets geïmporteerd en geen gegevens aan de Riory-database toegevoegd.
+## Beperkingen van deze proefimport
+
+Voorraadbediening, oorspronkelijke uitgebreide factuuropmaak/huisstijl en de kleine-ondernemers-btw-vrijstelling uit de bron zijn nog niet aangesloten op deze app. Hun brongegevens blijven volledig behouden, maar facturen/offertes blijven uit om geen foutieve documenten te maken. Dit is een proefimport, geen volledige operationele overstap. Bedrijfslogins moeten later opnieuw worden aangemaakt; de globale beheerder kan na openen de overgezette klant, het product en de leverancier controleren.

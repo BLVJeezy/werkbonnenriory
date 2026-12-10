@@ -57,3 +57,4 @@
 - One app for all companies (owner, 9 Dec 2026): each table has `tenant_id`, triggers `aa_set_tenant_id` + `ab_same_tenant` and a RESTRICTIVE `tenant_isolation` policy; a new table needs all of them or it leaks across companies. Riory is the home tenant (`tenants.is_home`). Additive only; state: `docs/een-app-ombouw.md`. Never import the `/bedrijven` pilot.
 - Tenant scope in code: settings only via `ownSettings`; service-role work only through `adminDbForUser`/`tenantDb`/`runPerTenant`/`tenantAdmins`/`tenantDbForRow` (`src/lib/tenant.server.ts`), because the service role bypasses the tenant policy. SECURITY DEFINER SQL must filter `tenant_id` itself.
 - Home-only features and per-tenant upload paths/branding: rules in `src/lib/AGENTS.md`.
+- Trial imports use a global-admin-only atomic RPC, start closed, retain source snapshots with tenant RLS, and deduplicate by archive hash; unsupported behaviour is never activated implicitly.

@@ -70,6 +70,6 @@ Open, waiting on the owner:
 - [x] Pagina Bedrijven voor de platformbeheerder: aanmaken, openen/sluiten, onderdelen (9 dec; proefbedrijf getest en verwijderd)
 - [ ] Publiceren (wacht op akkoord); daarna de oude klantsleutel over alle bedrijven laten vallen
 - [ ] Vaste Riory-teksten (±80 in 48 bestanden) en eigen koppelingen per bedrijf (sms, Peppol, WhatsApp)
-- [ ] Zinspiratie overzetten (pas als een tweede bedrijf open mag)
+- [ ] Zinspiratie-proefexport overzetten (eigenaar bevestigde 10 dec): eigen klant, product, leverancier, bedrijfsgegevens en twee voorraadmutaties; publiceren is goedgekeurd, vóór activering de ontbrekende bediening controleren.
 
 - [ ] Globale beheerlogin: eigenaar maakt hem aan in het beheerportaal en trekt daarna de portaaltoegang van info@riory.be in.

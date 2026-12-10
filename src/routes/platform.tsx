@@ -11,13 +11,13 @@ import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { MODULES, OPTIONS, disabledModules, disabledOptions, optionPatch, type ModuleKey } from "@/lib/modules";
-import { createPlatformAdmin, createTenant, listPlatformAdmins } from "@/lib/platform.functions";
+import { createPlatformAdmin, createTenant, importTenantTrial, listPlatformAdmins } from "@/lib/platform.functions";
 import { HOME_ONLY_MODULES, type PlatformTenant } from "@/lib/platform";
 
 // Het beheerportaal staat buiten de bedrijfsapp: alleen een beheerder van het platform komt erin, een login van een bedrijf nooit.
 export const Route = createFileRoute("/platform")({
   ssr: false,
-  head: () => ({ meta: [{ title: "Beheerportaal — alle bedrijven" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [{ title: "Bedrijfsportaal — globaal beheer" }, { name: "description", content: "Beheer bedrijven, toegang, onderdelen en proefimports in het Bedrijfsportaal." }, { property: "og:title", content: "Bedrijfsportaal — globaal beheer" }, { property: "og:description", content: "Afgeschermd beheer van bedrijven, toegang en proefimports." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }, { name: "robots", content: "noindex" }] }),
   beforeLoad: async () => {
     const { data: s } = await supabase.auth.getSession();
     if (!s.session) throw redirect({ to: "/auth" });
@@ -51,6 +51,10 @@ function PlatformPage() {
     queryFn: async () => { const { data, error } = await supabase.rpc("platform_me"); if (error) throw error; return data?.[0] ?? null; },
   });
   const companyLogin = me.data?.company_login !== false;
+  const imports = useQuery({
+    queryKey: ["platform", "proefimports"], enabled: admin.data === true && !companyLogin,
+    queryFn: async () => { const { data, error } = await supabase.rpc("platform_trial_imports"); if (error) throw error; return data ?? []; },
+  });
   // Volledig herladen: alle gegevens in het geheugen horen bij het vorige bedrijf.
   const enter = useMutation({
     mutationFn: async (id: string) => { const { error } = await supabase.rpc("platform_enter_tenant", { p_id: id }); if (error) throw error; },
@@ -122,6 +126,7 @@ function PlatformPage() {
           onOptions={(off) => options.mutate({ id: selected.id, off })} />
       ) : (<>
       <NewTenantForm onCreated={() => qc.invalidateQueries({ queryKey: KEY })} />
+      {!companyLogin && <TrialImportForm onImported={() => { void qc.invalidateQueries({ queryKey: KEY }); void qc.invalidateQueries({ queryKey: ["platform", "proefimports"] }); }} />}
 
       <section className="space-y-3">
         <h2 className="text-lg font-bold">Alle bedrijven</h2>
@@ -142,6 +147,7 @@ function PlatformPage() {
                   {!companyLogin && <Button size="sm" disabled={t.status !== "open" || enter.isPending} onClick={() => enter.mutate(t.id)}>In dit bedrijf werken</Button>}
                   <Button size="sm" variant="outline" onClick={() => setSelectedId(t.id)}>Beheren</Button>
                 </div>
+                {imports.data?.filter((i) => i.tenant_id === t.id).map((i) => <p key={i.tenant_id} className="col-span-2 text-sm text-muted-foreground">Proefimport: {i.customers} klant · {i.products} product · {i.suppliers} leverancier · {i.stock_moves} voorraadmutaties, saldo {i.stock_balance}. Logo, huisstijl en voorraadgeschiedenis zijn bewaard; voorraadbediening en btw-vrijstelling zijn nog niet aangesloten. Facturen blijven daarom uit.</p>)}
               </li>
             );
           })}
@@ -303,4 +309,25 @@ function NewTenantForm({ onCreated }: { onCreated: () => unknown }) {
       <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? "Aanmaken…" : "Bedrijf aanmaken"}</Button>
     </form>
   );
+}
+
+function TrialImportForm({ onImported }: { onImported: () => void }) {
+  const importTrial = useServerFn(importTenantTrial);
+  const [file, setFile] = useState<File | null>(null);
+  const mutation = useMutation({
+    mutationFn: async () => {
+      if (!file) throw new Error("Kies een proefexport.");
+      const data = new FormData(); data.set("archive", file);
+      return importTrial({ data });
+    },
+    onSuccess: (result) => { toast.success(`${result.name}: proefgegevens overgezet, bedrijf staat gesloten`); onImported(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Proefimport mislukt"),
+  });
+  return <form className="space-y-3 border-y border-border py-5" onSubmit={(e) => { e.preventDefault(); mutation.mutate(); }}>
+    <h2 className="text-lg font-bold">Proefexport overzetten</h2>
+    <Label htmlFor="trial-archive">ZIP-bestand</Label>
+    <Input id="trial-archive" type="file" accept=".zip" disabled={mutation.isPending} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+    <p className="text-sm text-muted-foreground">Start gesloten, zonder bestaande logins of koppelingen. Niet-ondersteunde gegevens blijven bewaard in de eigen exportkopie. Dezelfde ZIP maakt geen dubbel bedrijf.</p>
+    <Button type="submit" disabled={!file || mutation.isPending}>{mutation.isPending ? "Overzetten…" : "Proefexport overzetten"}</Button>
+  </form>;
 }
