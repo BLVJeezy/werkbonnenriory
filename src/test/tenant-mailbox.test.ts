@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { assertInvoiceMailbox, senderAddress, INVOICE_MAILBOX_ADDRESS } from "@/lib/mail-senders";
+import { assertInvoiceMailbox, senderAddress, mailboxAddress, INVOICE_MAILBOX_ADDRESS } from "@/lib/mail-senders";
 import { invoiceMail } from "@/lib/invoice-delivery";
 import { DEFAULT_COMPANY_PROFILE } from "@/lib/company-profile";
 
 describe("mailbox per bedrijf", () => {
+  it.each(["invoice", "appointment", "general"] as const)("gebruikt de eigen mailbox voor %s, nooit Riory", (purpose) => {
+    expect(mailboxAddress(false, "info@bijzinspiratie.be", purpose)).toBe("info@bijzinspiratie.be");
+    expect(() => mailboxAddress(false, null, purpose)).toThrow();
+    for (const address of ["boekhouding@riory.be", "afspraak@riory.be", "info@riory.be"]) expect(() => mailboxAddress(false, address, purpose)).toThrow();
+    expect(() => assertInvoiceMailbox({ mail: "afspraak@riory.be" }, mailboxAddress(false, "info@bijzinspiratie.be", purpose))).toThrow();
+  });
+  it("behoudt de drie bestaande Riory-mailboxen", () => {
+    expect(mailboxAddress(true, null, "invoice")).toBe("boekhouding@riory.be");
+    expect(mailboxAddress(true, null, "appointment")).toBe("afspraak@riory.be");
+    expect(mailboxAddress(true, null, "general")).toBe("info@riory.be");
+  });
   it("het eerste bedrijf blijft versturen vanuit boekhouding@riory.be", () => {
     expect(senderAddress(true, "iets@anders.be")).toBe(INVOICE_MAILBOX_ADDRESS);
   });

@@ -9,6 +9,9 @@ export const processAppointmentMails = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const { data: admin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
     if (!admin) throw new Error("Alleen de beheerder kan afspraakmails verplaatsen.");
+    const { expectedTenantMailbox } = await import("./tenant-mailbox.server");
+    const mailbox = await expectedTenantMailbox(context.userId, "appointment");
+    const reconnectError = `Koppel ${mailbox} opnieuw om mails naar Uitgevoerd te verplaatsen.`;
     const sb = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const { getConnectionKeyForUser } = await import("@/lib/appUserConnections.server");
     const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
@@ -18,7 +21,7 @@ export const processAppointmentMails = createServerFn({ method: "POST" })
       const headers = new Headers(init?.headers);
       headers.set("Prefer", 'IdType="ImmutableId"');
       const res = await callAsAppUser({ gatewayBaseUrl: "https://connector-gateway.lovable.dev", connectionAPIKey: key, connectorId: "microsoft_outlook", path, init: { ...init, headers }, requiredScopes: OUTLOOK_MOVE_SCOPES });
-      if (await appUserReconnectRequired(res)) throw new Error("Koppel afspraak@riory.be opnieuw om mails naar Uitgevoerd te verplaatsen.");
+      if (await appUserReconnectRequired(res)) throw new Error(reconnectError);
       return res;
     };
     // Mails no longer found in the inbox (e.g. moved by hand) are parked so they never block the queue.
@@ -56,7 +59,7 @@ export const processAppointmentMails = createServerFn({ method: "POST" })
         failure = e instanceof Error ? e.message : "Afspraakmail verplaatsen mislukt.";
         await sb.from("appointment_mail_moves").update({ last_error: failure, lease_until: null }).eq("work_order_id", job.work_order_id).or(`user_id.eq.${context.userId},user_id.is.null`);
         // Only a revoked/insufficient grant stops the batch; one bad mail must not block the others.
-        if (failure.startsWith("Koppel afspraak@riory.be")) break;
+        if (failure === reconnectError) break;
       }
     }
     const { count } = await sb.from("appointment_mail_moves").select("work_order_id", { count: "exact", head: true }).is("moved_at", null).or(`user_id.eq.${context.userId},user_id.is.null`).or(notParked);

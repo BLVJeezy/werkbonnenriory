@@ -1,3 +1,4 @@
+import { useCompanyIdentity } from "@/lib/use-company-identity";
 import { SavingsQuarterAlert } from "@/components/SavingsQuarterAlert";
 import { createFileRoute, Link, Outlet, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -118,6 +119,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
 ];
 
 function Layout() {
+  const identity = useCompanyIdentity();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const role = useRole();
@@ -447,10 +449,10 @@ function Layout() {
             to={home}
             className="flex min-w-0 items-center gap-2.5"
           >
-            <img src="/favicon.png" alt="Riory" className="h-8 w-8 shrink-0 rounded-md bg-white/95 p-0.5" />
+            {identity.logo && <img src={identity.home ? "/favicon.png" : identity.logo} alt={identity.name} className="h-8 w-8 shrink-0 rounded-md bg-background object-contain p-0.5" />}
             {!collapsed && (
               <span className="truncate text-base font-black uppercase tracking-tight">
-                Riory <span className="text-primary">Werkbonnen</span>
+                {identity.home ? <>Riory <span className="text-primary">Werkbonnen</span></> : identity.name}
               </span>
             )}
           </Link>
@@ -490,9 +492,9 @@ function Layout() {
                 className="flex min-w-0 items-center gap-2.5"
                 onClick={() => setMenuOpen(false)}
               >
-                <img src="/favicon.png" alt="Riory" className="h-8 w-8 shrink-0 rounded-md bg-white/95 p-0.5" />
+                {identity.logo && <img src={identity.home ? "/favicon.png" : identity.logo} alt={identity.name} className="h-8 w-8 shrink-0 rounded-md bg-background object-contain p-0.5" />}
                 <span className="truncate text-base font-black uppercase tracking-tight">
-                  Riory <span className="text-primary">Werkbonnen</span>
+                  {identity.home ? <>Riory <span className="text-primary">Werkbonnen</span></> : identity.name}
                 </span>
               </Link>
               <Button
@@ -545,7 +547,7 @@ function Layout() {
                     <span className="truncate font-bold text-foreground">{currentMeta.label}</span>
                   </>
                 ) : (
-                  <span className="truncate font-bold text-foreground">Riory Werkbonnen</span>
+                  <span className="truncate font-bold text-foreground">{identity.name}</span>
                 )}
               </div>
             </div>

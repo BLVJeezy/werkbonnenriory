@@ -7,7 +7,7 @@ import { formatAddress, formatSiteAddress } from "@/lib/address";
 import { customerVatNumber, mentionsVrijBeroep, vatRateForCustomer } from "@/lib/vat-number";
 import { autoCategoryPatchForIncomingTask, matchSyndicusFromDirectory } from "@/lib/customer-categories";
 
-const MAILBOX_ADDRESS = "afspraak@riory.be";
+import { assertInvoiceMailbox } from "./mail-senders";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 const OUTLOOK_GATEWAY = "https://connector-gateway.lovable.dev";
@@ -156,8 +156,15 @@ export async function importTaskMailbox(db: SupabaseClient<Database>, userId: st
     const { getConnectionKeyForUser } = await import("@/lib/appUserConnections.server");
     const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
     const { OUTLOOK_SCOPES } = await import("@/lib/outlook-scopes");
+    const { expectedTenantMailbox } = await import("./tenant-mailbox.server");
+    const mailbox = await expectedTenantMailbox(userId, "appointment");
     const connectionAPIKey = await getConnectionKeyForUser(userId, "microsoft_outlook");
-    if (!connectionAPIKey) throw new Error(`Koppel eerst de mailbox ${MAILBOX_ADDRESS} met de knop "Mailbox koppelen".`);
+    if (!connectionAPIKey) throw new Error(`Koppel eerst de mailbox ${mailbox} met de knop "Mailbox koppelen".`);
+
+    const profile = await callAsAppUser({ gatewayBaseUrl: OUTLOOK_GATEWAY, connectionAPIKey, connectorId: "microsoft_outlook", path: "/me?$select=mail,userPrincipalName", requiredScopes: OUTLOOK_SCOPES });
+    if (await appUserReconnectRequired(profile)) throw new Error(`Koppel de mailbox ${mailbox} opnieuw.`);
+    if (!profile.ok) throw new Error("De afspraakmailbox kon niet worden gecontroleerd.");
+    assertInvoiceMailbox(await profile.json(), mailbox);
 
     const res = await callAsAppUser({
       gatewayBaseUrl: OUTLOOK_GATEWAY,
@@ -170,7 +177,7 @@ export async function importTaskMailbox(db: SupabaseClient<Database>, userId: st
     if (await appUserReconnectRequired(res)) throw new Error("De mailbox-koppeling is verlopen. Klik op \"Mailbox opnieuw koppelen\".");
     if (!res.ok) throw new Error(`Mailbox fout [${res.status}]: ${await res.text()}`);
     const json = (await res.json()) as { value: GraphMessage[] };
-    // The connected mailbox is afspraak@riory.be itself, so every inbox mail counts.
+    // The verified company mailbox owns these inbox messages.
     // Alleen nieuwe mails: antwoord- en doorstuurmails maken geen taak.
     const candidates = json.value.filter((m) => !isReplyMail(m.subject));
     if (candidates.length === 0) return { imported: 0, checked: json.value.length };

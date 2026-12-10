@@ -1,5 +1,5 @@
 import { getConnectionKeyForUser } from "./appUserConnections.server";
-import { INVOICE_MAILBOX_KEY, assertInvoiceMailbox, senderAddress } from "./mail-senders";
+import { INVOICE_MAILBOX_KEY, assertInvoiceMailbox, senderAddress, mailboxAddress, type MailboxPurpose } from "./mail-senders";
 import { WERKBON_MAIL_SCOPES } from "./outlook-scopes";
 
 const GATEWAY = "https://connector-gateway.lovable.dev";
@@ -48,4 +48,12 @@ export async function sendFromTenantMailbox(tenantId: string, payload: unknown):
     console.error(`Mail versturen mislukt [${res.status}]: ${body}`);
     throw new Error(`Mail versturen mislukt [${res.status}]: ${body}`);
   }
+}
+
+
+/** Resolve from the verified user's company, never from a browser-supplied address. */
+export async function expectedTenantMailbox(userId: string, purpose: MailboxPurpose): Promise<string> {
+  const { resolveTenantId } = await import("./tenant.server");
+  const { home, address } = await tenantSender(await resolveTenantId({ userId }));
+  return mailboxAddress(home, address, purpose);
 }

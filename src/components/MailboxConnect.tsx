@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
+import { useCompanyIdentity } from "@/lib/use-company-identity";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { completeOutlookConnect, disconnectOutlook, outlookStatus, startOutlookConnect } from "@/lib/outlook.functions";
@@ -47,6 +48,7 @@ type MailboxFns = {
 
 /** Admin signs in once with the mailbox account itself. */
 function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox: string; queryKey: string; fns: MailboxFns }) {
+  const { home } = useCompanyIdentity();
   const qc = useQueryClient();
   const status = useServerFn(fns.status);
   const start = useServerFn(fns.start);
@@ -54,6 +56,13 @@ function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox:
   const disconnect = useServerFn(fns.disconnect);
   const [busy, setBusy] = useState(false);
   const { data } = useQuery({ queryKey: [queryKey], queryFn: () => status() });
+
+  async function refreshStatus() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: [queryKey] }),
+      ...(queryKey === "invoice_mailbox_status" ? [qc.invalidateQueries({ queryKey: ["invoice-mailbox-status"] })] : []),
+    ]);
+  }
 
   async function connect() {
     const popup = window.open("", "lovable-oauth", "width=600,height=720");
@@ -65,7 +74,7 @@ function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox:
       popup.location.href = authorizationUrl;
       const code = await wait;
       if (code) await complete({ data: { code } });
-      await qc.invalidateQueries({ queryKey: [queryKey] });
+      await refreshStatus();
       toast.success("Mailbox gekoppeld");
     } catch (e) {
       popup.close();
@@ -76,8 +85,8 @@ function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox:
   }
 
   // De factuurmailbox hangt af van het bedrijf; de server zegt welk adres verwacht wordt.
-  const mailbox: string = (data && "expected" in data && typeof data.expected === "string" ? data.expected : null) ?? fixedMailbox;
-  const wrong = data?.mailbox && data.mailbox.toLowerCase() !== mailbox;
+  const mailbox: string = (data && "expected" in data && typeof data.expected === "string" ? data.expected : null) ?? (home ? fixedMailbox : "je bedrijf");
+  const wrong = data?.mailbox && data.mailbox.toLowerCase() !== mailbox.toLowerCase();
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       {data?.connected ? (
@@ -94,14 +103,14 @@ function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox:
             onClick={async () => {
               if (!confirm("Mailbox ontkoppelen?")) return;
               await disconnect();
-              qc.invalidateQueries({ queryKey: [queryKey] });
+              await refreshStatus();
             }}
           >
             Ontkoppelen
           </Button>
         </>
       ) : (
-        <Button size="sm" variant="outline" disabled={busy || !data} onClick={connect}>
+        <Button size="sm" variant="outline" disabled={busy || !data || (!home && !("expected" in data && data.expected))} onClick={connect}>
           {data && "reconnectRequired" in data && data.reconnectRequired ? "Mailbox opnieuw koppelen" : `Mailbox koppelen (${mailbox})`}
         </Button>
       )}

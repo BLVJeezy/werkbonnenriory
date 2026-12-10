@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { useCompanyIdentity } from "@/lib/use-company-identity";
 import { useState } from "react";
 import { Copy, Share2, UserPlus, Send } from "lucide-react";
 import { toast } from "sonner";
@@ -11,6 +12,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { createAdminAccount, inviteExistingAdmin, listAdminUsers } from "@/lib/admin-users.functions";
 
 export function AdminUsers() {
+  const identity = useCompanyIdentity();
   const qc = useQueryClient();
   const list = useServerFn(listAdminUsers), create = useServerFn(createAdminAccount), invite = useServerFn(inviteExistingAdmin);
   const { data: users = [], isPending, error } = useQuery({ queryKey: ["admin_users"], queryFn: () => list() });
@@ -19,14 +21,14 @@ export function AdminUsers() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [invitation, setInvitation] = useState<{ email: string; setupUrl: string } | null>(null);
-  const message = invitation ? `Je bent uitgenodigd als beheerder van Riory Werkbonnen.\nE-mailadres: ${invitation.email}\nKies je eigen wachtwoord via deze eenmalige link:\n${invitation.setupUrl}\nDaarna meld je aan met je e-mailadres en wachtwoord. Je krijgt volledige beheertoegang.` : "";
+  const message = invitation ? `Je bent uitgenodigd als beheerder van ${identity.name}.\nE-mailadres: ${invitation.email}\nKies je eigen wachtwoord via deze eenmalige link:\n${invitation.setupUrl}\nDaarna meld je aan met je e-mailadres en wachtwoord. Je krijgt volledige beheertoegang.` : "";
   async function copy() {
     try { await navigator.clipboard.writeText(message); toast.success("Uitnodiging gekopieerd — plak ze in een mail of bericht."); }
     catch { toast.error("Kopiëren lukt niet. Selecteer en kopieer het bericht hieronder."); }
   }
   async function share() {
     if (!navigator.share) { await copy(); return; }
-    try { await navigator.share({ title: "Riory Werkbonnen — beheerderuitnodiging", text: message }); }
+    try { await navigator.share({ title: `${identity.name} — beheerderuitnodiging`, text: message }); }
     catch (error) { if (!(error instanceof Error && error.name === "AbortError")) toast.error("Delen mislukt. Kopieer de uitnodiging."); }
   }
   return <div className="space-y-4">

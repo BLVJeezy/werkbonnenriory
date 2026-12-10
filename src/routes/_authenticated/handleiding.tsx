@@ -8,14 +8,15 @@ import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { invoiceMailboxStatus } from "@/lib/invoice-mailbox.functions";
-import logo from "@/assets/riory-mail-logo.png.asset.json";
+import { useCompanyIdentity } from "@/lib/use-company-identity";
+import { companyAddressLine } from "@/lib/company-profile";
 
 export const Route = createFileRoute("/_authenticated/handleiding")({
   head: () => ({
     meta: [
-      { title: "Handleiding — Riory Werkbonnen" },
+      { title: "Handleiding — Bedrijfsportaal" },
       { name: "description", content: "Stroomschema's en uitgebreide uitleg van elk proces voor beheerders en ploegen, als PDF." },
-      { property: "og:title", content: "Handleiding — Riory Werkbonnen" },
+      { property: "og:title", content: "Handleiding — Bedrijfsportaal" },
       { property: "og:description", content: "Stroomschema's en uitgebreide uitleg van elk proces, als PDF." },
       { property: "og:type", content: "article" },
       { name: "twitter:card", content: "summary" },
@@ -27,6 +28,7 @@ export const Route = createFileRoute("/_authenticated/handleiding")({
 type Vorm = "schema" | "uitgebreid";
 
 function HandleidingPage() {
+  const identity = useCompanyIdentity();
   const role = useRole();
   const isAdmin = role === "admin";
   const [doc, setDoc] = useState<Doelgroep>("admin");
@@ -34,12 +36,12 @@ function HandleidingPage() {
   const doelgroep: Doelgroep = isAdmin ? doc : "ploeg";
   const getMailbox = useServerFn(invoiceMailboxStatus);
   const { data: mailbox } = useQuery({ queryKey: ["invoice-mailbox-status"], queryFn: () => getMailbox(), enabled: isAdmin, staleTime: 5 * 60_000 });
-  const lijst = processenVoor(doelgroep, mailbox?.expected);
+  const lijst = processenVoor(doelgroep, identity.home ? mailbox?.expected : identity.profile.email, identity.home);
   const titel = doelgroep === "admin" ? "Handleiding beheerder" : "Handleiding ploegen";
 
   const send = async () => {
     const url = `${window.location.origin}/handleiding`;
-    const text = `${titel} — Riory Werkbonnen: ${url}\n\nOpen de link en kies 'Download PDF' om ze te bewaren.`;
+    const text = `${titel} — ${identity.name}: ${url}\n\nOpen de link en kies 'Download PDF' om ze te bewaren.`;
     if (navigator.share) {
       try { await navigator.share({ title: titel, text, url }); return; } catch (e) {
         if ((e as DOMException).name === "AbortError") return;
@@ -78,9 +80,9 @@ function HandleidingPage() {
       <header className="mb-6 flex items-center justify-between border-b-4 border-primary pb-4">
         <div>
           <h1 className="text-3xl font-black uppercase">{titel}</h1>
-          <p className="font-mono text-sm text-muted-foreground">Riory Werkbonnen · {vorm === "schema" ? "stroomschema's" : "uitgebreide versie"} · versie {HANDLEIDING_VERSIE}</p>
+          <p className="font-mono text-sm text-muted-foreground">{identity.name} · {vorm === "schema" ? "stroomschema's" : "uitgebreide versie"} · versie {HANDLEIDING_VERSIE}</p>
         </div>
-        <img src={logo.url} alt="Riory" className="h-14 w-auto" />
+        {identity.logo && <img src={identity.logo} alt={identity.name} className="h-14 w-auto max-w-32 object-contain" />}
       </header>
 
       <section className="mb-6 break-inside-avoid">
@@ -95,7 +97,7 @@ function HandleidingPage() {
         {lijst.map((p) => <ProcessFlow key={p.id} proces={p} uitgebreid={vorm === "uitgebreid"} />)}
       </div>
 
-      <footer className="mt-8 border-t pt-2 font-mono text-xs text-muted-foreground">Riory BV · Natveld 47, 3740 Bilzen · info@riory.be</footer>
+      <footer className="mt-8 border-t pt-2 font-mono text-xs text-muted-foreground">{identity.home ? "Riory BV · Natveld 47, 3740 Bilzen · info@riory.be" : [identity.name, companyAddressLine(identity.profile), identity.profile.email].filter(Boolean).join(" · ")}</footer>
     </div>
   );
 }

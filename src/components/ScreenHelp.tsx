@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { invoiceMailboxStatus } from "@/lib/invoice-mailbox.functions";
 import { Button } from "@/components/ui/button";
 import { processenVoorScherm } from "@/lib/processen";
+import { useCompanyIdentity } from "@/lib/use-company-identity";
 import { ProcessFlow } from "@/components/ProcessFlow";
 
 const KEY = "riory-scherm-hulp";
@@ -38,10 +39,11 @@ export function ScreenHelpPanel() {
   const { on } = useScreenHelp();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(true);
+  const identity = useCompanyIdentity();
   const getMailbox = useServerFn(invoiceMailboxStatus);
   const { data: mailbox } = useQuery({ queryKey: ["invoice-mailbox-status"], queryFn: () => getMailbox(), enabled: on, staleTime: 5 * 60_000 });
   if (!on) return null;
-  const lijst = processenVoorScherm(pathname, "admin", mailbox?.expected);
+  const lijst = processenVoorScherm(pathname, "admin", identity.home ? mailbox?.expected : identity.profile.email, identity.home);
   if (!lijst.length) return null;
   return (
     <section className="no-print mx-auto mb-2 w-full max-w-5xl px-2 pt-3 sm:px-4">

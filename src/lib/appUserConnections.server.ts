@@ -18,11 +18,14 @@ export async function saveConnectionKeyForUser(userId: string, connectorId: stri
 }
 
 export async function getConnectionKeyForUser(userId: string, connectorId: string) {
+  const { resolveTenantId } = await import("@/lib/tenant.server");
+  const tenantId = await resolveTenantId({ userId });
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data, error } = await supabaseAdmin
     .from("app_user_connections")
     .select("connection_key_ciphertext")
     .eq("user_id", userId)
+    .eq("tenant_id", tenantId)
     .eq("connector_id", connectorId)
     .maybeSingle();
   if (error) throw error;
@@ -31,5 +34,6 @@ export async function getConnectionKeyForUser(userId: string, connectorId: strin
 
 export async function deleteConnectionKeyForUser(userId: string, connectorId: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  await supabaseAdmin.from("app_user_connections").delete().eq("user_id", userId).eq("connector_id", connectorId);
+  const { resolveTenantId } = await import("@/lib/tenant.server");
+  await supabaseAdmin.from("app_user_connections").delete().eq("user_id", userId).eq("tenant_id", await resolveTenantId({ userId })).eq("connector_id", connectorId);
 }

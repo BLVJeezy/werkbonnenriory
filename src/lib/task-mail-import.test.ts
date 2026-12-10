@@ -1,10 +1,13 @@
 import { expect, it, vi } from "vitest";
+import { callAsAppUser } from "@/integrations/lovable/appUserConnector";
+import { expectedTenantMailbox } from "./tenant-mailbox.server";
 import { importTaskMailbox } from "./task-mail-import.server";
 
+vi.mock("./tenant-mailbox.server", () => ({ expectedTenantMailbox: vi.fn().mockResolvedValue("afspraak@riory.be") }));
 vi.mock("@/lib/appUserConnections.server", () => ({ getConnectionKeyForUser: vi.fn().mockResolvedValue("test-connection") }));
 vi.mock("@/integrations/lovable/appUserConnector", () => ({
   appUserReconnectRequired: vi.fn().mockResolvedValue(false),
-  callAsAppUser: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ value: [{ id: "stable-mail", receivedDateTime: "2026-11-08T07:00:00Z", from: { emailAddress: { address: "customer@example.test" } } }] }) }),
+  callAsAppUser: vi.fn().mockImplementation(async ({ path }: { path: string }) => ({ ok: true, json: async () => path.startsWith("/me?") ? ({ mail: "afspraak@riory.be" }) : ({ value: [{ id: "stable-mail", receivedDateTime: "2026-11-08T07:00:00Z", from: { emailAddress: { address: "customer@example.test" } } }] }) })),
 }));
 
 it("imports a daily arrival as unplanned with the mailbox owner and no crew or activity", async () => {
@@ -18,4 +21,16 @@ it("imports a daily arrival as unplanned with the mailbox owner and no crew or a
   expect(insert).toHaveBeenCalledWith(expect.objectContaining({ scheduled_date: null, technician_id: null, activity_id: null, status: "nieuw", source_mailbox_user_id: "admin-owner", source_message_id: "stable-mail" }));
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+it("refuses a Riory connection before reading another company's inbox", async () => {
+  vi.stubEnv("LOVABLE_API_KEY", "test-only");
+  vi.mocked(expectedTenantMailbox).mockResolvedValueOnce("info@bijzinspiratie.be");
+  vi.mocked(callAsAppUser).mockClear();
+  const from = vi.fn();
+  await expect(importTaskMailbox({ from } as unknown as Parameters<typeof importTaskMailbox>[0], "zinspiratie-admin")).rejects.toThrow();
+  expect(callAsAppUser).toHaveBeenCalledTimes(1);
+  expect(callAsAppUser).toHaveBeenCalledWith(expect.objectContaining({ path: "/me?$select=mail,userPrincipalName" }));
+  expect(from).not.toHaveBeenCalled();
+  vi.unstubAllEnvs();
 });

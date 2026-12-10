@@ -52,7 +52,7 @@ export function DocumentLayoutSettings() {
       <Button variant="outline" disabled={busy} onClick={() => void run(async () => { const result = await preview({ data: layout }); setBase64(result.base64); setOpen(true); })}>{busy ? "Bezig…" : "Voorbeeld bekijken"}</Button>
       <Button disabled={busy || !base64} onClick={() => void run(async () => { await save({ data: layout }); await qc.invalidateQueries({ queryKey: ["factuurinstellingen"] }); toast.success("Opmaak opgeslagen voor nieuwe documenten"); })}>Opmaak bevestigen</Button>
     </div>
-    <p className="text-sm text-muted-foreground">Riory-logo, huisstijl, bedragen en voorwaarden blijven behouden. Reeds verzonden documenten veranderen niet.</p>
+    <p className="text-sm text-muted-foreground">{settings?.profile_fallback === false ? "Je eigen logo, huisstijl, bedragen en voorwaarden blijven behouden." : "Riory-logo, huisstijl, bedragen en voorwaarden blijven behouden."} Reeds verzonden documenten veranderen niet.</p>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[90dvh] max-w-4xl overflow-y-auto"><DialogHeader><DialogTitle>Factuurvoorbeeld — fictieve klant</DialogTitle></DialogHeader>{base64 && <PdfPreview base64={base64} />}</DialogContent></Dialog>
   </section>;
 }

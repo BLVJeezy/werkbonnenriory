@@ -40,6 +40,15 @@ export const sendWerkbonEmail = createServerFn({ method: "POST" })
       if (key) break;
     }
     if (!key) return { sent: false, reason: "mailbox_not_connected" };
+    const { expectedTenantMailbox } = await import("./tenant-mailbox.server");
+    const expected = await expectedTenantMailbox(context.userId, "general");
+    const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
+    const sender = await callAsAppUser({ gatewayBaseUrl: GATEWAY_BASE_URL, connectionAPIKey: key, connectorId: CONNECTOR, path: "/me?$select=mail,userPrincipalName", requiredScopes: WERKBON_MAIL_SCOPES });
+    if (await appUserReconnectRequired(sender)) return { sent: false, reason: "reconnect_required" };
+    if (!sender.ok) return { sent: false, reason: "send_failed" };
+    const { assertInvoiceMailbox } = await import("./mail-senders");
+    try { assertInvoiceMailbox(await sender.json(), expected); }
+    catch { return { sent: false, reason: "send_failed" }; }
 
     const seconds = (t.data ?? []).reduce(
       (s, e) => s + (e.ended_at ? (new Date(e.ended_at).getTime() - new Date(e.started_at).getTime()) / 1000 : 0),
@@ -61,7 +70,6 @@ export const sendWerkbonEmail = createServerFn({ method: "POST" })
     const message = werkbonPdfMessage(mailData, wo.email, btoa(binary), tracking.url,
       signingCode ? { url: werkbonSigningLink(wo.id), code: signingCode } : undefined, profile);
 
-    const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
     let result: SendWerkbonResult = { sent: true };
     await tracking.send(async () => {
     const res = await callAsAppUser({
