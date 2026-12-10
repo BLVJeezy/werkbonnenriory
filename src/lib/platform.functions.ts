@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { DEFAULT_LOCKED_MODULES, newPlatformAdminSchema, newTenantSchema } from "./platform";
+import { DEFAULT_LOCKED_MODULES, newPlatformAdminSchema, newTenantSchema, tenantIdSchema, tenantLoginSchema } from "./platform";
 
 /**
  * Een nieuw bedrijf met zijn eerste beheerder. De databasefunctie controleert zelf of de aanvrager platformbeheerder is en
@@ -84,4 +84,46 @@ export const importTenantTrial = createServerFn({ method: "POST" })
     const { data: id, error } = await context.supabase.rpc("platform_import_trial", { p_payload: payload, p_hash: hash });
     if (error || !id) throw new Error(error?.message ?? "Proefimport mislukt; er is niets overgezet.");
     return { id, name: payload.name };
+  });
+
+/** De logins van één bedrijf, alleen voor de globale beheerder. Globale beheerders die er tijdelijk in werken, tellen niet mee. */
+export const listTenantLogins = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => tenantIdSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: allowed, error: authError } = await context.supabase.rpc("is_global_admin", { _user_id: context.userId });
+    if (authError || allowed !== true) throw new Error("Alleen voor globale beheerders.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { tenantDb } = await import("./tenant.server");
+    const [{ data: roles, error }, { data: globals }] = await Promise.all([
+      tenantDb(supabaseAdmin, data.tenantId).from("user_roles").select("user_id, role").eq("tenant_id", data.tenantId),
+      supabaseAdmin.from("platform_admins").select("user_id").eq("company_login", false),
+    ]);
+    if (error) throw new Error("Logins ophalen mislukt.");
+    const skip = new Set((globals ?? []).map((g) => g.user_id));
+    return Promise.all((roles ?? []).filter((r) => !skip.has(r.user_id)).map(async (r) => {
+      const { data: found } = await supabaseAdmin.auth.admin.getUserById(r.user_id);
+      return { id: r.user_id, email: found.user?.email ?? "onbekend", role: r.role as string };
+    }));
+  });
+
+/**
+ * Een beheerder voor een bestaand bedrijf (bv. na een proefimport, die zonder logins start). Altijd een nieuwe login:
+ * een adres dat al een login heeft, hoort bij een bedrijf of bij het beheerportaal en wordt geweigerd.
+ */
+export const createTenantLogin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => tenantLoginSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: allowed, error: authError } = await context.supabase.rpc("is_global_admin", { _user_id: context.userId });
+    if (authError || allowed !== true) throw new Error("Alleen voor globale beheerders.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { tenantDb } = await import("./tenant.server");
+    const { data: tenant } = await supabaseAdmin.from("tenants").select("id").eq("id", data.tenantId).maybeSingle();
+    if (!tenant) throw new Error("Bedrijf niet gevonden.");
+    const { data: created, error } = await supabaseAdmin.auth.admin.createUser({ email: data.email, password: data.password, email_confirm: true });
+    if (error || !created.user) throw new Error(error?.message?.includes("already") ? "Dit e-mailadres heeft al een login in deze app. Kies een adres dat nog niet gebruikt wordt." : "De login aanmaken mislukte.");
+    const { error: roleError } = await tenantDb(supabaseAdmin, data.tenantId).from("user_roles").insert({ user_id: created.user.id, role: "admin" });
+    if (roleError) { await supabaseAdmin.auth.admin.deleteUser(created.user.id); throw new Error("De beheerder koppelen mislukte; er is geen login aangemaakt."); }
+    return { ok: true as const };
   });

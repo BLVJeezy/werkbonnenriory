@@ -26,3 +26,12 @@ export const newPlatformAdminSchema = z.object({
   email: z.string().trim().toLowerCase().email("Geef een geldig e-mailadres."),
   password: z.string().min(12, "Kies een wachtwoord van minstens 12 tekens.").max(72),
 });
+
+/** Een extra beheerder voor een bestaand bedrijf, aangemaakt door de globale beheerder. */
+export const tenantLoginSchema = z.object({
+  tenantId: z.string().uuid(),
+  email: z.string().trim().toLowerCase().email("Geef een geldig e-mailadres."),
+  password: z.string().min(10, "Kies een wachtwoord van minstens 10 tekens.").max(72),
+});
+export const tenantIdSchema = z.object({ tenantId: z.string().uuid() });
+export const ROLE_LABELS: Record<string, string> = { admin: "Beheerder", technician: "Ploeg", marketing: "Marketing" };

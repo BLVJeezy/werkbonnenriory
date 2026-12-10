@@ -1,7 +1,7 @@
 import { DEFAULT_COMPANY_PROFILE, companyStreetLine } from "./company-profile";
 import type { InvoicePdfData } from "./invoice-pdf";
 import { invoiceTaxGroups } from './contract-billing';
-import { invoiceVatNotices } from './invoice-vat-notices';
+import { invoiceVatNotices, SMALL_BUSINESS_VAT_NOTICE } from './invoice-vat-notices';
 import { invoicePaymentReference } from './invoice-payment-reference';
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -13,6 +13,7 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
   const [sScheme, sId] = o.senderId.split(":");
   const [rScheme, rId] = o.receiverId?.split(":") ?? [];
   const c = d.customer;
+  const exempt = d.company.profile?.ownBrand?.vatExempt === true;
   const vatClean = (c.vatNumber ?? "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
   const customerCountry = /^[A-Z]{2}/.test(vatClean) ? vatClean.slice(0, 2) : /^\d{4}\s?[A-Za-z]{2}$/.test(c.postalCode ?? "") ? "NL" : "BE";
   const totalAbs = Math.round(Math.abs(d.total) * 100) / 100;
@@ -23,7 +24,7 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
   const qtyTag = o.creditNote ? "CreditedQuantity" : "InvoicedQuantity";
   const lines = d.lines.map((l, i) => {
     const rate = l.vatRate ?? d.vatRate;
-    const lineCat = rate === 0 ? (c.vatNumber ? 'AE' : 'Z') : 'S';
+    const lineCat = exempt ? 'E' : rate === 0 ? (c.vatNumber ? 'AE' : 'Z') : 'S';
     return `
   <cac:${o.creditNote ? "CreditNoteLine" : "InvoiceLine"}>
     <cbc:ID>${i + 1}</cbc:ID>
@@ -37,8 +38,8 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
   }).join("");
   const groups = invoiceTaxGroups(d.lines,d.vatRate);
   const subtotals = groups.map(g=>{
-    const category = g.rate === 0 ? (c.vatNumber ? 'AE' : 'Z') : 'S';
-    return `<cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">${a(Math.abs(g.net))}</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">${a(Math.abs(g.vat))}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>${category}</cbc:ID><cbc:Percent>${g.rate}</cbc:Percent>${category==='AE'?'<cbc:TaxExemptionReasonCode>VATEX-EU-AE</cbc:TaxExemptionReasonCode>':''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`;
+    const category = exempt ? 'E' : g.rate === 0 ? (c.vatNumber ? 'AE' : 'Z') : 'S';
+    return `<cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">${a(Math.abs(g.net))}</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">${a(Math.abs(g.vat))}</cbc:TaxAmount><cac:TaxCategory><cbc:ID>${category}</cbc:ID><cbc:Percent>${g.rate}</cbc:Percent>${category==='AE'?'<cbc:TaxExemptionReasonCode>VATEX-EU-AE</cbc:TaxExemptionReasonCode>':category==='E'?`<cbc:TaxExemptionReason>${esc(SMALL_BUSINESS_VAT_NOTICE)}</cbc:TaxExemptionReason>`:''}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`;
   }).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <${root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:${root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">

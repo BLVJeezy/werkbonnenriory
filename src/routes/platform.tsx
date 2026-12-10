@@ -11,8 +11,8 @@ import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { MODULES, OPTIONS, disabledModules, disabledOptions, optionPatch, type ModuleKey } from "@/lib/modules";
-import { createPlatformAdmin, createTenant, importTenantTrial, listPlatformAdmins } from "@/lib/platform.functions";
-import { HOME_ONLY_MODULES, type PlatformTenant } from "@/lib/platform";
+import { createPlatformAdmin, createTenant, createTenantLogin, importTenantTrial, listPlatformAdmins, listTenantLogins } from "@/lib/platform.functions";
+import { HOME_ONLY_MODULES, ROLE_LABELS, type PlatformTenant } from "@/lib/platform";
 
 // Het beheerportaal staat buiten de bedrijfsapp: alleen een beheerder van het platform komt erin, een login van een bedrijf nooit.
 export const Route = createFileRoute("/platform")({
@@ -187,6 +187,8 @@ function TenantDetail({ tenant: t, companyLogin, busy, entering, onBack, onEnter
         {!companyLogin && <Button size="sm" className="col-span-2 justify-self-start" disabled={t.status !== "open" || entering} onClick={onEnter}>In dit bedrijf werken</Button>}
       </div>
 
+      {!companyLogin && <TenantLogins tenantId={t.id} tenantName={t.name} />}
+
       <div className="space-y-2">
         <h3 className="text-lg font-bold">Onderdelen en keuzes</h3>
         <p className="max-w-2xl text-sm text-muted-foreground">
@@ -237,6 +239,45 @@ function TenantDetail({ tenant: t, companyLogin, busy, entering, onBack, onEnter
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </section>
+  );
+}
+
+/** Logins van één bedrijf: wie kan aanmelden, en een beheerder toevoegen (bv. na een proefimport, die zonder logins start). */
+function TenantLogins({ tenantId, tenantName }: { tenantId: string; tenantName: string }) {
+  const qc = useQueryClient();
+  const list = useServerFn(listTenantLogins);
+  const create = useServerFn(createTenantLogin);
+  const [form, setForm] = useState({ email: "", password: "" });
+  const key = ["platform", "logins", tenantId] as const;
+  const logins = useQuery({ queryKey: key, queryFn: () => list({ data: { tenantId } }) });
+  const add = useMutation({
+    mutationFn: () => create({ data: { tenantId, ...form } }),
+    onSuccess: async () => { toast.success(`Beheerder voor ${tenantName} aangemaakt`); setForm({ email: "", password: "" }); await qc.invalidateQueries({ queryKey: key }); await qc.invalidateQueries({ queryKey: KEY }); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Aanmaken mislukt"),
+  });
+  return (
+    <section className="space-y-3" data-testid="bedrijf-logins">
+      <h3 className="text-lg font-bold">Logins van dit bedrijf</h3>
+      {logins.isError && <p className="text-destructive">De logins konden niet geladen worden.</p>}
+      {logins.data?.length === 0 && <p className="text-sm text-muted-foreground">Nog geen logins: niemand van {tenantName} kan aanmelden.</p>}
+      <ul className="space-y-2">
+        {(logins.data ?? []).map((l) => (
+          <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border bg-card p-3">
+            <span className="min-w-0 truncate font-medium">{l.email}</span>
+            <span className="shrink-0 text-sm text-muted-foreground">{ROLE_LABELS[l.role] ?? l.role}</span>
+          </li>
+        ))}
+      </ul>
+      <form className="space-y-4 rounded-md border bg-card p-4" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+        <h4 className="font-semibold">Beheerder toevoegen</h4>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5"><Label htmlFor="bl-mail">E-mailadres (nog zonder login in deze app)</Label><Input id="bl-mail" type="email" required autoComplete="off" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} /></div>
+          <div className="space-y-1.5"><Label htmlFor="bl-wachtwoord">Tijdelijk wachtwoord (minstens 10 tekens)</Label><Input id="bl-wachtwoord" type="password" required minLength={10} maxLength={72} autoComplete="new-password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} /></div>
+        </div>
+        <p className="text-sm text-muted-foreground">De beheerder maakt daarna zelf ploegen en andere logins aan bij Instellingen, en kan zijn wachtwoord wijzigen via “Wachtwoord vergeten”.</p>
+        <Button type="submit" disabled={add.isPending}>{add.isPending ? "Aanmaken…" : "Beheerder aanmaken"}</Button>
+      </form>
     </section>
   );
 }

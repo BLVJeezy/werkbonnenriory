@@ -5,7 +5,7 @@ import { brandedBody } from "./mail-html";
 import { appendTermsPdf } from "./terms-pdf";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { werkbonMailData } from "./werkbon-mail";
-import { RIORY_LOGO_PNG_BASE64 } from "./riory-logo";
+import { embedBrandLogo, logoBox } from "./brand-logo";
 
 type WerkbonData = ReturnType<typeof werkbonMailData>;
 
@@ -16,7 +16,7 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await doc.embedPng(RIORY_LOGO_PNG_BASE64);
+  const logo = await embedBrandLogo(doc, profile);
   const ink = rgb(0.118, 0.18, 0.204); // #1e2e34
   const orange = rgb(0.953, 0.573, 0); // #f39200
   const muted = rgb(0.42, 0.46, 0.48);
@@ -46,8 +46,7 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
   };
   const header = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
-    const lw = first ? 170 : 110;
-    if (!profile.ownBrand) page.drawImage(logo, { x: M, y: H - 30 - lw * (logo.height / logo.width), width: lw, height: lw * (logo.height / logo.width) });
+    if (logo) { const box = logoBox(logo, first ? 170 : 110); page.drawImage(logo, { x: M, y: H - 30 - box.height, ...box }); }
     footer();
     y = first ? H - 90 : H - 70;
   };

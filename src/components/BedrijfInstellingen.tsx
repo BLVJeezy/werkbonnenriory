@@ -11,6 +11,8 @@ import { DocumentLayoutSettings } from "@/components/DocumentLayoutSettings";
 import { useOption } from "@/lib/use-modules";
 import { RIORY_LOGO_PNG_BASE64 } from "@/lib/riory-logo";
 import { ownSettings } from "@/lib/tenant-settings";
+import { logoProblem } from "@/lib/brand-logo";
+import { Button } from "@/components/ui/button";
 
 type Patch = Database["public"]["Tables"]["settings"]["Update"];
 type Column = "company_street" | "company_house_number" | "company_postal_code" | "company_city" | "company_email" | "company_website" | "company_phone";
@@ -40,14 +42,34 @@ export function BedrijfInstellingen() {
     qc.invalidateQueries({ queryKey: ["factuurinstellingen"] });
   }
 
+  async function uploadLogo(file: File) {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    }).catch(() => "");
+    const problem = logoProblem(dataUrl, file.size);
+    if (problem) { toast.error(problem); return; }
+    await save({ company_logo: dataUrl });
+  }
+
   if (!s) return <p className="text-muted-foreground">Laden…</p>;
   const profile = companyProfile(s);
+  // Een ander bedrijf dan het eerste beheert zijn eigen naam en logo; het eerste houdt het vaste logo.
+  const own = s.profile_fallback === false;
   const ent = enterpriseNumber(s.company_vat);
   return (
     <section className="space-y-4">
+      {own ? (
+        <p className="text-sm text-muted-foreground">
+          De gegevens van je bedrijf op één plek. Naam, adres, mailadres, website en logo verschijnen op nieuwe werkbonnen, facturen, creditnota’s, offertes, herinneringen en in klantmails. Reeds verzonden documenten blijven ongewijzigd.
+        </p>
+      ) : (
       <p className="text-sm text-muted-foreground">
         De gegevens van je bedrijf op één plek. Een leeg veld gebruikt opnieuw de huidige waarde. Adres, mailadres en website verschijnen op nieuwe werkbonnen, facturen, creditnota’s, offertes, contracten, herinneringen, elektronische facturen en in klantmailvoetteksten. Factuurmails behouden boekhouding@riory.be als contactadres. Reeds verzonden documenten en de algemene voorwaarden blijven ongewijzigd.
       </p>
+      )}
       <div className="grid gap-3 rounded-md border bg-card p-4 sm:grid-cols-2">
         <div className="space-y-1 sm:col-span-2">
           <Label htmlFor="bedrijf-naam">Bedrijfsnaam</Label>
@@ -78,7 +100,21 @@ export function BedrijfInstellingen() {
       <p className="text-sm text-muted-foreground">Btw-nummer, IBAN en BIC pas je aan bij Factuurinstellingen.</p>
       <section className="space-y-3 border-t border-border pt-5">
         <h2 className="text-base font-bold">Huisstijl en voorwaarden</h2>
+        {own ? (
+          <div className="space-y-2">
+            {s.company_logo
+              ? <img src={s.company_logo} alt={`Logo van ${s.company_name}`} className="h-20 w-auto max-w-full rounded-md border bg-white object-contain p-1" />
+              : <p className="text-sm text-muted-foreground">Nog geen logo: documenten tonen alleen je bedrijfsnaam.</p>}
+            <div className="flex flex-wrap items-center gap-2">
+              <Label htmlFor="bedrijf-logo" className="sr-only">Logo kiezen</Label>
+              <Input id="bedrijf-logo" type="file" accept="image/png,image/jpeg" className="max-w-xs" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void uploadLogo(f); }} />
+              {s.company_logo && <Button variant="outline" size="sm" onClick={() => { if (confirm("Logo verwijderen? Nieuwe documenten tonen dan alleen je bedrijfsnaam.")) void save({ company_logo: null }); }}>Logo verwijderen</Button>}
+            </div>
+            <p className="text-sm text-muted-foreground">PNG of JPG, maximaal 400 kB. Het logo komt linksboven op nieuwe documenten.</p>
+          </div>
+        ) : (
         <img src={`data:image/png;base64,${RIORY_LOGO_PNG_BASE64}`} alt="Riory-logo" className="h-16 w-auto max-w-full object-contain" />
+        )}
         <Label htmlFor="bedrijf-voorwaarden">Algemene voorwaarden</Label>
         <Textarea id="bedrijf-voorwaarden" rows={8} defaultValue={s.terms_text ?? ""} onBlur={(event) => { if (event.target.value !== (s.terms_text ?? "")) void save({ terms_text: event.target.value || null }); }} />
       </section>

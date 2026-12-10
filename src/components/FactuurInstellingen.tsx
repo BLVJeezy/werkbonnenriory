@@ -20,6 +20,7 @@ export function FactuurInstellingen() {
     else toast.success("Opgeslagen");
     qc.invalidateQueries({ queryKey: ["factuurinstellingen"] });
     qc.invalidateQueries({ queryKey: ["facturen"] });
+    qc.invalidateQueries({ queryKey: ["btw-vrijstelling"] });
   }
 
   if (!s) return <p className="text-muted-foreground">Laden…</p>;
@@ -39,6 +40,15 @@ export function FactuurInstellingen() {
         <Input defaultValue={s.company_bic ?? ""} onBlur={(e) => e.target.value !== (s.company_bic ?? "") && saveSetting({ company_bic: e.target.value || null })} /></div>
       <div className="space-y-1"><Label>E-mail boekhouder (voor UBL-verzending)</Label>
         <Input type="email" defaultValue={s.accountant_email} onBlur={(e) => e.target.value !== s.accountant_email && saveSetting({ accountant_email: e.target.value })} /></div>
+      {s.profile_fallback === false && (
+        <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-3 sm:col-span-2">
+          <input id="btw-vrijstelling" type="checkbox" className="mt-1 h-4 w-4 accent-primary" checked={s.vat_exempt} onChange={(e) => saveSetting({ vat_exempt: e.target.checked })} />
+          <div className="space-y-0.5">
+            <Label htmlFor="btw-vrijstelling">Kleineondernemersregeling (vrijgesteld van btw)</Label>
+            <p className="text-sm text-muted-foreground">Aan: nieuwe taken, facturen en offertes bevatten geen btw en krijgen de wettelijke vermelding “Kleine onderneming onderworpen aan de vrijstellingsregeling van belasting. Btw niet toepasselijk.” Een document met btw wordt geweigerd. Reeds gemaakte documenten veranderen niet.</p>
+          </div>
+        </div>
+      )}
       <div className="flex items-start gap-2 sm:col-span-2">
         <input id="peppol-actief" type="checkbox" className="mt-1 h-4 w-4 accent-primary" defaultChecked={!!s.peppol_active} onChange={(e) => saveSetting({ peppol_active: e.target.checked })} />
         <div className="space-y-0.5">

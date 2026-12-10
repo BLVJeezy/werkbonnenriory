@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { RIORY_LOGO_PNG_BASE64 } from './riory-logo';
+import { embedBrandLogo, logoBox } from './brand-logo';
 import { appendTermsPdf } from './terms-pdf';
 import type { ReminderDocument } from './payment-reminders';
 
@@ -7,14 +7,14 @@ export async function createReminderPdf(d: ReminderDocument) {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const logo = await pdf.embedPng(RIORY_LOGO_PNG_BASE64);
+  const logo = await embedBrandLogo(pdf, d.ownBrand ? { ownBrand: d.ownBrand } : undefined);
   const ink = rgb(.118, .18, .204), orange = rgb(.953, .573, 0);
   const safe = (s: string) => [...s].map(c => { try { font.encodeText(c); return c; } catch { return '?'; } }).join('');
   let page = pdf.addPage([595.28, 841.89]);
   let y = 715;
   const chrome = () => {
     page.drawRectangle({ x: 0, y: 835.89, width: 595.28, height: 6, color: orange });
-    if (!d.ownBrand) page.drawImage(logo, { x: 48, y: 765, width: 125, height: 125 * logo.height / logo.width });
+    if (logo) { const box = logoBox(logo, 125); page.drawImage(logo, { x: 48, y: 765 + 125 * 123 / 600 - box.height, ...box }); }
     page.drawText(safe(`${d.ownBrand ? d.ownBrand.name : 'Riory'} | ${d.number} | ${d.date}`), { x: 48, y: 32, size: 9, font, color: ink });
   };
   const line = (s: string, strong = false, size = 10) => {

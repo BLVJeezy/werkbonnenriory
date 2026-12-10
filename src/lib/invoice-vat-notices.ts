@@ -14,7 +14,13 @@ export const REVERSE_CHARGE_VAT_NOTICE = 'Verlegging van heffing. Bij gebrek aan
 /** Preserve existing invoice tax treatment: 0% with VAT number denotes reverse charge.
  * Inspect actual line rates (not just the first line) for mixed-rate invoices.
  */
-export function invoiceVatNotices(d: { lines: InvoiceLine[]; vatRate: number; customer: { vatNumber: string | null } }) {
+/** Verplichte vermelding voor een onderneming onder de vrijstellingsregeling van artikel 56bis van het Btw-Wetboek. */
+export const SMALL_BUSINESS_VAT_NOTICE = 'Kleine onderneming onderworpen aan de vrijstellingsregeling van belasting. Btw niet toepasselijk.';
+export const SMALL_BUSINESS_VAT_TITLE = 'Bijzondere vrijstellingsregeling kleine ondernemingen';
+
+export function invoiceVatNotices(d: { lines: InvoiceLine[]; vatRate: number; customer: { vatNumber: string | null }; company?: { profile?: { ownBrand?: { vatExempt?: boolean } } } }) {
+  // Een vrijgestelde onderneming rekent nooit btw aan: geen 6%-verklaring en geen verlegging, alleen de eigen vermelding.
+  if (d.company?.profile?.ownBrand?.vatExempt === true) return [{ title: SMALL_BUSINESS_VAT_TITLE, text: SMALL_BUSINESS_VAT_NOTICE }];
   const rates = new Set(d.lines.length ? d.lines.map(l => l.vatRate ?? d.vatRate) : [d.vatRate]);
   const notices: { title: string; text: string }[] = [];
   if (rates.has(6)) notices.push({ title: 'Btw-tarief 6% — renovatie van privéwoningen', text: RENOVATION_VAT_NOTICE });

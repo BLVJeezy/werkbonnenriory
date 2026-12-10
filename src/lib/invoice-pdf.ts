@@ -1,7 +1,7 @@
 import type { CompanyProfile } from "./company-profile";
 import { appendTermsPdf } from "./terms-pdf";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { RIORY_LOGO_PNG_BASE64 } from "./riory-logo";
+import { embedBrandLogo, logoBox } from "./brand-logo";
 import { groupInvoiceLines, type InvoiceCustomer, type InvoiceLine } from "./invoice";
 import { invoiceTaxGroups } from './contract-billing';
 import { invoiceVatNotices } from './invoice-vat-notices';
@@ -35,7 +35,7 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await doc.embedPng(RIORY_LOGO_PNG_BASE64);
+  const logo = await embedBrandLogo(doc, d.company.profile);
   const ink = rgb(0.118, 0.18, 0.204), orange = rgb(0.953, 0.573, 0), muted = rgb(0.42, 0.46, 0.48), soft = rgb(0.996, 0.957, 0.902), white = rgb(1, 1, 1), annex = rgb(0.945, 0.78, 0.55);
   const pr = (t: string) => [...t].map((c) => { try { font.encodeText(c); return c; } catch { return "?"; } }).join("");
   const wrap = (text: string, size: number, width: number, f = font) => {
@@ -52,13 +52,13 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   let y = 0;
   const chrome = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
-    const lw = first ? layout.logoWidth : 100, lh = lw * (logo.height / logo.width);
-    if (!d.company.profile?.ownBrand) page.drawImage(logo, { x: M, y: H - 30 - lh, width: lw, height: lh });
+    if (logo) { const box = logoBox(logo, first ? layout.logoWidth : 100); page.drawImage(logo, { x: M, y: H - 30 - box.height, ...box }); }
     page.drawRectangle({ x: 0, y: 0, width: W, height: 34, color: ink });
     const footer = supplierFooterLines(d.company, layout.footerLines);
     footer.forEach((line, index) => {
       const text = pr(line);
-      const size = layout.footerLines === 1 ? 8 : Math.min(8, 8 * (W - 2 * M) / Math.max(1, font.widthOfTextAtSize(text, 8)));
+      // Een lange voettekst (eigen bedrijfsgegevens) wordt verkleind in plaats van afgesneden.
+      const size = Math.min(8, 8 * (W - 2 * M) / Math.max(1, font.widthOfTextAtSize(text, 8)));
       page.drawText(text, { x: M, y: layout.footerLines === 1 ? 13 : 21 - index * 11, size, font, color: white });
     });
     y = first ? H - 120 : H - 80;
@@ -106,7 +106,7 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
       const x = cols.desc + indent;
       const w = cols.qty - cols.desc - 20 - indent;
       const { title, detail } = splitLineText(l.description);
-      const meta = [l.vatRate !== undefined ? `btw ${l.vatRate}%` : "", l.discount ? `korting ${l.discount}%` : ""].filter(Boolean).join(" · ");
+      const meta = [l.vatRate !== undefined && d.company.profile?.ownBrand?.vatExempt !== true ? `btw ${l.vatRate}%` : "", l.discount ? `korting ${l.discount}%` : ""].filter(Boolean).join(" · ");
       const tl = wrap(title, 10.5, w, bold);
       const dl = detail ? wrap(detail, 9, w - 14) : [];
       const lastTitle = tl[tl.length - 1] ?? "";
@@ -138,12 +138,14 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
     right(v, W - M - 8, y, strong ? 13 : 10.5, strong ? bold : font);
     y -= strong ? 22 : 16;
   };
-  tot("Totaal excl. btw", money(d.net));
-  if (d.lines.some(l=>l.vatRate !== undefined)) {
+  const exempt = d.company.profile?.ownBrand?.vatExempt === true;
+  // Vrijgesteld van btw: geen uitsplitsing, alleen één totaal en de wettelijke vermelding.
+  if (!exempt) tot("Totaal excl. btw", money(d.net));
+  if (exempt) { /* geen btw-regels */ } else if (d.lines.some(l=>l.vatRate !== undefined)) {
     for (const g of invoiceTaxGroups(d.lines,d.vatRate)) { ensure(20); tot(`Btw ${g.rate}%`,money(g.vat)); }
   } else tot(`Btw ${d.vatRate}%`, money(d.vat));
   page.drawLine({ start: { x: W - M - 230, y: y + 14 }, end: { x: W - M, y: y + 14 }, thickness: 1.5, color: orange });
-  tot("Totaal incl. btw", money(d.total), true);
+  tot(exempt ? "Totaal" : "Totaal incl. btw", money(d.total), true);
   if (d.total > 0 && d.paidAmount > 0.005 && d.total - d.paidAmount > 0.005) {
     ensure(40);
     tot("Reeds betaald", `- ${money(d.paidAmount)}`);

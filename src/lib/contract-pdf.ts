@@ -1,6 +1,6 @@
 import type { CompanyProfile } from "./company-profile";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { RIORY_LOGO_PNG_BASE64 } from "./riory-logo";
+import { embedBrandLogo, logoBox } from "./brand-logo";
 import { supplierFooterLine } from "./company-id";
 import { appendTermsPdf } from "./terms-pdf";
 import { invoiceTaxGroups, type ContractLine } from "./contract-billing";
@@ -47,7 +47,7 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await doc.embedPng(RIORY_LOGO_PNG_BASE64);
+  const logo = await embedBrandLogo(doc, d.company.profile);
   const ink = rgb(0.118, 0.18, 0.204), orange = rgb(0.953, 0.573, 0), muted = rgb(0.42, 0.46, 0.48), soft = rgb(0.996, 0.957, 0.902), lineCol = rgb(0.84, 0.86, 0.87), white = rgb(1, 1, 1);
   const pr = (t: string) => [...t].map((c) => { try { font.encodeText(c); return c; } catch { return "?"; } }).join("");
   const wrap = (t: string, size: number, width: number, f = font): string[] => {
@@ -69,10 +69,9 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
   let y = 0;
   const chrome = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
-    const lw = first ? 150 : 95, lh = lw * (logo.height / logo.width);
-    if (!d.company.profile?.ownBrand) page.drawImage(logo, { x: M, y: H - 28 - lh, width: lw, height: lh });
+    if (logo) { const box = logoBox(logo, first ? 150 : 95); page.drawImage(logo, { x: M, y: H - 28 - box.height, ...box }); }
     page.drawRectangle({ x: 0, y: 0, width: W, height: 32, color: ink });
-    page.drawText(pr(supplierFooterLine(d.company)), { x: M, y: 12, size: 8, font, color: white });
+    { const text = pr(supplierFooterLine(d.company)); page.drawText(text, { x: M, y: 12, size: Math.min(8, 8 * (W - 2 * M) / Math.max(1, font.widthOfTextAtSize(text, 8))), font, color: white }); }
     y = first ? H - 118 : H - 72;
   };
   const right = (t: string, x: number, yy: number, size: number, f = font, color = ink) => page.drawText(pr(t), { x: x - f.widthOfTextAtSize(pr(t), size), y: yy, size, font: f, color });

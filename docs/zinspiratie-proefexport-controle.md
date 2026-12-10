@@ -34,3 +34,11 @@ Voorraadbediening, oorspronkelijke uitgebreide factuuropmaak/huisstijl en de kle
 - Bedrijf geopend na publicatie; globale testbeheerder ziet de eigen klant en het product en keert terug naar het beheerportaal. Facturenmenu afwezig.
 - Als gewone bedrijfsbeheerder: één eigen klant zichtbaar, een expliciete aanvraag voor Riory-klanten levert nul rijen op; `/platform` wordt geweigerd. Tijdelijke testtoegang verwijderd.
 - 1.813 tests geslaagd, 14 externe tests overgeslagen; basisbeveiligingscontrole zonder bevindingen. Geen mail verstuurd, geen bronbestand of bestaande Riory-gegevens gewijzigd.
+
+## Afwerking — 10 december 2026
+
+- Btw-vrijstelling (kleineondernemersregeling) per bedrijf ingebouwd, voor het eerste bedrijf geblokkeerd. Proef in een teruggedraaide transactie: taak met 21% wordt 0%, offerte met btw geweigerd, offerte zonder btw toegelaten, vrijstelling bij Riory geweigerd.
+- Logo uit de export staat in de instellingen van Zinspiratie en komt op facturen, offertes, werkbonnen, herinneringen, contracten en prijslijsten; voorbeeldfactuur opgemaakt en bekeken (logo, één totaal, wettelijke vermelding, betaalcode).
+- De twee voorraadtellingen zijn echte voorraadbewegingen geworden: saldo 75 stuks, zichtbaar bij Producten.
+- Facturen en Offertes vrijgegeven. In beeld gecontroleerd als globale beheerder: geen btw-keuze in het factuurformulier, geen Riory-mailadres; bij Riory nog steeds btw-keuze, eigen afzender en geen voorraadkolom.
+- Niet gedaan: geen factuur of offerte bewaard of verstuurd, geen voorraadbeweging toegevoegd (bewegingen zijn niet te wissen), geen login aangemaakt. Mailen vanuit de app kan voor Zinspiratie nog niet: de factuurafzender is vast de mailbox van Riory.

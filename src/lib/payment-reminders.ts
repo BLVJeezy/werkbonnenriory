@@ -9,7 +9,7 @@ export type ReminderHistory = { stage: number; status: string; sent_at: string |
 export type ReminderDocument = {
   stage: ReminderStage; debtorKind: DebtorKind; date: string; deadline: string; number: string;
   recipient: string; subject: string; body: string; principal: number; compensation: number; total: number;
-  customer: InvoiceCustomer; companyName: string; companyVat: string; iban: string; ownBrand?: { name: string; vat: string } | undefined;
+  customer: InvoiceCustomer; companyName: string; companyVat: string; iban: string; ownBrand?: CompanyProfile["ownBrand"] | undefined;
 };
 export const reminderTitles = { 1: 'Eerste betalingsherinnering', 2: 'Tweede betalingsherinnering', 3: 'Ingebrekestelling – laatste aanmaning' };
 const round = (n: number) => Math.round(n * 100) / 100;

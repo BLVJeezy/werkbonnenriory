@@ -18,6 +18,7 @@ import { splitLineText } from "@/lib/line-text";
 import { assignQuoteCrew, convertQuoteToTask, createQuote, deleteQuote, quotePdf, sendQuote, updateQuote } from "@/lib/quotes.functions";
 import { quoteDistance } from "@/lib/distance.functions";
 import { vatRateForCustomer } from "@/lib/vat-number";
+import { useVatExempt } from "@/lib/use-vat-exempt";
 import { DocumentReport } from '@/components/DocumentReport';
 import { allCustomers } from '@/lib/customers';
 import { CustomerPicker } from '@/components/CustomerPicker';
@@ -62,7 +63,10 @@ function Offertes() {
   const [editId, setEditId] = useState<string | null>(null);
   const [editCustomer, setEditCustomer] = useState<InvoiceCustomer | null>(null);
   const [customerId, setCustomerId] = useState("");
-  const [vatRate, setVatRate] = useState("21");
+  const exempt = useVatExempt();
+  const [chosenVatRate, setVatRate] = useState("21");
+  // Kleineondernemersregeling: een offerte bevat nooit btw.
+  const vatRate = exempt ? "0" : chosenVatRate;
   const [intro, setIntro] = useState("");
   const [lines, setLines] = useState<Line[]>([{ ...emptyLine }]);
   const [kmOn, setKmOn] = useState(false);
@@ -399,9 +403,9 @@ function Offertes() {
             </div>
             <div className="space-y-1">
               <Label>Btw</Label>
-              <SearchableSelect className="h-10 w-full rounded-md border bg-background px-2" value={vatRate} onChange={(e) => setVatRate(e.target.value)}>
+              {exempt ? <p className="flex h-10 items-center text-sm text-muted-foreground">Vrijgesteld van btw</p> : <SearchableSelect className="h-10 w-full rounded-md border bg-background px-2" value={vatRate} onChange={(e) => setVatRate(e.target.value)}>
                 {VAT_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
-              </SearchableSelect>
+              </SearchableSelect>}
             </div>
           </div>
           <div className="space-y-2 rounded-md border bg-muted/30 p-3">

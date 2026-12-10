@@ -14,6 +14,8 @@ import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { downloadCsv, listCsv } from "@/lib/list-export";
 import { useOption } from "@/lib/use-modules";
+import { myTenant } from "@/lib/my-tenant";
+import { STOCK_KINDS, stockMap, stockMove, type StockKind } from "@/lib/stock";
 
 export const Route = createFileRoute("/_authenticated/producten")({
   head: () => ({ meta: [{ title: "Producten — Riory Werkbonnen" }, { name: "description", content: "Beheer de producten en materialen voor Riory-werkbonnen." }, { property: "og:title", content: "Producten — Riory Werkbonnen" }, { property: "og:description", content: "Beheer de producten en materialen voor Riory-werkbonnen." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -23,6 +25,10 @@ export const Route = createFileRoute("/_authenticated/producten")({
 function Producten() {
   const qc = useQueryClient();
   const exportOn = useOption("exporteren");
+  const stockOn = useOption("voorraad");
+  const [stockKind, setStockKind] = useState<StockKind>("telling");
+  const [stockAmount, setStockAmount] = useState("");
+  const [stockNote, setStockNote] = useState("");
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("st");
   const [price, setPrice] = useState("");
@@ -37,10 +43,31 @@ function Producten() {
     queryKey: ["products"],
     queryFn: async () => (await supabase.from("products").select("*").order("name")).data ?? [],
   });
+  const { data: balances } = useQuery({
+    queryKey: ["voorraad"], enabled: stockOn,
+    queryFn: async () => { const { data: rows, error } = await supabase.rpc("stock_balances"); if (error) throw error; return rows ?? []; },
+  });
+  const stock = stockMap(balances);
+  const { data: moves = [] } = useQuery({
+    queryKey: ["voorraad", "bewegingen", editing], enabled: stockOn && !!editing,
+    queryFn: async () => (await supabase.from("stock_moves").select("id, delta, kind, description, doc_date, created_at").eq("product_id", editing ?? "").order("created_at", { ascending: false }).limit(10)).data ?? [],
+  });
+  async function saveStock(productId: string) {
+    const move = stockMove(stockKind, Number(stockAmount.replace(",", ".")), stock.get(productId) ?? 0);
+    if (stockAmount.trim() === "" || "error" in move) { toast.error("error" in move ? move.error : "Geef een aantal."); return; }
+    const label = STOCK_KINDS.find((k) => k.key === stockKind)?.label ?? "";
+    const tenant = await myTenant();
+    if (!tenant) { toast.error("Je bedrijf kon niet bepaald worden."); return; }
+    const { error } = await supabase.from("stock_moves").insert({ tenant_id: tenant.id, product_id: productId, delta: move.delta, kind: stockKind, description: stockNote.trim() || label });
+    if (error) { toast.error(error.message); return; }
+    toast.success("Voorraad bijgewerkt");
+    setStockAmount(""); setStockNote("");
+    await qc.invalidateQueries({ queryKey: ["voorraad"] });
+  }
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
   const visible = needle ? data.filter((p) => [p.name, p.alias, p.description].some((v) => v?.toLowerCase().includes(needle))) : data;
-  const sort = useSort(visible, { naam: (p) => p.name, alias: (p) => p.alias, eenheid: (p) => p.unit, prijs: (p) => Number(p.price), admin: (p) => (p.admin_only ? 1 : 0) }, "naam");
+  const sort = useSort(visible, { naam: (p) => p.name, alias: (p) => p.alias, eenheid: (p) => p.unit, prijs: (p) => Number(p.price), voorraad: (p) => stock.get(p.id) ?? 0, admin: (p) => (p.admin_only ? 1 : 0) }, "naam");
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -102,11 +129,12 @@ function Producten() {
             <SortTh k="alias" sort={sort} className="hidden md:table-cell">Alias</SortTh>
             <SortTh k="eenheid" sort={sort} className="hidden sm:table-cell">Eenh.</SortTh>
             <SortTh k="prijs" sort={sort} right>Prijs</SortTh>
+            {stockOn && <SortTh k="voorraad" sort={sort} right>Voorraad</SortTh>}
             <SortTh k="admin" sort={sort}>Enkel beheerder</SortTh>
             <Th />
           </tr></thead>
           <tbody>
-            {sort.sorted.length === 0 && <tr><td colSpan={6} className="text-muted-foreground">Geen producten.</td></tr>}
+            {sort.sorted.length === 0 && <tr><td colSpan={stockOn ? 7 : 6} className="text-muted-foreground">Geen producten.</td></tr>}
             {sort.sorted.map((p) => (
               <Fragment key={p.id}>
                 <tr>
@@ -114,6 +142,7 @@ function Producten() {
                   <td className="hidden text-muted-foreground md:table-cell">{p.alias ?? "—"}</td>
                   <td className="hidden font-mono text-xs sm:table-cell">{p.unit}</td>
                   <td className="whitespace-nowrap text-right font-mono">{euro(Number(p.price))}</td>
+                  {stockOn && <td className={`whitespace-nowrap text-right font-mono ${(stock.get(p.id) ?? 0) < 0 ? "text-destructive" : ""}`} data-testid={`voorraad-${p.name}`}>{(stock.get(p.id) ?? 0).toLocaleString("nl-BE")} {p.unit}</td>}
                   <td>
                     <input type="checkbox" aria-label={`${p.name} enkel voor beheerder`} className="h-5 w-5 accent-primary" checked={p.admin_only} onChange={async (e) => {
                       await supabase.from("products").update({ admin_only: e.target.checked }).eq("id", p.id);
@@ -123,7 +152,7 @@ function Producten() {
                   <td className="whitespace-nowrap text-right">
                     <Button variant="ghost" size="sm" onClick={() => {
                       if (editing === p.id) setEditing(null);
-                      else { setEditing(p.id); setEditText(p.description ?? ""); setEditAlias(p.alias ?? ""); }
+                      else { setEditing(p.id); setEditText(p.description ?? ""); setEditAlias(p.alias ?? ""); setStockAmount(""); setStockNote(""); setStockKind("telling"); }
                     }}>{editing === p.id ? "Sluiten" : "Details"}</Button>
                     <Button variant="ghost" size="sm" className="text-destructive" onClick={async () => {
                       if (!confirm(`${p.name} verwijderen?`)) return;
@@ -133,7 +162,7 @@ function Producten() {
                   </td>
                 </tr>
                 {editing === p.id && (
-                  <tr className="bg-muted/30"><td colSpan={6}>
+                  <tr className="bg-muted/30"><td colSpan={stockOn ? 7 : 6}>
                     <div className="space-y-2">
                       <Input value={editAlias} onChange={(e) => setEditAlias(e.target.value)} placeholder="Alias voor ploegen" />
                       <Textarea value={editText} onChange={(e) => setEditText(e.target.value)} className="min-h-28" placeholder="Lange omschrijving" />
@@ -148,6 +177,30 @@ function Producten() {
                         setEditing(null);
                         qc.invalidateQueries({ queryKey: ["products"] });
                       }}>Opslaan</Button>
+                      {stockOn && (
+                        <div className="space-y-2 border-t border-border pt-3">
+                          <h3 className="text-sm font-bold">Voorraad: {(stock.get(p.id) ?? 0).toLocaleString("nl-BE")} {p.unit}</h3>
+                          <div className="grid gap-2 sm:grid-cols-[150px_140px_minmax(0,1fr)_auto]">
+                            <select aria-label="Soort beweging" className="h-10 rounded-md border bg-background px-2 text-sm" value={stockKind} onChange={(e) => setStockKind(e.target.value as StockKind)}>
+                              {STOCK_KINDS.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
+                            </select>
+                            <Input aria-label="Aantal" inputMode="decimal" placeholder={STOCK_KINDS.find((k) => k.key === stockKind)?.hint} value={stockAmount} onChange={(e) => setStockAmount(e.target.value)} />
+                            <Input aria-label="Omschrijving voorraadbeweging" maxLength={300} placeholder="Omschrijving (optioneel)" value={stockNote} onChange={(e) => setStockNote(e.target.value)} />
+                            <Button size="sm" variant="outline" className="h-10" onClick={() => void saveStock(p.id)}>Voorraad bijwerken</Button>
+                          </div>
+                          {moves.length > 0 && (
+                            <ul className="divide-y divide-border rounded-md border bg-card text-sm">
+                              {moves.map((m) => (
+                                <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-3 py-1.5">
+                                  <span className="min-w-0 truncate">{new Date(`${m.doc_date}T12:00:00Z`).toLocaleDateString("nl-BE")} · {m.description || m.kind}</span>
+                                  <span className={`font-mono ${Number(m.delta) < 0 ? "text-destructive" : ""}`}>{Number(m.delta) > 0 ? "+" : ""}{Number(m.delta).toLocaleString("nl-BE")}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <p className="text-xs text-muted-foreground">Bewegingen worden niet gewist; een fout herstel je met een correctie.</p>
+                        </div>
+                      )}
                     </div>
                   </td></tr>
                 )}

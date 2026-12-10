@@ -69,13 +69,13 @@ export const OPTIONS = [
   { key: "klant_bij_factuur", module: "facturen", label: "Nieuwe klant tijdens factuur", description: "Meteen een klant aanmaken bij het opmaken van een factuur." },
   { key: "factuuropmaak", module: "facturen", label: "Factuuropmaak aanpassen", description: "Opmaak van documenten wijzigen met voorbeeld en AI-voorstel." },
   { key: "exporteren", module: "producten", label: "Productlijst exporteren", description: "Knop Exporteren bij de productlijst." },
+  { key: "voorraad", module: "producten", label: "Voorraad bijhouden", description: "Voorraad per product met tellingen, aankopen, verkopen en correcties." },
   { key: "productgroepen_dashboard", module: "producten", label: "Productgroepen op Dashboard kiezen", description: "Zelf kiezen welke productgroepen bij Omzet per product staan." },
 ] as const satisfies readonly { key: string; module: ModuleKey; label: string; description: string }[];
 export type OptionKey = (typeof OPTIONS)[number]["key"];
 
 /** Toegelaten uitbreidingen die nog gebouwd moeten worden; ze zijn nergens aan te zetten. */
 export const UPCOMING_OPTIONS = [
-  { key: "voorraadoverzicht", label: "Voorraadoverzicht" },
   { key: "voorraad_automatisch", label: "Voorraad automatisch bijwerken" },
   { key: "nieuwsbriefdienst", label: "Eigen nieuwsbriefdienst" },
 ] as const;

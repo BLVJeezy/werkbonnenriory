@@ -2,7 +2,8 @@ import type { CompanyProfile } from "./company-profile";
 import { appendTermsPdf } from "./terms-pdf";
 import { fitText } from "./pdf-text";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { RIORY_LOGO_PNG_BASE64 } from "./riory-logo";
+import { embedBrandLogo, logoBox } from "./brand-logo";
+import { SMALL_BUSINESS_VAT_NOTICE } from "./invoice-vat-notices";
 import type { InvoiceCustomer, InvoiceLine } from "./invoice";
 import { splitLineText } from "./line-text";
 import { lineDiscount, quoteDiscountTotal } from "./quote";
@@ -41,7 +42,7 @@ export async function createQuotePdf(d: QuotePdfData, photos: readonly Uint8Arra
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await doc.embedPng(RIORY_LOGO_PNG_BASE64);
+  const logo = await embedBrandLogo(doc, d.company.profile);
   const ink = rgb(0.118, 0.18, 0.204), orange = rgb(0.953, 0.573, 0), muted = rgb(0.42, 0.46, 0.48), soft = rgb(0.996, 0.957, 0.902), white = rgb(1, 1, 1), annex = rgb(0.945, 0.78, 0.55);
   const pr = (t: string) => [...t].map((c) => { try { font.encodeText(c); return c; } catch { return "?"; } }).join("");
   const wrap = (text: string, size: number, width: number, f = font) => {
@@ -61,10 +62,9 @@ export async function createQuotePdf(d: QuotePdfData, photos: readonly Uint8Arra
   let y = 0;
   const chrome = (first: boolean) => {
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
-    const lw = first ? 160 : 100, lh = lw * (logo.height / logo.width);
-    if (!d.company.profile?.ownBrand) page.drawImage(logo, { x: M, y: H - 30 - lh, width: lw, height: lh });
+    if (logo) { const box = logoBox(logo, first ? 160 : 100); page.drawImage(logo, { x: M, y: H - 30 - box.height, ...box }); }
     page.drawRectangle({ x: 0, y: 0, width: W, height: 34, color: ink });
-    page.drawText(pr(supplierFooterLine(d.company)), { x: M, y: 13, size: 8, font, color: white });
+    { const text = pr(supplierFooterLine(d.company)); page.drawText(text, { x: M, y: 13, size: Math.min(8, 8 * (W - 2 * M) / Math.max(1, font.widthOfTextAtSize(text, 8))), font, color: white }); }
     y = first ? H - 120 : H - 80;
   };
   const ensure = (h: number) => { if (y - h < 56) { page = doc.addPage([W, H]); chrome(false); } };
@@ -230,10 +230,11 @@ export async function createQuotePdf(d: QuotePdfData, photos: readonly Uint8Arra
     tot("Prijs zonder korting excl. btw", money(korting.beforeDiscount));
     tot("Uw korting", `- ${money(korting.saved)}`);
   }
-  tot("Totaal excl. btw", money(d.net));
-  tot(`Btw ${d.vatRate}%`, money(d.vat));
+  const exempt = d.company.profile?.ownBrand?.vatExempt === true;
+  if (!exempt) { tot("Totaal excl. btw", money(d.net)); tot(`Btw ${d.vatRate}%`, money(d.vat)); }
   page.drawLine({ start: { x: W - M - 230, y: y + 14 }, end: { x: W - M, y: y + 14 }, thickness: 1.5, color: orange });
-  tot("Totaal incl. btw", money(d.total), true);
+  tot(exempt ? "Totaal" : "Totaal incl. btw", money(d.total), true);
+  if (exempt) { ensure(30); page.drawText(pr(SMALL_BUSINESS_VAT_NOTICE), { x: M, y, size: 9, font, color: muted }); y -= 18; }
 
   if (optionLines.length) {
     const optNet = r2(optionLines.reduce((s, l) => s + l.amount, 0));
@@ -247,9 +248,8 @@ export async function createQuotePdf(d: QuotePdfData, photos: readonly Uint8Arra
     drawLines(optionLines);
     ensure(50);
     y -= 6;
-    tot("Opties excl. btw", money(optNet));
-    tot(`Btw ${d.vatRate}%`, money(optVat));
-    tot("Opties incl. btw", money(r2(optNet + optVat)), true);
+    if (!exempt) { tot("Opties excl. btw", money(optNet)); tot(`Btw ${d.vatRate}%`, money(optVat)); }
+    tot(exempt ? "Opties" : "Opties incl. btw", money(r2(optNet + optVat)), true);
   }
 
   if (bestek) { y -= 6; block("VOORBEHOUD ONDERGRONDSE TOESTAND", BESTEK_DISCLAIMER); }

@@ -1387,6 +1387,13 @@
       "when": 1796884163203,
       "tag": "0197_trial_import_counter_mapping",
       "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1796885041506,
+      "tag": "0198_tenant_vat_exemption_logo_stock",
+      "breakpoints": true
     }
   ]
 }

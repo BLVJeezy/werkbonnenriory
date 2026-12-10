@@ -73,3 +73,12 @@ Open, waiting on the owner:
 - [x] Zinspiratie-proefexport overgezet op 10 dec: eigen klant, product, leverancier, bedrijfsgegevens en bronnummering; volledige bronkopie inclusief logo en twee voorraadmutaties (saldo 75) bewaard. Bedrijf open voor globaal beheer, zonder bedrijfslogins of koppelingen; facturen/offertes uit wegens nog niet aangesloten btw-vrijstelling. Herhaalde import, eigen schermen en weigering van Riory-inzage/globaal portaal voor bedrijfslogin gecontroleerd; testtoegang verwijderd.
 
 - [ ] Globale beheerlogin: eigenaar maakt hem aan in het beheerportaal en trekt daarna de portaaltoegang van info@riory.be in.
+
+## Zinspiratie afwerken (10 dec 2026)
+- [x] Kleineondernemersregeling per bedrijf (nooit Riory): knop bij Factuurinstellingen, taken 0%, document met btw geweigerd, wettelijke vermelding op factuur/offerte/elektronische factuur. Voor Zinspiratie aangezet in afwachting van het antwoord van de eigenaar.
+- [x] Eigen logo op alle documenten; logo van Zinspiratie uit de export in gebruik; upload bij Instellingen → Bedrijf.
+- [x] Voorraad per product (tellingen, aankoop, verkoop, correctie); 75 kalenders van Zinspiratie overgenomen; voor Riory uit.
+- [x] Facturen en Offertes vrijgegeven voor Zinspiratie; logins van een bedrijf bekijken en beheerder toevoegen in het Beheerportaal.
+- [ ] Beheerder voor Zinspiratie aanmaken — eigenaar doet dit zelf in het Beheerportaal (eigen wachtwoord).
+- [ ] Facturen/offertes mailen vanuit de app voor Zinspiratie — wacht op het antwoord welke mailbox Zinspiratie gebruikt; nu pdf downloaden.
+- [ ] Voorraad automatisch bij verkoop/aankoop, kleuren en uitgebreide factuuropmaak uit de bron, en de naam "Riory Werkbonnen" in menu en vaste teksten bij andere bedrijven — niet gebouwd.

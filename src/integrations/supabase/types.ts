@@ -4214,6 +4214,7 @@ export type Database = {
           company_email: string | null
           company_house_number: string | null
           company_iban: string | null
+          company_logo: string | null
           company_name: string
           company_phone: string | null
           company_postal_code: string | null
@@ -4239,6 +4240,7 @@ export type Database = {
           profile_fallback: boolean
           tenant_id: string | null
           terms_text: string | null
+          vat_exempt: boolean
         }
         ComputedFields: never
         Insert: {
@@ -4249,6 +4251,7 @@ export type Database = {
           company_email?: string | null
           company_house_number?: string | null
           company_iban?: string | null
+          company_logo?: string | null
           company_name?: string
           company_phone?: string | null
           company_postal_code?: string | null
@@ -4274,6 +4277,7 @@ export type Database = {
           profile_fallback?: boolean
           tenant_id?: string | null
           terms_text?: string | null
+          vat_exempt?: boolean
         }
         Update: {
           accountant_email?: string
@@ -4283,6 +4287,7 @@ export type Database = {
           company_email?: string | null
           company_house_number?: string | null
           company_iban?: string | null
+          company_logo?: string | null
           company_name?: string
           company_phone?: string | null
           company_postal_code?: string | null
@@ -4308,6 +4313,7 @@ export type Database = {
           profile_fallback?: boolean
           tenant_id?: string | null
           terms_text?: string | null
+          vat_exempt?: boolean
         }
         Relationships: [
           {
@@ -4361,6 +4367,61 @@ export type Database = {
             columns: ["work_order_id"]
             isOneToOne: true
             referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      stock_moves: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          delta: number
+          description: string
+          doc_date: string
+          id: string
+          kind: string
+          product_id: string
+          source_id: string | null
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          delta: number
+          description?: string
+          doc_date?: string
+          id?: string
+          kind?: string
+          product_id: string
+          source_id?: string | null
+          tenant_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          delta?: number
+          description?: string
+          doc_date?: string
+          id?: string
+          kind?: string
+          product_id?: string
+          source_id?: string | null
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "stock_moves_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stock_moves_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
             referencedColumns: ["id"]
           },
         ]
@@ -6801,6 +6862,7 @@ export type Database = {
     }
     Functions: {
       apply_price_index: { Args: { _pct: number }; Returns: Json }
+      apply_trial_extras: { Args: { p_tenant: string }; Returns: undefined }
       attribution_invoices: {
         Args: { _after: string; _after_id: string; _limit: number }
         Returns: {
@@ -7307,6 +7369,13 @@ export type Database = {
           p_idempotency_key?: string
         }
         Returns: number
+      }
+      stock_balances: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          product_id: string
+          quantity: number
+        }[]
       }
       storage_rel_name: { Args: { p_name: string }; Returns: string }
       tech_reopen_work_order: { Args: { _id: string }; Returns: undefined }

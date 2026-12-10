@@ -255,19 +255,23 @@ function Facturen() {
   const s = data.settings;
   const openIds = data.invoices.filter((i) => i.status !== "verzonden").map((i) => i.id);
   const today = new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, lokale tijd
+  // Een ander bedrijf dan het eerste verstuurt niet vanuit de Riory-mailbox.
+  const ownCompany = s?.profile_fallback === false;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Facturen"
-        subtitle="Verkoopfacturen, creditnota’s, Peppol-verzending en boekhouderexport vanuit boekhouding@riory.be."
+        subtitle={ownCompany ? "Verkoopfacturen, creditnota’s en boekhouderexport." : "Verkoopfacturen, creditnota’s, Peppol-verzending en boekhouderexport vanuit boekhouding@riory.be."}
       />
       <details className="rounded-xl border border-border/90 bg-card px-4 py-3 shadow-xs">
         <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground">
-          Afzender facturen en creditnota’s: boekhouding@riory.be
+          {ownCompany ? "Facturen mailen: nog niet gekoppeld" : "Afzender facturen en creditnota’s: boekhouding@riory.be"}
         </summary>
         <div className="pt-3">
-          <InvoiceMailboxConnect />
+          {ownCompany
+            ? <p className="text-sm text-muted-foreground">Voor dit bedrijf is nog geen eigen mailbox gekoppeld. Je kunt facturen en creditnota’s opmaken en als pdf downloaden; versturen vanuit de app volgt zodra de eigen mailbox aangesloten is.</p>
+            : <InvoiceMailboxConnect />}
         </div>
       </details>
 

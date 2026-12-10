@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { allCustomers, type CustomerRow } from "@/lib/customers";
 import { euro } from "@/lib/billing";
 import { vatRateForCustomer } from "@/lib/vat-number";
+import { useVatExempt } from "@/lib/use-vat-exempt";
 import { activityLineValues, buildManualCreditNote, buildManualInvoice, groupInvoiceLines, lineTotals, shippingLine, splitTravelLine, travelKmLine, type InvoiceLine } from "@/lib/invoice";
 import { formatAddress } from "@/lib/address";
 import { quoteDistance } from "@/lib/distance.functions";
@@ -51,6 +52,8 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
   const editing = !!invoice;
   const [open, setOpen] = useState(false);
   const shippingOn = useOption("verzendkosten");
+  // Kleineondernemersregeling: elke lijn zonder btw, wat de klant of een gekopieerde factuur ook aangeeft.
+  const exempt = useVatExempt();
   const quickCustomerOn = useOption("klant_bij_factuur");
   const [customerId, setCustomerId] = useState("");
   const [reference, setReference] = useState("");
@@ -74,11 +77,11 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
     const rows = [];
     for (const it of items) {
       if (it.kind === "title") { group = it.title.trim() ? it : null; continue; }
-      rows.push({ description: [it.title.trim(), it.detail.trim()].filter(Boolean).join("\n"), quantity: num(it.quantity), unit: it.unit, unitPrice: num(it.unitPrice), vatRate: Number(it.vatRate) || 0, discount: num(it.discount), group: group?.title ?? null, hidePrice: group?.hidePrice ?? false });
+      rows.push({ description: [it.title.trim(), it.detail.trim()].filter(Boolean).join("\n"), quantity: num(it.quantity), unit: it.unit, unitPrice: num(it.unitPrice), vatRate: exempt ? 0 : Number(it.vatRate) || 0, discount: num(it.discount), group: group?.title ?? null, hidePrice: group?.hidePrice ?? false });
     }
-    const travel = kmOn ? travelKmLine(km, kmRate, Number(kmVat ?? defaultVat)) : null;
+    const travel = kmOn ? travelKmLine(km, kmRate, exempt ? 0 : Number(kmVat ?? defaultVat)) : null;
     return travel ? [...rows, travel] : rows;
-  }, [items, kmOn, km, kmVat, kmRate, defaultVat]);
+  }, [items, kmOn, km, kmVat, kmRate, defaultVat, exempt]);
   const calc = useMemo(() => (creditNote ? buildManualCreditNote : buildManualInvoice)(parsed.filter((l) => l.description.trim())), [parsed, creditNote]);
   const subtotals = useMemo(() => groupInvoiceLines(calc.lines).filter((s) => s.title), [calc]);
 
@@ -223,13 +226,14 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
               <Input value={it.unit} onChange={(e) => setItem(i, { unit: e.target.value })} placeholder="eenheid" aria-label="Eenheid" />
               <Input value={it.unitPrice} onChange={(e) => setItem(i, { unitPrice: e.target.value })} placeholder="Prijs" aria-label="Prijs" inputMode="decimal" />
               <Input value={it.discount} onChange={(e) => setItem(i, { discount: e.target.value })} placeholder="Korting %" aria-label="Korting %" inputMode="decimal" />
-              <SearchableSelect aria-label="Btw" className="h-10 w-full rounded-md border bg-background px-2" value={it.vatRate} onChange={(e) => setItem(i, { vatRate: e.target.value })}>
+              {exempt ? <span className="flex h-10 items-center text-xs text-muted-foreground">geen btw</span> : <SearchableSelect aria-label="Btw" className="h-10 w-full rounded-md border bg-background px-2" value={it.vatRate} onChange={(e) => setItem(i, { vatRate: e.target.value })}>
                 {VAT_OPTIONS.map((v) => <option key={v} value={v}>{v}%</option>)}
-              </SearchableSelect>
+              </SearchableSelect>}
               <Button variant="outline" size="icon" aria-label="Lijn verwijderen" disabled={items.filter((x) => x.kind === "line").length === 1} onClick={() => setItems((ls) => ls.filter((_, j) => j !== i))}>✕</Button>
             </div>
             {num(it.unitPrice) > 0 && (() => {
-              const t = lineTotals({ quantity: num(it.quantity), unitPrice: num(it.unitPrice), discount: num(it.discount), vatRate: Number(it.vatRate) || 0 });
+              const t = lineTotals({ quantity: num(it.quantity), unitPrice: num(it.unitPrice), discount: num(it.discount), vatRate: exempt ? 0 : Number(it.vatRate) || 0 });
+              if (exempt) return <p className="text-right font-mono text-sm text-muted-foreground">Lijntotaal: <strong className="text-foreground">{euro(t.excl)}</strong></p>;
               return <p className="text-right font-mono text-sm text-muted-foreground">Lijntotaal: {euro(t.excl)} excl. btw · <strong className="text-foreground">{euro(t.incl)} incl. btw</strong></p>;
             })()}
             <Textarea rows={Math.min(6, Math.max(2, it.detail.split("\n").length))} value={it.detail} onChange={(e) => setItem(i, { detail: e.target.value })} placeholder="Lange omschrijving (optioneel, komt als bijvoegsel onder de productnaam)" aria-label="Lange omschrijving" className="text-sm" />
