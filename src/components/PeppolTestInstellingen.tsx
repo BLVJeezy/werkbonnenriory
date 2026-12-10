@@ -37,13 +37,13 @@ export function PeppolTestInstellingen() {
     <section className="space-y-3 rounded-md border bg-card p-4 sm:col-span-2">
       <div className="space-y-1">
         <h3 className="font-semibold">Peppol testen</h3>
-        <p className="text-sm text-muted-foreground">Koppel de testsleutel van de eigen Peppyrus-account van je bedrijf. Deze koppeling werkt alleen in de testomgeving: er vertrekt geen echt document, en een ontvangen testfactuur komt niet bij je aankopen of in je boekhouding.</p>
+        <p className="text-sm text-muted-foreground">Koppel de testsleutel van je bedrijf. Die komt uit de aparte testomgeving van Peppyrus (customer.test.peppyrus.be), waar je je bedrijf eerst apart aanmeldt; de sleutel van je gewone Peppyrus-account werkt hier niet. Deze koppeling werkt alleen in de testomgeving: er vertrekt geen echt document, en een ontvangen testfactuur komt niet bij je aankopen of in je boekhouding.</p>
       </div>
       {!s.connected ? (
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
           <div className="space-y-1">
             <Label htmlFor="peppol-testsleutel">Peppyrus-testsleutel</Label>
-            <Input id="peppol-testsleutel" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Sleutel uit je Peppyrus-testaccount" />
+            <Input id="peppol-testsleutel" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Sleutel uit customer.test.peppyrus.be" />
           </div>
           <Button disabled={busy || key.trim().length < 8} onClick={() => doConnect.mutate()}>Controleren en bewaren</Button>
         </div>

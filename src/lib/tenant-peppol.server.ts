@@ -10,7 +10,7 @@ const b64 = (bytes: Uint8Array) => { let s = ""; for (const b of bytes) s += Str
 /** Enige plek die met Peppyrus praat voor een bedrijf: altijd de testomgeving, altijd de sleutel van dat bedrijf. */
 async function call(key: string, path: string, init: RequestInit | undefined, doFetch: Fetch) {
   const res = await doFetch(`${PEPPOL_TEST_BASE}${path}`, { ...init, headers: { "X-Api-Key": key, Accept: "application/json", ...(init?.headers ?? {}) }, signal: AbortSignal.timeout(30000) });
-  if (res.status === 401 || res.status === 403) throw new Error("Peppyrus weigert deze sleutel in de testomgeving. Gebruik de testsleutel van je eigen Peppyrus-account.");
+  if (res.status === 401 || res.status === 403) throw new Error("Peppyrus weigert deze sleutel in de testomgeving. De testomgeving is een aparte account: de sleutel van je gewone Peppyrus-account werkt hier niet. Meld je bedrijf aan op customer.test.peppyrus.be en gebruik de sleutel van daar.");
   if (!res.ok) throw new Error(`Peppyrus-testomgeving antwoordt met een fout (HTTP ${res.status}).`);
   return res;
 }
