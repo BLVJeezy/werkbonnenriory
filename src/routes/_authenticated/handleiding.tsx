@@ -5,6 +5,9 @@ import { HANDLEIDING_VERSIE, processenVoor, type Doelgroep } from "@/lib/process
 import { ProcessFlow } from "@/components/ProcessFlow";
 import { useRole } from "@/lib/use-role";
 import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { invoiceMailboxStatus } from "@/lib/invoice-mailbox.functions";
 import logo from "@/assets/riory-mail-logo.png.asset.json";
 
 export const Route = createFileRoute("/_authenticated/handleiding")({
@@ -29,7 +32,9 @@ function HandleidingPage() {
   const [doc, setDoc] = useState<Doelgroep>("admin");
   const [vorm, setVorm] = useState<Vorm>("schema");
   const doelgroep: Doelgroep = isAdmin ? doc : "ploeg";
-  const lijst = processenVoor(doelgroep);
+  const getMailbox = useServerFn(invoiceMailboxStatus);
+  const { data: mailbox } = useQuery({ queryKey: ["invoice-mailbox-status"], queryFn: () => getMailbox(), enabled: isAdmin, staleTime: 5 * 60_000 });
+  const lijst = processenVoor(doelgroep, mailbox?.expected);
   const titel = doelgroep === "admin" ? "Handleiding beheerder" : "Handleiding ploegen";
 
   const send = async () => {

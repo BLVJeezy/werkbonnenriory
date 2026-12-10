@@ -463,6 +463,20 @@ export const processen: Proces[] = [
   },
 ];
 
-export const processenVoor = (doelgroep: Doelgroep) => processen.filter((p) => p.doelgroep === doelgroep);
-export const processenVoorScherm = (pad: string, doelgroep: Doelgroep) =>
-  processen.filter((p) => p.doelgroep === doelgroep && p.schermen.some((s) => pad === s || pad.startsWith(`${s}/`)));
+const RIORY_BOEKHOUDING = "boekhouding@riory.be";
+const RIORY_INFO = "info@riory.be";
+
+/** Een ander bedrijf leest zijn eigen mailbox in de handleiding; zonder adres (of bij Riory) blijft de tekst ongewijzigd. */
+export function metMailbox(lijst: Proces[], mailbox?: string | null): Proces[] {
+  const adres = mailbox?.trim();
+  if (!adres || adres.toLowerCase() === RIORY_BOEKHOUDING) return lijst;
+  const t = (x: string) => x.replaceAll(RIORY_BOEKHOUDING, adres).replaceAll(RIORY_INFO, adres);
+  return lijst.map((p) => ({
+    ...p, doel: t(p.doel), details: p.details.map(t),
+    stappen: p.stappen.map((st) => ({ ...st, titel: t(st.titel), ...(st.uitleg ? { uitleg: t(st.uitleg) } : {}), ...(st.keuze ? { keuze: st.keuze.map(t) } : {}) })),
+  }));
+}
+
+export const processenVoor = (doelgroep: Doelgroep, mailbox?: string | null) => metMailbox(processen.filter((p) => p.doelgroep === doelgroep), mailbox);
+export const processenVoorScherm = (pad: string, doelgroep: Doelgroep, mailbox?: string | null) =>
+  metMailbox(processen.filter((p) => p.doelgroep === doelgroep && p.schermen.some((s) => pad === s || pad.startsWith(`${s}/`))), mailbox);

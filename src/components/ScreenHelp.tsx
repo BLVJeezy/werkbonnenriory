@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { HelpCircle } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { invoiceMailboxStatus } from "@/lib/invoice-mailbox.functions";
 import { Button } from "@/components/ui/button";
 import { processenVoorScherm } from "@/lib/processen";
 import { ProcessFlow } from "@/components/ProcessFlow";
@@ -35,8 +38,10 @@ export function ScreenHelpPanel() {
   const { on } = useScreenHelp();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(true);
+  const getMailbox = useServerFn(invoiceMailboxStatus);
+  const { data: mailbox } = useQuery({ queryKey: ["invoice-mailbox-status"], queryFn: () => getMailbox(), enabled: on, staleTime: 5 * 60_000 });
   if (!on) return null;
-  const lijst = processenVoorScherm(pathname, "admin");
+  const lijst = processenVoorScherm(pathname, "admin", mailbox?.expected);
   if (!lijst.length) return null;
   return (
     <section className="no-print mx-auto mb-2 w-full max-w-5xl px-2 pt-3 sm:px-4">
