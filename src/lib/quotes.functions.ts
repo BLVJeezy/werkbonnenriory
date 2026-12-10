@@ -233,7 +233,7 @@ async function renderInsuranceReport(context: Ctx, workOrderId: string) {
     if (!wo) throw new Error("Werkbon niet gevonden");
     if (wo.status !== "afgetekend") throw new Error("Alleen van een afgewerkte werkbon kan een verslag gemaakt worden");
     const { report, customer, photos } = await workOrderReport(context.supabase, wo);
-    const { data: s } = await ownSettings(context.supabase.from("settings").select("company_name, company_vat,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,profile_fallback,company_logo,company_terms_pdf,vat_exempt")).single();
+    const { data: s } = await ownSettings(context.supabase.from("settings").select("company_name, company_vat,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,profile_fallback,company_logo,company_terms_pdf,brand_style,vat_exempt")).single();
     const today = new Date().toISOString().slice(0, 10);
     const { createQuotePdf } = await import("@/lib/quote-pdf");
     const pdf = await createQuotePdf({
@@ -305,7 +305,7 @@ export const bestekFromWorkOrder = createServerFn({ method: "POST" })
 /** Renders either a standard/insurance quote PDF or an airtight Riory maintenance contract PDF when kind === "contract". */
 async function renderQuotePdfBytes(supabase: any, q: any): Promise<Uint8Array> {
   if (q.kind === "contract") {
-    const { data: s } = await ownSettings(supabase.from("settings").select("company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,profile_fallback,company_logo,company_terms_pdf,vat_exempt")).maybeSingle();
+    const { data: s } = await ownSettings(supabase.from("settings").select("company_name,company_vat,base_address,km_rate,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,profile_fallback,company_logo,company_terms_pdf,brand_style,vat_exempt")).maybeSingle();
     const { createContractPdf } = await import("@/lib/contract-pdf");
     const c = (q.customer ?? {}) as InvoiceCustomer;
     const lines = ((q.lines as InvoiceLine[]) ?? []).filter((l) => !l.optional && l.description.trim().length > 0).map((l) => ({
@@ -456,7 +456,7 @@ async function renderPriceList(ctx: Ctx, sel: { productIds: string[]; activityId
   if (!sel.productIds.length && !sel.activityIds.length) throw new Error("Vink minstens één product of activiteit aan");
   await assertAdmin(ctx);
   const [{ data: s }, { data: acts }, { data: prods }] = await Promise.all([
-    ownSettings(ctx.supabase.from("settings").select("company_name,company_vat,km_rate,base_address,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,profile_fallback,company_logo,company_terms_pdf,vat_exempt")).single(),
+    ownSettings(ctx.supabase.from("settings").select("company_name,company_vat,km_rate,base_address,company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,profile_fallback,company_logo,company_terms_pdf,brand_style,vat_exempt")).single(),
     ctx.supabase.from("activities").select("name,hourly_rate,description").in("id", sel.activityIds.length ? sel.activityIds : ["00000000-0000-0000-0000-000000000000"]).order("name"),
     ctx.supabase.from("products").select("name,unit,price,description").in("id", sel.productIds.length ? sel.productIds : ["00000000-0000-0000-0000-000000000000"]).order("name"),
   ]);

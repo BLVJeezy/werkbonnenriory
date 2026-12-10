@@ -6,6 +6,8 @@ import { appendTermsPdf } from "./terms-pdf";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { werkbonMailData } from "./werkbon-mail";
 import { embedBrandLogo, logoBox } from "./brand-logo";
+import { pdfTheme, themeLegalLine } from "./pdf-theme";
+
 
 type WerkbonData = ReturnType<typeof werkbonMailData>;
 
@@ -14,16 +16,18 @@ const W = 595.28, H = 841.89, M = 48;
 /** Pure, Worker-compatible PDF in the riory.be house style; only allowlisted fields (paid amount if paid, no rates or line prices). */
 export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8Array[] = [], profile: CompanyProfile = DEFAULT_COMPANY_PROFILE): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await embedBrandLogo(doc, profile);
-  const ink = rgb(0.118, 0.18, 0.204); // #1e2e34
-  const orange = rgb(0.953, 0.573, 0); // #f39200
-  const muted = rgb(0.42, 0.46, 0.48);
-  const soft = rgb(0.996, 0.957, 0.902);
-  const printable = (text: string) => [...text].map((c) => {
+  const theme = await pdfTheme(doc, profile);
+  const font = theme?.font ?? await doc.embedFont(StandardFonts.Helvetica);
+  const bold = theme?.bold ?? await doc.embedFont(StandardFonts.HelveticaBold);
+  const logo = theme ? theme.logo : await embedBrandLogo(doc, profile);
+  const ink = theme?.ink ?? rgb(0.118, 0.18, 0.204); // #1e2e34
+  const orange = theme?.accent ?? rgb(0.953, 0.573, 0); // #f39200
+  const muted = theme?.muted ?? rgb(0.42, 0.46, 0.48);
+  const soft = theme?.soft ?? rgb(0.996, 0.957, 0.902);
+  const bar = theme?.bar ?? ink;
+  const printable = theme?.pr ?? ((text: string) => [...text].map((c) => {
     try { font.encodeText(c); return c; } catch { return "?"; }
-  }).join("");
+  }).join(""));
   const wrap = (text: string, size: number, width: number, f = font) => {
     const out: string[] = [];
     for (const block of text.split(/\r?\n/)) {
@@ -45,6 +49,7 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
     page.drawText(`${profile.ownBrand ? profile.ownBrand.name : "Riory"}  -  ${companyAddressLine(profile)}  -  ${profile.email}  -  ${profile.website}`, { x: M, y: 13, size: 8.5, font, color: rgb(1, 1, 1) });
   };
   const header = (first: boolean) => {
+    if (theme) { y = theme.chrome(page, first, themeLegalLine({ name: profile.ownBrand?.name ?? "", vat: profile.ownBrand?.vat ?? "", profile })); return; }
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
     if (logo) { const box = logoBox(logo, first ? 170 : 110); page.drawImage(logo, { x: M, y: H - 30 - box.height, ...box }); }
     footer();
@@ -54,6 +59,9 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
   header(true);
 
   // Title block, right aligned
+  if (theme) {
+    y = theme.titleBlock(page, "Werkbon", [["Werkbonnummer", werkbonNr(data.number)], ...(data.signedAt ? [["Datum", new Date(data.signedAt).toLocaleDateString("nl-BE", { timeZone: "Europe/Brussels" })] as [string, string]] : [])]) + 24;
+  } else {
   const title = "WERKBON";
   page.drawText(title, { x: W - M - bold.widthOfTextAtSize(title, 22), y: H - 50, size: 22, font: bold, color: ink });
   const nr = werkbonNr(data.number);
@@ -61,6 +69,7 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
   if (data.signedAt) {
     const d = new Date(data.signedAt).toLocaleDateString("nl-BE", { timeZone: "Europe/Brussels" });
     page.drawText(d, { x: W - M - font.widthOfTextAtSize(d, 10), y: H - 82, size: 10, font, color: muted });
+  }
   }
   y -= 10;
 
@@ -106,7 +115,7 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
   if (data.materials.length) {
     section("Materialen");
     ensure(22);
-    page.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 20, color: ink });
+    page.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 20, color: bar });
     page.drawText("AANTAL", { x: M + 8, y, size: 8.5, font: bold, color: rgb(1, 1, 1) });
     page.drawText("OMSCHRIJVING", { x: M + 100, y, size: 8.5, font: bold, color: rgb(1, 1, 1) });
     y -= 22;
@@ -127,7 +136,7 @@ export async function createWerkbonPdf(data: WerkbonData, photos: readonly Uint8
     page.drawRectangle({ x: M, y: y - 26, width: W - 2 * M, height: 40, color: soft, borderColor: orange, borderWidth: 1.5 });
     const when = new Date(data.paid.at).toLocaleDateString("nl-BE", { timeZone: "Europe/Brussels" });
     page.drawText(printable(`Betaald${data.paid.method ? ` via ${data.paid.method}` : ""} op ${when}`), { x: M + 12, y: y - 10, size: 10.5, font, color: ink });
-    const amt = `EUR ${data.paid.amount.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const amt = theme ? theme.money(data.paid.amount) : `EUR ${data.paid.amount.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     page.drawText(amt, { x: W - M - 12 - bold.widthOfTextAtSize(amt, 16), y: y - 12, size: 16, font: bold, color: ink });
     y -= 44;
   }

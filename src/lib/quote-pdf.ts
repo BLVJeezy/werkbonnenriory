@@ -8,6 +8,8 @@ import type { InvoiceCustomer, InvoiceLine } from "./invoice";
 import { splitLineText } from "./line-text";
 import { lineDiscount, quoteDiscountTotal } from "./quote";
 import { supplierFooterLine } from "./company-id";
+import { pdfTheme, themeLegalLine } from "./pdf-theme";
+
 
 export type QuotePdfData = {
   number: string; issueDate: string; validUntil: string;
@@ -33,18 +35,19 @@ export const BESTEK_DISCLAIMER = "Dit bestek is opgemaakt op basis van de vastst
 
 const W = 595.28, H = 841.89, M = 48;
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const money = (n: number) => `EUR ${n.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const eur = (n: number) => `EUR ${n.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("nl-BE");
 
 /** Worker-compatible quote PDF in the riory.be style, with the general terms appended on their own pages. */
 export async function createQuotePdf(d: QuotePdfData, photos: readonly Uint8Array[] = []): Promise<Uint8Array> {
   const bestek = d.kind === "verzekering";
   const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await embedBrandLogo(doc, d.company.profile);
-  const ink = rgb(0.118, 0.18, 0.204), orange = rgb(0.953, 0.573, 0), muted = rgb(0.42, 0.46, 0.48), soft = rgb(0.996, 0.957, 0.902), white = rgb(1, 1, 1), annex = rgb(0.945, 0.78, 0.55);
-  const pr = (t: string) => [...t].map((c) => { try { font.encodeText(c); return c; } catch { return "?"; } }).join("");
+  const theme = await pdfTheme(doc, d.company.profile);
+  const font = theme?.font ?? await doc.embedFont(StandardFonts.Helvetica);
+  const bold = theme?.bold ?? await doc.embedFont(StandardFonts.HelveticaBold);
+  const logo = theme ? theme.logo : await embedBrandLogo(doc, d.company.profile);
+  const ink = theme?.ink ?? rgb(0.118, 0.18, 0.204), orange = theme?.accent ?? rgb(0.953, 0.573, 0), muted = theme?.muted ?? rgb(0.42, 0.46, 0.48), soft = theme?.soft ?? rgb(0.996, 0.957, 0.902), bar = theme?.bar ?? ink, white = rgb(1, 1, 1), annex = theme?.line ?? rgb(0.945, 0.78, 0.55);
+  const pr = theme?.pr ?? ((t: string) => [...t].map((c) => { try { font.encodeText(c); return c; } catch { return "?"; } }).join(""));
   const wrap = (text: string, size: number, width: number, f = font) => {
     const out: string[] = [];
     for (const block of text.split(/\r?\n/)) {
@@ -58,9 +61,11 @@ export async function createQuotePdf(d: QuotePdfData, photos: readonly Uint8Arra
   /** Regelt een titel binnen een breedte; een te lang woord wordt opgebroken. */
   const fit = (text: string, size: number, width: number, f = font) =>
     fitText((line) => f.widthOfTextAtSize(line, size), text, width);
+  const money = theme?.money ?? eur;
   let page = doc.addPage([W, H]);
   let y = 0;
   const chrome = (first: boolean) => {
+    if (theme) { y = theme.chrome(page, first, themeLegalLine(d.company)); return; }
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
     if (logo) { const box = logoBox(logo, first ? 160 : 100); page.drawImage(logo, { x: M, y: H - 30 - box.height, ...box }); }
     page.drawRectangle({ x: 0, y: 0, width: W, height: 34, color: ink });
@@ -72,10 +77,15 @@ export async function createQuotePdf(d: QuotePdfData, photos: readonly Uint8Arra
   chrome(true);
 
   const report = !!d.report;
+  if (theme) {
+    const title = report ? "Verslag" : bestek ? "Bestek" : "Offerte";
+    y = theme.titleBlock(page, title, [[`${title}nummer`, d.number], ["Datum", date(d.issueDate)], ...(report ? [] : [["Geldig tot", date(d.validUntil)] as [string, string]])]) + 6;
+  } else {
   right(report ? "VERSLAG" : bestek ? "BESTEK" : "OFFERTE", W - M, H - 50, 22, bold);
   right(d.number, W - M, H - 68, 14, bold, orange);
   right(`Datum ${date(d.issueDate)}`, W - M, H - 84, 9.5, font, muted);
   if (!report) right(`Geldig tot ${date(d.validUntil)}`, W - M, H - 97, 9.5, font, muted);
+  }
 
   // Customer block on a soft orange panel
   const c = d.customer;
@@ -185,7 +195,7 @@ export async function createQuotePdf(d: QuotePdfData, photos: readonly Uint8Arra
     });
   };
   if (!report) {
-  page.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 20, color: ink });
+  page.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 20, color: bar });
   page.drawText("OMSCHRIJVING", { x: cols.desc, y, size: 8.5, font: bold, color: white });
   right("AANTAL", cols.qty + 25, y, 8.5, bold, white);
   right("BRUTO", cols.bruto, y, 8.5, bold, white);

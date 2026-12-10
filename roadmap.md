@@ -108,3 +108,8 @@ Open, waiting on the owner:
 - [x] Instellingen: één tabblad Mailboxen met koppelingen voor facturatie, afspraken en algemene klantmail; Riory-only extra mailbox uitsluitend bij Riory.
 
 Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding aangemeld bekeken met tijdelijke testbeheerder bij Zinspiratie (843×745, 390×844) en Riory (1280×1800). Eigen adressen en logo zichtbaar, geen horizontale overloop of schermfouten. Testrollen verwijderd; geen mailbox gekoppeld, geen mail verstuurd, niets gepubliceerd. De volledige app bevat nog oudere vaste Riory-teksten buiten de aangepaste schermen (eerder open werkpunt).
+
+## Huisstijl per bedrijf (10 dec 2026)
+- [x] Factuur en creditnota van Zinspiratie volgens de aangeleverde layout; offerte, werkbon, contract, prijslijst, herinnering en klantmails in dezelfde stijl. Riory ongewijzigd.
+- [ ] Wacht op de eigenaar: bevoegde ondernemingsrechtbank (RPR-regel) en of de leveringsdatum op de factuur moet.
+- [ ] Niet gedaan: klantpagina's op het web (offerte/werkbon ondertekenen, document openen) en een scherm om de huisstijl zelf aan te passen.

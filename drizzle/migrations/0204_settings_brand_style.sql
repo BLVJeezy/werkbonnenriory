@@ -1,0 +1,2 @@
+ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS brand_style jsonb;
+COMMENT ON COLUMN public.settings.brand_style IS 'Eigen huisstijl van een bedrijf (kleuren, logo en slotteksten) voor documenten en mails; leeg = standaardopmaak.';

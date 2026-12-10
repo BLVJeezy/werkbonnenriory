@@ -1,7 +1,9 @@
-import type { CompanyProfile } from "./company-profile";
+import { companyAddressLine, type CompanyProfile } from "./company-profile";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { embedBrandLogo, logoBox } from "./brand-logo";
 import { supplierFooterLine } from "./company-id";
+import { pdfTheme, themeLegalLine } from "./pdf-theme";
+
 import { appendTermsPdf } from "./terms-pdf";
 import { invoiceTaxGroups, type ContractLine } from "./contract-billing";
 import { repeatLabel, type RepeatUnit } from "./recurrence";
@@ -39,18 +41,23 @@ export function nextContractNumber(existing: (string | null | undefined)[], year
 
 const W = 595.28, H = 841.89, M = 48;
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const money = (n: number) => `EUR ${n.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const eur = (n: number) => `EUR ${n.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtDate = (iso?: string | null) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("nl-BE") : "—");
 
 /** Waterdichte onderhoudsovereenkomst in Riory-huisstijl met officiële algemene voorwaarden. */
 export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await embedBrandLogo(doc, d.company.profile);
-  const ink = rgb(0.118, 0.18, 0.204), orange = rgb(0.953, 0.573, 0), muted = rgb(0.42, 0.46, 0.48), soft = rgb(0.996, 0.957, 0.902), lineCol = rgb(0.84, 0.86, 0.87), white = rgb(1, 1, 1);
-  const pr = (t: string) => [...t].map((c) => { try { font.encodeText(c); return c; } catch { return "?"; } }).join("");
-  const wrap = (t: string, size: number, width: number, f = font): string[] => {
+  const theme = await pdfTheme(doc, d.company.profile);
+  const font = theme?.font ?? await doc.embedFont(StandardFonts.Helvetica);
+  const bold = theme?.bold ?? await doc.embedFont(StandardFonts.HelveticaBold);
+  const logo = theme ? theme.logo : await embedBrandLogo(doc, d.company.profile);
+  const ink = theme?.ink ?? rgb(0.118, 0.18, 0.204), orange = theme?.accent ?? rgb(0.953, 0.573, 0), muted = theme?.muted ?? rgb(0.42, 0.46, 0.48), soft = theme?.soft ?? rgb(0.996, 0.957, 0.902), lineCol = theme?.line ?? rgb(0.84, 0.86, 0.87), bar = theme?.bar ?? ink, white = rgb(1, 1, 1);
+  const pr = theme?.pr ?? ((t: string) => [...t].map((c) => { try { font.encodeText(c); return c; } catch { return "?"; } }).join(""));
+  // Een ander bedrijf sluit de overeenkomst op eigen naam en adres; de vaste tekst noemt dan nooit het eerste bedrijf.
+  const ownCo = d.company.profile?.ownBrand ? d.company : null;
+  const named = (t: string) => ownCo ? t.replace(/Riory BV \(Yordi Nijs\)|Riory BV|Riory/g, ownCo.name || "de opdrachtnemer").replace(/Bilzen-Hoeselt/g, ownCo.profile?.city || "") : t;
+  const wrap = (raw: string, size: number, width: number, f = font): string[] => {
+    const t = named(raw);
     const out: string[] = [];
     for (const para of t.split(/\r?\n/)) {
       const words = pr(para.trim()).split(/\s+/).filter(Boolean);
@@ -65,9 +72,11 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
     }
     return out;
   };
+  const money = theme?.money ?? eur;
   let page = doc.addPage([W, H]);
   let y = 0;
   const chrome = (first: boolean) => {
+    if (theme) { y = theme.chrome(page, first, themeLegalLine(d.company)); return; }
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
     if (logo) { const box = logoBox(logo, first ? 150 : 95); page.drawImage(logo, { x: M, y: H - 28 - box.height, ...box }); }
     page.drawRectangle({ x: 0, y: 0, width: W, height: 32, color: ink });
@@ -90,20 +99,24 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
   };
 
   chrome(true);
+  if (theme) {
+    y = theme.titleBlock(page, "Overeenkomst", [...(d.number ? [["Contractnummer", d.number] as [string, string]] : []), ["Opgesteld op", fmtDate(d.date)]], "ONDERHOUDSOVEREENKOMST") + 8;
+  } else {
   right("ONDERHOUDSOVEREENKOMST", W - M, H - 46, 17, bold);
   if (d.number) right(`Contractnummer ${d.number}`, W - M, H - 63, 9.5, bold, ink);
   right(`Opgesteld op ${fmtDate(d.date)}`, W - M, H - 77, 9, font, muted);
+  }
 
-  const companyAddress = (d.company.address ?? "").trim() || "Natveld 47, 3740 Bilzen-Hoeselt";
+  const companyAddress = (d.company.address ?? "").trim() || (ownCo?.profile ? companyAddressLine(ownCo.profile) : "Natveld 47, 3740 Bilzen-Hoeselt");
   const boxW = (W - 2 * M - 12) / 2;
-  const leftLines = wrap(`${d.company.name || "Riory BV"}\n${companyAddress}\nOndernemingsnr. ${d.company.vat || "BE 0840.931.404"}\nVertegenwoordigd door zaakvoerder Yordi Nijs`, 8.5, boxW - 16);
+  const leftLines = wrap(`${d.company.name || "Riory BV"}\n${companyAddress}\nOndernemingsnr. ${d.company.vat || "BE 0840.931.404"}${ownCo ? "" : "\nVertegenwoordigd door zaakvoerder Yordi Nijs"}`, 8.5, boxW - 16);
   const custParts = [d.customer.name, d.customer.address, d.customer.vatNumber ? `Ondernemingsnr. / btw: ${d.customer.vatNumber}` : null, d.customer.email ? `E-mail: ${d.customer.email}` : null].filter(Boolean).join("\n");
   const rightLines = wrap(custParts, 8.5, boxW - 16);
   const boxH = Math.max(leftLines.length, rightLines.length) * 12 + 28;
   ensure(boxH + 12);
   page.drawRectangle({ x: M, y: y - boxH, width: boxW, height: boxH, color: soft });
   page.drawRectangle({ x: M + boxW + 12, y: y - boxH, width: boxW, height: boxH, color: soft });
-  page.drawText("OPDRACHTNEMER (RIORY)", { x: M + 8, y: y - 14, size: 7.5, font: bold, color: orange });
+  page.drawText(ownCo ? "OPDRACHTNEMER" : "OPDRACHTNEMER (RIORY)", { x: M + 8, y: y - 14, size: 7.5, font: bold, color: orange });
   page.drawText("DE KLANT", { x: M + boxW + 20, y: y - 14, size: 7.5, font: bold, color: orange });
   leftLines.forEach((l, i) => page.drawText(l, { x: M + 8, y: y - 28 - i * 12, size: 8.5, font: i === 0 ? bold : font, color: ink }));
   rightLines.forEach((l, i) => page.drawText(l, { x: M + boxW + 20, y: y - 28 - i * 12, size: 8.5, font: i === 0 ? bold : font, color: ink }));
@@ -124,7 +137,7 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
   }));
   if (calcLines.length > 0) {
     ensure(48);
-    page.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 19, color: ink });
+    page.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 19, color: bar });
     page.drawText("Omschrijving", { x: M + 6, y, size: 8.5, font: bold, color: white });
     right("Aantal", W - M - 160, y, 8.5, bold, white);
     right("Eenheidsprijs", W - M - 82, y, 8.5, bold, white);
@@ -182,7 +195,7 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
   y -= 8;
   para(`Opgesteld te Bilzen-Hoeselt op ${fmtDate(d.date)} in zoveel originele exemplaren als er partijen zijn, waarvan elke partij erkent een exemplaar te hebben ontvangen.`, 8.5, font, muted, 12);
   const sigW = (W - 2 * M - 24) / 2;
-  page.drawText("Voor akkoord Riory BV (Yordi Nijs)", { x: M, y, size: 8.5, font: bold, color: ink });
+  page.drawText(pr(named("Voor akkoord Riory BV (Yordi Nijs)")), { x: M, y, size: 8.5, font: bold, color: ink });
   page.drawText("Voor akkoord de Klant (gelezen en goedgekeurd)", { x: M + sigW + 24, y, size: 8.5, font: bold, color: ink });
   if (d.signedName) {
     page.drawText(pr(`Digitaal ondertekend door ${d.signedName}${d.signedAt ? ` op ${fmtDate(d.signedAt)}` : ""}`), { x: M + sigW + 24, y: y - 16, size: 8, font, color: orange });

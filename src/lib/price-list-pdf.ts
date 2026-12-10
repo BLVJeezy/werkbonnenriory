@@ -2,6 +2,8 @@ import type { CompanyProfile } from "./company-profile";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { embedBrandLogo, logoBox } from "./brand-logo";
 import { supplierFooterLine } from "./company-id";
+import { pdfTheme, themeLegalLine } from "./pdf-theme";
+
 
 export type PriceListData = {
   date: string;
@@ -19,7 +21,7 @@ export function priceListTravelRow(t?: { kmRate: number; baseAddress?: string | 
   return {
     name: "Voorrijkosten (rit heen en terug)",
     unit: "per km",
-    price: money(rate),
+    price: eur(rate),
     note: address
       ? `Vertrek vanaf ${address}. De afstand wordt heen en terug berekend.`
       : "De afstand wordt heen en terug berekend.",
@@ -27,16 +29,17 @@ export function priceListTravelRow(t?: { kmRate: number; baseAddress?: string | 
 }
 
 const W = 595.28, H = 841.89, M = 48;
-const money = (n: number) => `EUR ${n.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const eur = (n: number) => `EUR ${n.toLocaleString("nl-BE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Prijslijst in de Riory-huisstijl (zelfde kop, logo en voet als offertes); prijzen excl. btw. */
 export async function createPriceListPdf(d: PriceListData): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await embedBrandLogo(doc, d.company.profile);
-  const ink = rgb(0.118, 0.18, 0.204), orange = rgb(0.953, 0.573, 0), muted = rgb(0.42, 0.46, 0.48), soft = rgb(0.996, 0.957, 0.902), white = rgb(1, 1, 1);
-  const pr = (t: string) => [...t].map((c) => { try { font.encodeText(c); return c; } catch { return "?"; } }).join("");
+  const theme = await pdfTheme(doc, d.company.profile);
+  const font = theme?.font ?? await doc.embedFont(StandardFonts.Helvetica);
+  const bold = theme?.bold ?? await doc.embedFont(StandardFonts.HelveticaBold);
+  const logo = theme ? theme.logo : await embedBrandLogo(doc, d.company.profile);
+  const ink = theme?.ink ?? rgb(0.118, 0.18, 0.204), orange = theme?.accent ?? rgb(0.953, 0.573, 0), muted = theme?.muted ?? rgb(0.42, 0.46, 0.48), soft = theme?.soft ?? rgb(0.996, 0.957, 0.902), bar = theme?.bar ?? ink, white = rgb(1, 1, 1);
+  const pr = theme?.pr ?? ((t: string) => [...t].map((c) => { try { font.encodeText(c); return c; } catch { return "?"; } }).join(""));
   const clip = (t: string, size: number, width: number, f = font) => { const s = pr(t); if (f.widthOfTextAtSize(s, size) <= width) return s; let c = s; while (c && f.widthOfTextAtSize(`${c}...`, size) > width) c = c.slice(0, -1); return `${c}...`; };
   const wrap = (t: string, size: number, width: number, f = font): string[] => {
     const lines: string[] = [];
@@ -66,9 +69,11 @@ export async function createPriceListPdf(d: PriceListData): Promise<Uint8Array> 
     }
     return lines;
   };
+  const money = theme?.money ?? eur;
   let page = doc.addPage([W, H]);
   let y = 0;
   const chrome = (first: boolean) => {
+    if (theme) { y = theme.chrome(page, first, themeLegalLine(d.company)); return; }
     page.drawRectangle({ x: 0, y: H - 6, width: W, height: 6, color: orange });
     if (logo) { const box = logoBox(logo, first ? 160 : 100); page.drawImage(logo, { x: M, y: H - 30 - box.height, ...box }); }
     page.drawRectangle({ x: 0, y: 0, width: W, height: 34, color: ink });
@@ -78,15 +83,19 @@ export async function createPriceListPdf(d: PriceListData): Promise<Uint8Array> 
   const right = (t: string, x: number, yy: number, size: number, f = font, color = ink) => page.drawText(pr(t), { x: x - f.widthOfTextAtSize(pr(t), size), y: yy, size, font: f, color });
   const ensure = (h: number) => { if (y - h < 56) { page = doc.addPage([W, H]); chrome(false); } };
   chrome(true);
+  if (theme) {
+    y = theme.titleBlock(page, "Prijslijst", [["Datum", new Date(`${d.date}T12:00:00Z`).toLocaleDateString("nl-BE")]], d.company.profile?.ownBrand?.vatExempt ? undefined : "ALLE PRIJZEN EXCL. BTW");
+  } else {
   right("PRIJSLIJST", W - M, H - 50, 22, bold);
   right(`Datum ${new Date(`${d.date}T12:00:00Z`).toLocaleDateString("nl-BE")}`, W - M, H - 68, 9.5, font, muted);
   right("Alle prijzen excl. btw", W - M, H - 81, 9.5, font, muted);
+  }
 
   const section = (title: string, head: [string, string, string]) => {
     ensure(60);
     page.drawText(title, { x: M, y, size: 8.5, font: bold, color: orange });
     y -= 20;
-    page.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 20, color: ink });
+    page.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 20, color: bar });
     page.drawText(head[0], { x: M + 8, y, size: 9, font: bold, color: white });
     right(head[1], W - M - 110, y, 9, bold, white);
     right(head[2], W - M - 8, y, 9, bold, white);
@@ -123,7 +132,7 @@ export async function createPriceListPdf(d: PriceListData): Promise<Uint8Array> 
     ensure(60);
     y -= 6;
     section("VERPLAATSKOSTEN", ["Voorrijkosten", "Eenheid", "Prijs"]);
-    row(0, travel.name, travel.unit, travel.price, travel.note);
+    row(0, travel.name, travel.unit, theme ? travel.price.replace("EUR", "\u20ac") : travel.price, travel.note);
   }
   return doc.save();
 }

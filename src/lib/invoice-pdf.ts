@@ -11,6 +11,7 @@ import { splitLineText } from './line-text';
 import { supplierFooterLines } from './company-id';
 import { documentLayout, type DocumentLayout } from './document-layout';
 import QRCode from 'qrcode';
+import { pdfTheme } from './pdf-theme';
 
 export type InvoicePdfData = {
   number: string; issueDate: string; dueDate: string; workOrderNumber: number;
@@ -33,6 +34,14 @@ const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("nl-BE
 export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   const layout = documentLayout(d.layout);
   const doc = await PDFDocument.create();
+  // Een bedrijf met een eigen huisstijl krijgt zijn eigen factuuropmaak; anders blijft de vaste opmaak hieronder ongewijzigd.
+  const theme = await pdfTheme(doc, d.company.profile);
+  if (theme) {
+    const { drawStyledInvoice } = await import("./invoice-pdf-styled");
+    await drawStyledInvoice(doc, d, theme);
+    await appendTermsPdf(doc, d.company.profile?.ownBrand);
+    return doc.save();
+  }
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const logo = await embedBrandLogo(doc, d.company.profile);

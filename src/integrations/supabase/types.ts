@@ -4209,6 +4209,7 @@ export type Database = {
         Row: {
           accountant_email: string
           base_address: string
+          brand_style: Json | null
           company_bic: string | null
           company_city: string | null
           company_email: string | null
@@ -4248,6 +4249,7 @@ export type Database = {
         Insert: {
           accountant_email?: string
           base_address?: string
+          brand_style?: Json | null
           company_bic?: string | null
           company_city?: string | null
           company_email?: string | null
@@ -4286,6 +4288,7 @@ export type Database = {
         Update: {
           accountant_email?: string
           base_address?: string
+          brand_style?: Json | null
           company_bic?: string | null
           company_city?: string | null
           company_email?: string | null
