@@ -68,8 +68,8 @@ Open, waiting on the owner:
 - [x] Openbare ingangen (koppelingen met gedeelde sleutel, klantportaal, links met token) per bedrijf
 - [x] Unieke sleutels, bestandsopslag en databasefuncties per bedrijf; tijdklok, loon, Simpla, Peppol, sms alleen Riory (9 dec)
 - [x] Pagina Bedrijven voor de platformbeheerder: aanmaken, openen/sluiten, onderdelen (9 dec; proefbedrijf getest en verwijderd)
-- [ ] Publiceren (wacht op akkoord); daarna de oude klantsleutel over alle bedrijven laten vallen
+- [x] Bedrijfsafscherming gepubliceerd op 10 dec na akkoord; oude globale klantsleutel vervangen door de bestaande bedrijfsgebonden sleutel, zonder klantgegevens te wijzigen.
 - [ ] Vaste Riory-teksten (±80 in 48 bestanden) en eigen koppelingen per bedrijf (sms, Peppol, WhatsApp)
-- [ ] Zinspiratie-proefexport overzetten (eigenaar bevestigde 10 dec): eigen klant, product, leverancier, bedrijfsgegevens en twee voorraadmutaties; publiceren is goedgekeurd, vóór activering de ontbrekende bediening controleren.
+- [x] Zinspiratie-proefexport overgezet op 10 dec: eigen klant, product, leverancier, bedrijfsgegevens en bronnummering; volledige bronkopie inclusief logo en twee voorraadmutaties (saldo 75) bewaard. Bedrijf open voor globaal beheer, zonder bedrijfslogins of koppelingen; facturen/offertes uit wegens nog niet aangesloten btw-vrijstelling. Herhaalde import, eigen schermen en weigering van Riory-inzage/globaal portaal voor bedrijfslogin gecontroleerd; testtoegang verwijderd.
 
 - [ ] Globale beheerlogin: eigenaar maakt hem aan in het beheerportaal en trekt daarna de portaaltoegang van info@riory.be in.

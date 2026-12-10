@@ -1366,6 +1366,27 @@
       "when": 1796882656249,
       "tag": "0194_tenant_trial_import",
       "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "7",
+      "when": 1796883926900,
+      "tag": "0195_retire_global_customer_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1796884046128,
+      "tag": "0196_trial_import_generated_customer_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1796884163203,
+      "tag": "0197_trial_import_counter_mapping",
+      "breakpoints": true
     }
   ]
 }

@@ -48,9 +48,8 @@ hernoemen, Riory blijft exact werken zoals nu, niets publiceren zonder akkoord.
 - [x] C-4 (9 dec 2026) Unieke sleutels per bedrijf: factuurnummer, leverancier, klantsector, syndicus, project, ingelezen
       aankoopdocument, boekingsregel. Databasefuncties met verhoogde rechten zoeken alleen binnen het eigen bedrijf
       (klant bij taak, leverancier bij aankoop, foto-overzicht, prijsindexatie, aankoopinlezing, bankkoppeling, concept wissen).
-      **Nog open na publicatie:** de oude sleutel `customers_identity_key_idx` (klant uniek over alle bedrijven) laten vallen; de
-      gepubliceerde klantimport uit Excel gebruikt hem nog. Tot dan krijgt een ander bedrijf een foutmelding bij een klant met
-      exact dezelfde naam en adres als een klant van Riory.
+      **Afgerond 10 dec na publicatie:** de oude sleutel `customers_identity_key_idx` (klant uniek over alle bedrijven) verwijderd;
+      de bedrijfsgebonden klantsleutel blijft behouden. Dezelfde naam en hetzelfde adres kunnen nu apart bij twee bedrijven bestaan.
 - [x] Bestandsopslag: bestaande paden zijn van het eerste bedrijf; elk ander bedrijf bewaart onder `t/<bedrijf>/` (RESTRICTIVE
       regel op `storage.objects`; client via `storagePathForMe`, server via `storagePrefix`). Nieuwsbriefafbeeldingen en
       leningdocumenten zijn nog niet aangepast en weigeren voor een ander bedrijf.
@@ -71,15 +70,15 @@ hernoemen, Riory blijft exact werken zoals nu, niets publiceren zonder akkoord.
 
 ## Stap E — bestaande bedrijven overzetten
 
-- [ ] Zinspiratie/Bijz Inspiratie importeren onder een eigen bedrijf; logins opnieuw aanmaken.
+- [x] Zinspiratie-proefexport op 10 dec onder een eigen bedrijf ingevoerd en gecontroleerd; klant, product, leverancier, instellingen en bronnummering zijn bruikbaar. Voorraadgeschiedenis, logo en originele huisstijl zijn bewaard in de afgeschermde bronkopie. Dit is nog geen volledige operationele overstap: facturen/offertes uit tot btw-vrijstelling aangesloten is; geen bedrijfslogin of koppeling overgenomen. Zie `docs/zinspiratie-proefexport-controle.md`.
 
 ## Vóór een echt tweede bedrijf
 
 De database laat nu meerdere open bedrijven toe. Getest met een proefbedrijf (daarna verwijderd): het ziet en raakt niets van
 Riory, Riory ziet niets van het proefbedrijf, nummering en bestanden zijn gescheiden. Nog te doen, in deze volgorde:
 
-1. **Publiceren.** De gepubliceerde app draait nog de oude servercode; die kent de scheiding in geplande taken en mail niet.
-2. Daarna `customers_identity_key_idx` laten vallen (zie C-4).
+1. **Publiceren — voltooid 10 dec.** De actuele bedrijfsafscherming is gepubliceerd met akkoord van de eigenaar.
+2. `customers_identity_key_idx` laten vallen — voltooid na bevestigde publicatie; bedrijfsgebonden klantsleutel blijft behouden.
 3. Vaste Riory-teksten en de koppelingen per bedrijf (zie boven).
 
 ## Overkoepelend beheerportaal (9 dec 2026)

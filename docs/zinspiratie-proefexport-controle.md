@@ -24,3 +24,13 @@ De eerdere keuze voor een aparte app is vervangen door één app met afgescheide
 ## Beperkingen van deze proefimport
 
 Voorraadbediening, oorspronkelijke uitgebreide factuuropmaak/huisstijl en de kleine-ondernemers-btw-vrijstelling uit de bron zijn nog niet aangesloten op deze app. Hun brongegevens blijven volledig behouden, maar facturen/offertes blijven uit om geen foutieve documenten te maken. Dit is een proefimport, geen volledige operationele overstap. Bedrijfslogins moeten later opnieuw worden aangemaakt; de globale beheerder kan na openen de overgezette klant, het product en de leverancier controleren.
+
+## Uitgevoerde controle — 10 december 2026
+
+- Publicatie bevestigd om 06:24 UTC; daarna de oude globale klantindex verwijderd, met behoud van de bedrijfsgebonden unieke klantindex.
+- Proefimport via het echte scherm uitgevoerd; dezelfde ZIP een tweede keer levert één bedrijf op.
+- Teruggelezen: één klant, één product, één leverancier, twee bronvoorraadmutaties met saldo 75 en het volledige logo (127.422 tekens in de oorspronkelijke gegevens).
+- Nieuwe klantnummering in een teruggedraaide proef: `003087`; werkbonteller blijft op nul, volgende nummer is 1.
+- Bedrijf geopend na publicatie; globale testbeheerder ziet de eigen klant en het product en keert terug naar het beheerportaal. Facturenmenu afwezig.
+- Als gewone bedrijfsbeheerder: één eigen klant zichtbaar, een expliciete aanvraag voor Riory-klanten levert nul rijen op; `/platform` wordt geweigerd. Tijdelijke testtoegang verwijderd.
+- 1.813 tests geslaagd, 14 externe tests overgeslagen; basisbeveiligingscontrole zonder bevindingen. Geen mail verstuurd, geen bronbestand of bestaande Riory-gegevens gewijzigd.
