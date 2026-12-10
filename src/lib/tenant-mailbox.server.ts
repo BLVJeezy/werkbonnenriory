@@ -1,18 +1,18 @@
 import { getConnectionKeyForUser } from "./appUserConnections.server";
-import { INVOICE_MAILBOX_KEY, assertInvoiceMailbox, senderAddress, mailboxAddress, type MailboxPurpose } from "./mail-senders";
+import { INVOICE_MAILBOX_KEY, assertInvoiceMailbox, mailboxAddress, type MailboxPurpose } from "./mail-senders";
 import { WERKBON_MAIL_SCOPES } from "./outlook-scopes";
 
 const GATEWAY = "https://connector-gateway.lovable.dev";
 
-/** The mailbox a company must send its customer documents from: fixed for the home tenant, its own company e-mail otherwise. */
-export async function tenantSender(tenantId: string): Promise<{ home: boolean; address: string }> {
+/** The mailbox a company uses for one purpose: fixed for the home tenant, otherwise what it filled in (its company e-mail when left empty). */
+export async function tenantSender(tenantId: string, purpose: MailboxPurpose = "invoice"): Promise<{ home: boolean; address: string }> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: tenant } = await supabaseAdmin.from("tenants").select("is_home").eq("id", tenantId).maybeSingle();
   if (!tenant) throw new Error("Bedrijf onbekend");
   const home = tenant.is_home === true;
-  if (home) return { home, address: senderAddress(true, null) };
-  const { data: s } = await supabaseAdmin.from("settings").select("company_email").eq("tenant_id", tenantId).maybeSingle();
-  return { home, address: senderAddress(false, s?.company_email) };
+  if (home) return { home, address: mailboxAddress(true, null, purpose) };
+  const { data: s } = await supabaseAdmin.from("settings").select("company_email,mailbox_invoice,mailbox_appointment,mailbox_general").eq("tenant_id", tenantId).maybeSingle();
+  return { home, address: mailboxAddress(false, s?.company_email, purpose, { invoice: s?.mailbox_invoice, appointment: s?.mailbox_appointment, general: s?.mailbox_general }) };
 }
 
 /**
@@ -54,6 +54,5 @@ export async function sendFromTenantMailbox(tenantId: string, payload: unknown):
 /** Resolve from the verified user's company, never from a browser-supplied address. */
 export async function expectedTenantMailbox(userId: string, purpose: MailboxPurpose): Promise<string> {
   const { resolveTenantId } = await import("./tenant.server");
-  const { home, address } = await tenantSender(await resolveTenantId({ userId }));
-  return mailboxAddress(home, address, purpose);
+  return (await tenantSender(await resolveTenantId({ userId }), purpose)).address;
 }

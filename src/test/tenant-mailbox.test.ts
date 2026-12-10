@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertInvoiceMailbox, senderAddress, mailboxAddress, INVOICE_MAILBOX_ADDRESS } from "@/lib/mail-senders";
+import { assertInvoiceMailbox, senderAddress, mailboxAddress, cleanMailboxAddress, INVOICE_MAILBOX_ADDRESS } from "@/lib/mail-senders";
 import { invoiceMail } from "@/lib/invoice-delivery";
 import { DEFAULT_COMPANY_PROFILE } from "@/lib/company-profile";
 
@@ -9,6 +9,22 @@ describe("mailbox per bedrijf", () => {
     expect(() => mailboxAddress(false, null, purpose)).toThrow();
     for (const address of ["boekhouding@riory.be", "afspraak@riory.be", "info@riory.be"]) expect(() => mailboxAddress(false, address, purpose)).toThrow();
     expect(() => assertInvoiceMailbox({ mail: "afspraak@riory.be" }, mailboxAddress(false, "info@bijzinspiratie.be", purpose))).toThrow();
+  });
+  it("een bedrijf gebruikt per onderdeel het adres dat het zelf invulde, anders zijn bedrijfsmailadres", () => {
+    const own = { invoice: "facturen@bijzinspiratie.be", appointment: " Afspraken@BijZinspiratie.be ", general: "" };
+    expect(mailboxAddress(false, "info@bijzinspiratie.be", "invoice", own)).toBe("facturen@bijzinspiratie.be");
+    expect(mailboxAddress(false, "info@bijzinspiratie.be", "appointment", own)).toBe("afspraken@bijzinspiratie.be");
+    expect(mailboxAddress(false, "info@bijzinspiratie.be", "general", own)).toBe("info@bijzinspiratie.be");
+    expect(mailboxAddress(false, null, "invoice", own)).toBe("facturen@bijzinspiratie.be");
+    expect(() => mailboxAddress(false, null, "general", own)).toThrow();
+    expect(() => mailboxAddress(false, "info@bijzinspiratie.be", "invoice", { invoice: "boekhouding@riory.be" })).toThrow(/uitsluitend voor Riory/);
+    expect(mailboxAddress(true, null, "invoice", own)).toBe("boekhouding@riory.be");
+  });
+  it("een ingevuld mailadres wordt opgeschoond, leeg wist het, Riory en ongeldige adressen worden geweigerd", () => {
+    expect(cleanMailboxAddress("  Facturen@BijZinspiratie.be ")).toBe("facturen@bijzinspiratie.be");
+    expect(cleanMailboxAddress("  ")).toBeNull();
+    expect(() => cleanMailboxAddress("info@riory.be")).toThrow(/uitsluitend voor Riory/);
+    expect(() => cleanMailboxAddress("geen adres")).toThrow(/geen geldig/);
   });
   it("behoudt de drie bestaande Riory-mailboxen", () => {
     expect(mailboxAddress(true, null, "invoice")).toBe("boekhouding@riory.be");

@@ -113,3 +113,6 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] Factuur en creditnota van Zinspiratie volgens de aangeleverde layout; offerte, werkbon, contract, prijslijst, herinnering en klantmails in dezelfde stijl. Riory ongewijzigd.
 - [ ] Wacht op de eigenaar: bevoegde ondernemingsrechtbank (RPR-regel) en of de leveringsdatum op de factuur moet.
 - [ ] Niet gedaan: klantpagina's op het web (offerte/werkbon ondertekenen, document openen) en een scherm om de huisstijl zelf aan te passen.
+
+## Mailadressen per bedrijf invullen (10 dec 2026)
+- [x] Instellingen → Mailboxen: elk ander bedrijf dan Riory vult per onderdeel (facturatie, afspraken, algemeen) zijn eigen adres in en koppelt daarna; leeg = bedrijfsmailadres. Riory houdt zijn vaste adressen. In het scherm nagekeken met een tijdelijke testbeheerder (vakken, weigering Riory-adres); een echt adres bewaren en koppelen niet uitgevoerd.

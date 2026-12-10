@@ -59,5 +59,5 @@
 - Home-only features and per-tenant upload paths/branding: rules in `src/lib/AGENTS.md`.
 - Trial imports use a global-admin-only atomic RPC, start closed, retain source snapshots with tenant RLS, and deduplicate by archive hash; unsupported behaviour is never activated implicitly.
 
-- Mailbox purposes resolve via expectedTenantMailbox and verify Graph before save/read; connection reads/deletes filter tenant to prevent cross-company reuse.
-- Authenticated menus/help use useCompanyIdentity without home-brand fallback; Settings → Mailboxen groups connections.
+- Mailbox purposes resolve via expectedTenantMailbox (non-home: `settings.mailbox_*`, else company e-mail) and verify Graph before save/read; connections filter tenant.
+- Authenticated menus/help use useCompanyIdentity, no home-brand fallback.

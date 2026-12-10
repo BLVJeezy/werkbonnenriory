@@ -19,8 +19,20 @@ export function assertInvoiceMailbox(profile: { mail?: string | null; userPrinci
 
 export type MailboxPurpose = "invoice" | "appointment" | "general";
 
-/** Home mailboxes stay separate; every other company uses only its own configured address. */
-export function mailboxAddress(isHome: boolean, companyEmail: string | null | undefined, purpose: MailboxPurpose): string {
-  if (!isHome) return senderAddress(false, companyEmail);
+export const MAILBOX_COLUMN = { invoice: "mailbox_invoice", appointment: "mailbox_appointment", general: "mailbox_general" } as const;
+export type OwnMailboxes = Partial<Record<MailboxPurpose, string | null | undefined>>;
+
+/** What a company typed for one of its mailboxes: empty clears it, anything else must be a valid address that is not Riory's. */
+export function cleanMailboxAddress(value: string | null | undefined): string | null {
+  const address = (value ?? '').trim().toLowerCase();
+  if (!address) return null;
+  if (address.endsWith('@riory.be')) throw new Error('Riory-mailboxen zijn uitsluitend voor Riory. Vul een adres van het eigen bedrijf in.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new Error(`"${address}" is geen geldig e-mailadres.`);
+  return address;
+}
+
+/** Home mailboxes stay fixed; every other company uses the address it filled in for that purpose, or its company e-mail when left empty. */
+export function mailboxAddress(isHome: boolean, companyEmail: string | null | undefined, purpose: MailboxPurpose, own?: OwnMailboxes): string {
+  if (!isHome) return senderAddress(false, (own?.[purpose] ?? '').trim() || companyEmail);
   return purpose === "appointment" ? "afspraak@riory.be" : purpose === "general" ? GENERAL_MAILBOX_ADDRESS : INVOICE_MAILBOX_ADDRESS;
 }

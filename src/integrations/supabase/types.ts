@@ -4231,6 +4231,9 @@ export type Database = {
           insurance_report_ai_denial: Json | null
           invoice_prefix: string
           km_rate: number
+          mailbox_appointment: string | null
+          mailbox_general: string | null
+          mailbox_invoice: string | null
           newsletter_ai_denial: Json | null
           next_invoice_number: number
           next_quote_number: number
@@ -4271,6 +4274,9 @@ export type Database = {
           insurance_report_ai_denial?: Json | null
           invoice_prefix?: string
           km_rate?: number
+          mailbox_appointment?: string | null
+          mailbox_general?: string | null
+          mailbox_invoice?: string | null
           newsletter_ai_denial?: Json | null
           next_invoice_number?: number
           next_quote_number?: number
@@ -4310,6 +4316,9 @@ export type Database = {
           insurance_report_ai_denial?: Json | null
           invoice_prefix?: string
           km_rate?: number
+          mailbox_appointment?: string | null
+          mailbox_general?: string | null
+          mailbox_invoice?: string | null
           newsletter_ai_denial?: Json | null
           next_invoice_number?: number
           next_quote_number?: number
