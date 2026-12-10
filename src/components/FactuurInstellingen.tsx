@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ownSettings } from "@/lib/tenant-settings";
+import { PeppolTestInstellingen } from "@/components/PeppolTestInstellingen";
 
 export function FactuurInstellingen() {
   const qc = useQueryClient();
@@ -49,13 +50,14 @@ export function FactuurInstellingen() {
           </div>
         </div>
       )}
-      <div className="flex items-start gap-2 sm:col-span-2">
+      {s.profile_fallback === false && <PeppolTestInstellingen />}
+      {s.profile_fallback !== false && <div className="flex items-start gap-2 sm:col-span-2">
         <input id="peppol-actief" type="checkbox" className="mt-1 h-4 w-4 accent-primary" defaultChecked={!!s.peppol_active} onChange={(e) => saveSetting({ peppol_active: e.target.checked })} />
         <div className="space-y-0.5">
           <Label htmlFor="peppol-actief">Peppol actief</Label>
           <p className="text-sm text-muted-foreground">Zet dit aan zodra je Peppol-adres echt actief is.</p>
         </div>
-      </div>
+      </div>}
       <div className="space-y-1 sm:col-span-2"><Label>Algemene voorwaarden (komen achteraan op elke factuur)</Label>
         <Textarea rows={10} defaultValue={s.terms_text ?? ""} onBlur={(e) => e.target.value !== (s.terms_text ?? "") && saveSetting({ terms_text: e.target.value || null })} /></div>
     </section>

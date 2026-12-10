@@ -647,10 +647,9 @@ function Layout() {
         ) : !pathEnabled(pathname, disabled) ? (
           <main className="mx-auto max-w-xl px-4 py-12 text-center">
             <p role="alert" className="font-semibold">Dit onderdeel is uitgeschakeld.</p>
-            <p className="mt-1 text-sm text-muted-foreground">De gegevens blijven bewaard. De beheerder kan het onderdeel weer aanzetten bij Instellingen → Onderdelen.</p>
+            <p className="mt-1 text-sm text-muted-foreground">De gegevens blijven bewaard. Het onderdeel kan weer aangezet worden in het Beheerportaal.</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Button asChild variant="outline"><Link to={home}>Terug naar start</Link></Button>
-              {role === "admin" && <Button asChild><Link to="/instellingen">Naar Instellingen</Link></Button>}
             </div>
           </main>
         ) : (

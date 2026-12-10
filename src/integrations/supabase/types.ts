@@ -4633,6 +4633,63 @@ export type Database = {
           },
         ]
       }
+      tenant_peppol_tests: {
+        Row: {
+          api_key: string
+          checked_at: string | null
+          created_at: string
+          id: string
+          participant_id: string | null
+          sender_id: string | null
+          tenant_id: string
+          test_message_id: string | null
+          test_number: string | null
+          test_received_at: string | null
+          test_result: Json | null
+          test_sent_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          api_key: string
+          checked_at?: string | null
+          created_at?: string
+          id?: string
+          participant_id?: string | null
+          sender_id?: string | null
+          tenant_id: string
+          test_message_id?: string | null
+          test_number?: string | null
+          test_received_at?: string | null
+          test_result?: Json | null
+          test_sent_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          api_key?: string
+          checked_at?: string | null
+          created_at?: string
+          id?: string
+          participant_id?: string | null
+          sender_id?: string | null
+          tenant_id?: string
+          test_message_id?: string | null
+          test_number?: string | null
+          test_received_at?: string | null
+          test_result?: Json | null
+          test_sent_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tenant_peppol_tests_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tenant_trial_imports: {
         Row: {
           archive_hash: string

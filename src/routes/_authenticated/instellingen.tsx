@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { FactuurInstellingen } from "@/components/FactuurInstellingen";
 import { BedrijfInstellingen } from "@/components/BedrijfInstellingen";
-import { OnderdelenInstellingen } from "@/components/OnderdelenInstellingen";
 import { TarievenBeheer } from "@/components/TarievenBeheer";
 import { PloegenBeheer } from "@/components/PloegenBeheer";
 import { VestigingenBeheer } from "@/components/VestigingenBeheer";
@@ -30,7 +29,6 @@ function Instellingen() {
           <TabsTrigger value="ploegen">Ploegen</TabsTrigger>
           <TabsTrigger value="tarieven">Tarieven</TabsTrigger>
           <TabsTrigger value="bedrijf">Bedrijf</TabsTrigger>
-          <TabsTrigger value="onderdelen">Onderdelen</TabsTrigger>
           <TabsTrigger value="factuur">Factuurinstellingen</TabsTrigger>
           <TabsTrigger value="vestigingen">Vestigingen</TabsTrigger>
           <TabsTrigger value="beheerders">Logins</TabsTrigger>
@@ -44,9 +42,6 @@ function Instellingen() {
         </TabsContent>
         <TabsContent value="bedrijf" className="rounded-xl border border-border/90 bg-card p-4 shadow-xs sm:p-6">
           <BedrijfInstellingen />
-        </TabsContent>
-        <TabsContent value="onderdelen" className="rounded-xl border border-border/90 bg-card p-4 shadow-xs sm:p-6">
-          <OnderdelenInstellingen />
         </TabsContent>
         <TabsContent value="factuur" className="rounded-xl border border-border/90 bg-card p-4 shadow-xs sm:p-6">
           <FactuurInstellingen />

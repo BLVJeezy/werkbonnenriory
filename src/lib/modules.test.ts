@@ -78,9 +78,18 @@ describe("Onderdelen aan/uit", () => {
     const allowed = new Set(["src/lib/modules.ts", "src/lib/modules.test.ts", "src/lib/use-modules.ts", "src/components/OnderdelenInstellingen.tsx", "src/integrations/supabase/types.ts"]);
     const readers = sourceFiles("src").filter((f) => readFileSync(f, "utf8").includes("disabled_modules"));
     expect(readers.filter((f) => !allowed.has(f))).toEqual([]);
-    for (const f of ["src/lib/modules.ts", "src/lib/use-modules.ts", "src/components/OnderdelenInstellingen.tsx"]) {
+    for (const f of ["src/lib/modules.ts", "src/lib/use-modules.ts"]) {
       expect(readFileSync(f, "utf8")).not.toMatch(/\.delete\(\)|\.rpc\(|\.insert\(|\.upsert\(/);
     }
+  });
+
+  it("onderdelen worden alleen in het Beheerportaal gekozen: Instellingen van het bedrijf heeft er geen schakelaars voor", () => {
+    expect(readFileSync("src/routes/_authenticated/instellingen.tsx", "utf8")).not.toMatch(/Onderdelen/);
+    expect(sourceFiles("src").some((f) => f.endsWith("OnderdelenInstellingen.tsx"))).toBe(false);
+    const hook = readFileSync("src/lib/use-modules.ts", "utf8");
+    expect(hook).not.toMatch(/disabled_modules|from\("settings"\)/);
+    expect(hook).toMatch(/lockedModules/);
+    expect(readFileSync("src/routes/platform.tsx", "utf8")).toMatch(/platform_update_tenant/);
   });
 
   it("de databasewijziging voegt alleen een veld toe en raakt geen bestaande gegevens of toegangsregels", () => {

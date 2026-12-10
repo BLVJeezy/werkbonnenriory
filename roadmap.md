@@ -89,3 +89,8 @@ Open, waiting on the owner:
 ## Medewerkersportaal activeren (10 dec 2026)
 - [x] Medewerkersportaal geactiveerd (basisblok, aangepast aan de afscherming per bedrijf): Mijn werk, Mijn uren, Mijn documenten; een medewerker met één goedgekeurde ploeg staat er meteen in. Getest met een tijdelijke proefmedewerker via de API (verwijderd, werkbonteller teruggezet); niet in beeld en niet met een echte medewerkerlogin.
 - [ ] Nog niet toegepast: tikken met eigen login ('Mag in- en uittikken'), tijdelijke Planning-rol, agendameldingen, loonblokken — wachten op uitdrukkelijke vraag van de eigenaar.
+
+## Peppol-test per bedrijf en Onderdelen naar het Beheerportaal (10 dec 2026)
+- [x] Eigen Peppol-testkoppeling per bedrijf (eigen Peppyrus-testsleutel, alleen testomgeving, veilige testontvangst zonder aankopen/boekhouding); echte testverzending niet uitgevoerd (vraagt de testsleutel van het bedrijf).
+- [x] Melding eigenaar "Peppyrus zou toch in orde moeten zijn": koppeling van Riory nagekeken (live, antwoordt, vandaag nog ontvangen); niets gewijzigd.
+- [x] Onderdelen aan/uit alleen nog in het Beheerportaal; tab uit Instellingen verwijderd, eerdere eigen keuze van Zinspiratie (Syndici uit) overgenomen in het portaal.
