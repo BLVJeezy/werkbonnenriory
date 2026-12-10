@@ -1,4 +1,4 @@
--- Medewerkersportaal "Mijn werk" — NOG NIET TOEGEPAST.
+-- Medewerkersportaal "Mijn werk" — TOEGEPAST op 10 dec 2026 als migratie 0199 (met bedrijfsafscherming; zie docs/employee-portal-release.md). Niet opnieuw toepassen.
 -- Dit bestand staat bewust buiten drizzle/migrations en het journaal: het wordt pas bij de
 -- release, ongewijzigd, als één migratie toegepast. Alles is additief; bestaande tabellen,
 -- kolommen blijven behouden; bestaande toegangshelpers worden gericht aangescherpt.

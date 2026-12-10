@@ -22,13 +22,16 @@ type Att = { name: string; contentType: string; contentBytes: string };
 const file = (a: Att) => ({ "@odata.type": "#microsoft.graph.fileAttachment", ...a });
 
 export function invoiceMail(to: string, number: string, contentBytes: string, format: "pdf" | "ubl", label = "Factuur", docUrl?: string, paid = false, profile?: CompanyProfile) {
+  // A company with its own brand signs with its own name and shows its own contact address.
+  const brand = profile?.ownBrand?.name || "Riory";
+  const contact = profile?.ownBrand ? profile.email || undefined : INVOICE_MAILBOX_ADDRESS;
   const text = paid
-    ? `Beste klant,\n\nBedankt voor uw vertrouwen in Riory. In de bijlage vindt u ${label.toLowerCase()} ${number} als pdf.\n\n✓ Deze ${label.toLowerCase()} is al betaald — bedankt!\n✓ U hoeft verder niets te doen\n✓ Vragen? Antwoord gewoon op deze mail\n\nMet vriendelijke groeten,\nRiory`
-    : `Beste klant,\n\nBedankt voor uw vertrouwen in Riory. In de bijlage vindt u ${label.toLowerCase()} ${number} als pdf.\n\n✓ Betalen kan eenvoudig met de betaalcode op de factuur\n✓ U ontvangt een bevestiging zodra uw betaling verwerkt is\n✓ Vragen? Antwoord gewoon op deze mail\n\nMet vriendelijke groeten,\nRiory`;
+    ? `Beste klant,\n\nBedankt voor uw vertrouwen in ${brand}. In de bijlage vindt u ${label.toLowerCase()} ${number} als pdf.\n\n✓ Deze ${label.toLowerCase()} is al betaald — bedankt!\n✓ U hoeft verder niets te doen\n✓ Vragen? Antwoord gewoon op deze mail\n\nMet vriendelijke groeten,\n${brand}`
+    : `Beste klant,\n\nBedankt voor uw vertrouwen in ${brand}. In de bijlage vindt u ${label.toLowerCase()} ${number} als pdf.\n\n✓ Betalen kan eenvoudig met de betaalcode op de factuur\n✓ U ontvangt een bevestiging zodra uw betaling verwerkt is\n✓ Vragen? Antwoord gewoon op deze mail\n\nMet vriendelijke groeten,\n${brand}`;
   return { message: {
-    subject: `${label} ${number} — Riory`,
+    subject: `${label} ${number} — ${brand}`,
     body: format === "pdf"
-      ? brandedBody(docUrl ? linkText(text, docUrl) : text, INVOICE_MAILBOX_ADDRESS, profile)
+      ? brandedBody(docUrl ? linkText(text, docUrl) : text, contact, profile)
       : { contentType: "Text", content: `${label} ${number} in UBL-formaat voor verwerking via OkiOki.` },
     toRecipients: [{ emailAddress: { address: to } }],
     attachments: [file({ name: `${label}-${number}.${format === "pdf" ? "pdf" : "xml"}`, contentType: format === "pdf" ? "application/pdf" : "application/xml", contentBytes })],

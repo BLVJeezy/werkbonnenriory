@@ -12,6 +12,7 @@ import { useOption } from "@/lib/use-modules";
 import { RIORY_LOGO_PNG_BASE64 } from "@/lib/riory-logo";
 import { ownSettings } from "@/lib/tenant-settings";
 import { logoProblem } from "@/lib/brand-logo";
+import { InvoiceMailboxConnect } from "@/components/MailboxConnect";
 import { Button } from "@/components/ui/button";
 
 type Patch = Database["public"]["Tables"]["settings"]["Update"];
@@ -98,6 +99,13 @@ export function BedrijfInstellingen() {
         {ent ? <><dt className="text-muted-foreground">Ondernemingsnummer</dt><dd>{ent}</dd></> : null}
       </dl>
       <p className="text-sm text-muted-foreground">Btw-nummer, IBAN en BIC pas je aan bij Factuurinstellingen.</p>
+      {own && (
+        <section className="space-y-2 border-t border-border pt-5">
+          <h2 className="text-base font-bold">Mailbox voor facturen en offertes</h2>
+          <p className="text-sm text-muted-foreground">Meld één keer aan met de Microsoft 365-mailbox van het e-mailadres hierboven. Facturen, creditnota’s en offertes vertrekken daarna uit die mailbox. Een ander adres wordt geweigerd.</p>
+          <InvoiceMailboxConnect />
+        </section>
+      )}
       <section className="space-y-3 border-t border-border pt-5">
         <h2 className="text-base font-bold">Huisstijl en voorwaarden</h2>
         {own ? (

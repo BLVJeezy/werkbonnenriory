@@ -252,28 +252,10 @@ export const sendInvoiceCopy = createServerFn({ method: "POST" })
     const { isFullyPaid } = await import("@/lib/invoice");
     const { data: st } = await ownSettings(context.supabase.from("settings").select("peppol_active")).maybeSingle();
     const peppolActive = copyHome ? Boolean(st?.peppol_active) : true;
-    const payload = invoiceMailWithCc(data.to, d.number, pdf, ubl, label, tracking.url, isFullyPaid(d.total, d.paidAmount), !peppolActive);
-    const admins = await (await import("./tenant.server")).tenantAdmins({ userId: context.userId });
-    const { getConnectionKeyForUser } = await import('./appUserConnections.server');
-    const { INVOICE_MAILBOX_KEY, INVOICE_MAILBOX_ADDRESS, assertInvoiceMailbox } = await import('./mail-senders');
-    let key: string | null = null;
-    for (const a of admins ?? []) { key = await getConnectionKeyForUser(a.user_id, INVOICE_MAILBOX_KEY); if (key) break; }
-    if (!key) throw new Error(`Koppel eerst de mailbox ${INVOICE_MAILBOX_ADDRESS}`);
-    const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
-    const { WERKBON_MAIL_SCOPES } = await import('./outlook-scopes');
-    const profile = await callAsAppUser({ gatewayBaseUrl: "https://connector-gateway.lovable.dev", connectionAPIKey: key, connectorId: "microsoft_outlook", path: "/me?$select=mail,userPrincipalName", requiredScopes: WERKBON_MAIL_SCOPES });
-    if (await appUserReconnectRequired(profile)) throw new Error(`Koppel de mailbox ${INVOICE_MAILBOX_ADDRESS} opnieuw`);
-    if (!profile.ok) throw new Error(`Mailbox controleren mislukt [${profile.status}]: ${await profile.text()}`);
-    assertInvoiceMailbox(await profile.json());
-    await tracking.send(async () => {
-      const res = await callAsAppUser({
-        gatewayBaseUrl: "https://connector-gateway.lovable.dev", connectionAPIKey: key, connectorId: "microsoft_outlook", path: "/me/sendMail",
-        init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) },
-        requiredScopes: WERKBON_MAIL_SCOPES,
-      });
-      if (await appUserReconnectRequired(res)) throw new Error(`Koppel de mailbox ${INVOICE_MAILBOX_ADDRESS} opnieuw`);
-      if (!res.ok) throw new Error(`Mail versturen mislukt [${res.status}]: ${await res.text()}`);
-    });
+    const payload = invoiceMailWithCc(data.to, d.number, pdf, ubl, label, tracking.url, isFullyPaid(d.total, d.paidAmount), !peppolActive, d.company.profile);
+    const { sendFromTenantMailbox } = await import('./tenant-mailbox.server');
+    const copyTenant = await (await import('./tenant.server')).resolveTenantId({ tenantId: inv.tenant_id, userId: context.userId });
+    await tracking.send(() => sendFromTenantMailbox(copyTenant, payload));
     return { ok: true as const, to: data.to, okioki: peppolActive ? null : OKIOKI_INVOICE_EMAIL };
   });
 

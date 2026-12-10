@@ -5112,6 +5112,43 @@ export type Database = {
           },
         ]
       }
+      tk_employee_contract_shares: {
+        Row: {
+          contract_id: string
+          shared_at: string
+          shared_by: string | null
+          tenant_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          contract_id: string
+          shared_at?: string
+          shared_by?: string | null
+          tenant_id?: string | null
+        }
+        Update: {
+          contract_id?: string
+          shared_at?: string
+          shared_by?: string | null
+          tenant_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_employee_contract_shares_contract_id_fkey"
+            columns: ["contract_id"]
+            isOneToOne: true
+            referencedRelation: "tk_employment_contracts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_employee_contract_shares_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tk_employee_crew_assignments: {
         Row: {
           assigned_by: string | null
@@ -5208,6 +5245,43 @@ export type Database = {
           },
           {
             foreignKeyName: "tk_employee_crews_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tk_employee_document_shares: {
+        Row: {
+          document_id: string
+          shared_at: string
+          shared_by: string | null
+          tenant_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          document_id: string
+          shared_at?: string
+          shared_by?: string | null
+          tenant_id?: string | null
+        }
+        Update: {
+          document_id?: string
+          shared_at?: string
+          shared_by?: string | null
+          tenant_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_employee_document_shares_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: true
+            referencedRelation: "tk_employee_documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_employee_document_shares_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
@@ -7379,7 +7453,65 @@ export type Database = {
       }
       storage_rel_name: { Args: { p_name: string }; Returns: string }
       tech_reopen_work_order: { Args: { _id: string }; Returns: undefined }
+      tk_clock_employee: {
+        Args: { p_action: string; p_employee_id: string }
+        Returns: Json
+      }
       tk_import_snapshot: { Args: { p_data: Json }; Returns: Json }
+      tk_my_clock: { Args: { p_action: string }; Returns: Json }
+      tk_my_contracts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          body: string
+          contract_type: string
+          created_at: string
+          employee_signed_at: string
+          employee_signed_name: string
+          employer_signed_at: string
+          employer_signed_name: string
+          ends_on: string
+          id: string
+          job_title: string
+          starts_on: string
+          status: string
+        }[]
+      }
+      tk_my_document_file: {
+        Args: { p_document_id: string }
+        Returns: {
+          file_name: string
+          storage_path: string
+        }[]
+      }
+      tk_my_documents: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          document_type: string
+          expires_on: string
+          file_name: string
+          file_size: number
+          id: string
+          mime_type: string
+          title: string
+        }[]
+      }
+      tk_my_employee_id: { Args: Record<PropertyKey, never>; Returns: string }
+      tk_my_execute_work_order: {
+        Args: { p_patch: Json; p_work_order_id: string }
+        Returns: undefined
+      }
+      tk_my_hours: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          clock_in: string
+          clock_out: string
+          id: string
+        }[]
+      }
+      tk_my_shared_object: { Args: { p_name: string }; Returns: boolean }
+      tk_my_switch_crew: { Args: { p_technician_id: string }; Returns: boolean }
+      tk_my_work: { Args: Record<PropertyKey, never>; Returns: Json }
       tk_record_employee_incident: {
         Args: {
           p_admin: string
@@ -7397,6 +7529,10 @@ export type Database = {
       tk_send_employee_incident: {
         Args: { p_admin: string; p_id: string }
         Returns: string
+      }
+      tk_set_employee_marketing: {
+        Args: { p_employee_id: string; p_enabled: boolean }
+        Returns: undefined
       }
       unsubscribe_newsletter: { Args: { p_hash: string }; Returns: boolean }
     }

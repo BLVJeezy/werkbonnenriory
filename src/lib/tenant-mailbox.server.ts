@@ -1,0 +1,51 @@
+import { getConnectionKeyForUser } from "./appUserConnections.server";
+import { INVOICE_MAILBOX_KEY, assertInvoiceMailbox, senderAddress } from "./mail-senders";
+import { WERKBON_MAIL_SCOPES } from "./outlook-scopes";
+
+const GATEWAY = "https://connector-gateway.lovable.dev";
+
+/** The mailbox a company must send its customer documents from: fixed for the home tenant, its own company e-mail otherwise. */
+export async function tenantSender(tenantId: string): Promise<{ home: boolean; address: string }> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: tenant } = await supabaseAdmin.from("tenants").select("is_home").eq("id", tenantId).maybeSingle();
+  if (!tenant) throw new Error("Bedrijf onbekend");
+  const home = tenant.is_home === true;
+  if (home) return { home, address: senderAddress(true, null) };
+  const { data: s } = await supabaseAdmin.from("settings").select("company_email").eq("tenant_id", tenantId).maybeSingle();
+  return { home, address: senderAddress(false, s?.company_email) };
+}
+
+/**
+ * The connection of one of this company's own admins, checked against the mailbox the company must send from,
+ * so a company can never send through another company's mailbox or a private account.
+ */
+export async function verifiedTenantMailKey(tenantId: string): Promise<{ key: string; address: string; home: boolean }> {
+  const { tenantAdmins } = await import("./tenant.server");
+  const { home, address } = await tenantSender(tenantId);
+  let key: string | null = null;
+  for (const a of await tenantAdmins({ tenantId })) { key = await getConnectionKeyForUser(a.user_id, INVOICE_MAILBOX_KEY); if (key) break; }
+  if (!key) throw new Error(`Koppel eerst de mailbox ${address}`);
+  const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
+  const profile = await callAsAppUser({ gatewayBaseUrl: GATEWAY, connectionAPIKey: key, connectorId: "microsoft_outlook", path: "/me?$select=mail,userPrincipalName", requiredScopes: WERKBON_MAIL_SCOPES });
+  if (await appUserReconnectRequired(profile)) throw new Error(`Koppel de mailbox ${address} opnieuw`);
+  if (!profile.ok) throw new Error(`Mailbox controleren mislukt [${profile.status}]: ${await profile.text()}`);
+  assertInvoiceMailbox(await profile.json(), address);
+  return { key, address, home };
+}
+
+/** Sends one Graph sendMail payload from the company's verified mailbox. */
+export async function sendFromTenantMailbox(tenantId: string, payload: unknown): Promise<void> {
+  const { key, address } = await verifiedTenantMailKey(tenantId);
+  const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
+  const res = await callAsAppUser({
+    gatewayBaseUrl: GATEWAY, connectionAPIKey: key, connectorId: "microsoft_outlook", path: "/me/sendMail",
+    init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) },
+    requiredScopes: WERKBON_MAIL_SCOPES,
+  });
+  if (await appUserReconnectRequired(res)) throw new Error(`Koppel de mailbox ${address} opnieuw`);
+  if (!res.ok) {
+    const body = await res.text();
+    console.error(`Mail versturen mislukt [${res.status}]: ${body}`);
+    throw new Error(`Mail versturen mislukt [${res.status}]: ${body}`);
+  }
+}

@@ -150,3 +150,9 @@ Built on top of the employee portal above (`ff98ea5`). Source and one new pendin
 - `src/test/role-grants-browser.fixture.ts`
 - `src/test/role-grants-db.ts`
 - `src/test/role-grants.test.tsx`
+
+---
+
+# Activated 10 Dec 2026 (migration 0199)
+
+The base block was applied on the owner's explicit request, with three changes to the pending file: the two share tables got `tenant_id`, `aa_set_tenant_id`, `ab_same_tenant`, `tenant_isolation` and `home_only`; `tk_set_employee_marketing` only accepts an employee of the caller's tenant; `tk_guard_employee_work_order` ignores nested trigger updates (`pg_trigger_depth() > 1`) so the automatic work-order number at the first time entry is not refused. Employees with a login and exactly one approved crew were placed in that crew. Not applied: clock access, role grants, agenda reminders, payroll blocks. Verified through the API with a disposable employee (removed afterwards); not verified in the browser or with a real employee login.

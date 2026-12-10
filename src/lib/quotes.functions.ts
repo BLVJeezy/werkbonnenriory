@@ -26,6 +26,15 @@ async function sendMail(userId: string, to: string, subject: string, body: strin
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { resolveTenantId, tenantAdmins } = await import("./tenant.server");
   const tenantId = await resolveTenantId({ userId });
+  const profile = await loadCompanyProfile(supabaseAdmin, tenantId);
+  const attachments = [{ "@odata.type": "#microsoft.graph.fileAttachment", ...attachment }];
+  if (profile.ownBrand) {
+    // Een ander bedrijf dan het eerste verstuurt uit zijn eigen gecontroleerde mailbox en ondertekent met zijn eigen naam.
+    const own = (text: string) => text.replace(/\bRiory\b/g, profile.ownBrand?.name || "ons");
+    const { sendFromTenantMailbox } = await import("./tenant-mailbox.server");
+    await sendFromTenantMailbox(tenantId, { message: { subject: own(subject), body: brandedBody(own(body), undefined, profile), toRecipients: [{ emailAddress: { address: to } }], attachments } });
+    return;
+  }
   const admins = await tenantAdmins({ tenantId });
   let key: string | null = null;
   for (const a of admins ?? []) { key = await getConnectionKeyForUser(a.user_id, WERKBON_MAILBOX_KEY); if (key) break; }
@@ -35,9 +44,9 @@ async function sendMail(userId: string, to: string, subject: string, body: strin
     gatewayBaseUrl: "https://connector-gateway.lovable.dev", connectionAPIKey: key, connectorId: "microsoft_outlook", path: "/me/sendMail",
     init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: {
       subject,
-      body: brandedBody(body, undefined, await loadCompanyProfile(supabaseAdmin, tenantId)),
+      body: brandedBody(body, undefined, profile),
       toRecipients: [{ emailAddress: { address: to } }],
-      attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", ...attachment }],
+      attachments,
     } }) },
     requiredScopes: WERKBON_MAIL_SCOPES,
   });

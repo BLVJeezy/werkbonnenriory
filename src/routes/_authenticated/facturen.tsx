@@ -266,12 +266,11 @@ function Facturen() {
       />
       <details className="rounded-xl border border-border/90 bg-card px-4 py-3 shadow-xs">
         <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground">
-          {ownCompany ? "Facturen mailen: nog niet gekoppeld" : "Afzender facturen en creditnota’s: boekhouding@riory.be"}
+          {ownCompany ? "Afzender facturen en offertes: de mailbox van je bedrijf" : "Afzender facturen en creditnota’s: boekhouding@riory.be"}
         </summary>
-        <div className="pt-3">
-          {ownCompany
-            ? <p className="text-sm text-muted-foreground">Voor dit bedrijf is nog geen eigen mailbox gekoppeld. Je kunt facturen en creditnota’s opmaken en als pdf downloaden; versturen vanuit de app volgt zodra de eigen mailbox aangesloten is.</p>
-            : <InvoiceMailboxConnect />}
+        <div className="space-y-2 pt-3">
+          {ownCompany && <p className="text-sm text-muted-foreground">Meld één keer aan met de Microsoft 365-mailbox van je bedrijf (het e-mailadres bij Instellingen → Bedrijf). Facturen, creditnota’s en offertes vertrekken daarna uit die mailbox.</p>}
+          <InvoiceMailboxConnect />
         </div>
       </details>
 

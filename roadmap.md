@@ -3,7 +3,7 @@
 Done in source (see docs/time-keeper-integration.md): parity audit and port, per-employee clock access, agenda reminders with inbox, dry-run reconciliation, tests, release manifest.
 
 Open, waiting on the owner (nothing here may be done without explicit approval):
-- [ ] Apply the pending SQL files in the documented order — waits on release approval.
+- [ ] Apply the remaining pending SQL files in the documented order (employee_portal.sql was applied 10 Dec 2026 as migration 0199) — waits on release approval.
 - [ ] Exports of both systems + reviewed crosswalk for the dry run — waits on the owner's exports.
 - [ ] Build and review the real (writing) import after a clean dry run — waits on the dry-run result.
 - [ ] Decide per existing employee whether weekly overtime replaces daily — waits on the owner's balance check.
@@ -82,3 +82,10 @@ Open, waiting on the owner:
 - [ ] Beheerder voor Zinspiratie aanmaken — eigenaar doet dit zelf in het Beheerportaal (eigen wachtwoord).
 - [ ] Facturen/offertes mailen vanuit de app voor Zinspiratie — wacht op het antwoord welke mailbox Zinspiratie gebruikt; nu pdf downloaden.
 - [ ] Voorraad automatisch bij verkoop/aankoop, kleuren en uitgebreide factuuropmaak uit de bron, en de naam "Riory Werkbonnen" in menu en vaste teksten bij andere bedrijven — niet gebouwd.
+
+## Eigen mailbox Zinspiratie (10 dec 2026)
+- [x] Facturen, creditnota's en offertes van een ander bedrijf vertrekken uit de eigen Microsoft 365-mailbox (bedrijfsmailadres), gecontroleerd per bedrijf. Koppelen doet een beheerder van dat bedrijf zelf; echte verzending niet getest (vraagt de mailbox van Zinspiratie).
+
+## Medewerkersportaal activeren (10 dec 2026)
+- [x] Medewerkersportaal geactiveerd (basisblok, aangepast aan de afscherming per bedrijf): Mijn werk, Mijn uren, Mijn documenten; een medewerker met één goedgekeurde ploeg staat er meteen in. Getest met een tijdelijke proefmedewerker via de API (verwijderd, werkbonteller teruggezet); niet in beeld en niet met een echte medewerkerlogin.
+- [ ] Nog niet toegepast: tikken met eigen login ('Mag in- en uittikken'), tijdelijke Planning-rol, agendameldingen, loonblokken — wachten op uitdrukkelijke vraag van de eigenaar.

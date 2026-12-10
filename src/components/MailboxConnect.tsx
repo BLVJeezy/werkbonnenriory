@@ -46,7 +46,7 @@ type MailboxFns = {
 };
 
 /** Admin signs in once with the mailbox account itself. */
-function MailboxConnectCard({ mailbox, queryKey, fns }: { mailbox: string; queryKey: string; fns: MailboxFns }) {
+function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox: string; queryKey: string; fns: MailboxFns }) {
   const qc = useQueryClient();
   const status = useServerFn(fns.status);
   const start = useServerFn(fns.start);
@@ -75,6 +75,8 @@ function MailboxConnectCard({ mailbox, queryKey, fns }: { mailbox: string; query
     }
   }
 
+  // De factuurmailbox hangt af van het bedrijf; de server zegt welk adres verwacht wordt.
+  const mailbox: string = (data && "expected" in data && typeof data.expected === "string" ? data.expected : null) ?? fixedMailbox;
   const wrong = data?.mailbox && data.mailbox.toLowerCase() !== mailbox;
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">

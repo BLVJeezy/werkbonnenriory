@@ -144,6 +144,7 @@ describe("volledige rechten buiten de bedrijfsgrens", () => {
     "lib/quotes.functions.ts": "mailafzender: zoekt de beheerders van het eigen bedrijf",
     "lib/platform.functions.ts": "platformbeheer: maakt de eerste login van een nieuw bedrijf, meteen binnen dat bedrijf",
     "lib/appointments.server.ts": "afzender uit het bedrijf van de taak",
+    "lib/tenant-mailbox.server.ts": "leest alleen het afzenderadres van het opgegeven bedrijf (filtert zelf op bedrijf)",
   };
   // Aparte, niet-ingeschakelde of Riory-eigen blokken met een eigen vrijgave: tijdklok, loonverwerking, Lovable-facturen.
   const SEPARATE = /^lib\/(tikklok|payroll|payroll-booking|vendor-invoice|bedrijven)\//;
