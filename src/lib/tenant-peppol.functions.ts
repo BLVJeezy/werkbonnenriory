@@ -14,7 +14,7 @@ async function ownDb({ supabase, userId }: Ctx) {
   if (await isHomeUser(userId)) return null;
   return adminDbForUser(userId);
 }
-const HOME: TenantPeppolStatus = { available: false, connected: false, keyHint: null, participantId: null, senderId: null, checkedAt: null, test: null };
+const HOME: TenantPeppolStatus = { available: false, connected: false, environment: null, keyHint: null, participantId: null, senderId: null, checkedAt: null, test: null };
 async function requireOwnDb(ctx: Ctx) {
   const db = await ownDb(ctx);
   if (!db) throw new Error("Dit bedrijf gebruikt zijn eigen Peppol-koppeling.");

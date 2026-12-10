@@ -4638,6 +4638,7 @@ export type Database = {
           api_key: string
           checked_at: string | null
           created_at: string
+          environment: string
           id: string
           participant_id: string | null
           sender_id: string | null
@@ -4654,6 +4655,7 @@ export type Database = {
           api_key: string
           checked_at?: string | null
           created_at?: string
+          environment?: string
           id?: string
           participant_id?: string | null
           sender_id?: string | null
@@ -4669,6 +4671,7 @@ export type Database = {
           api_key?: string
           checked_at?: string | null
           created_at?: string
+          environment?: string
           id?: string
           participant_id?: string | null
           sender_id?: string | null

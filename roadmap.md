@@ -92,5 +92,7 @@ Open, waiting on the owner:
 
 ## Peppol-test per bedrijf en Onderdelen naar het Beheerportaal (10 dec 2026)
 - [x] Eigen Peppol-testkoppeling per bedrijf (eigen Peppyrus-testsleutel, alleen testomgeving, veilige testontvangst zonder aankopen/boekhouding); echte testverzending niet uitgevoerd (vraagt de testsleutel van het bedrijf).
+- [x] Koppeling aanvaardt ook de sleutel van de echte Peppyrus-omgeving (omgeving wordt bij het koppelen herkend en bewaard); proeffactuur naar het eigen adres in die omgeving.
+- [ ] Gewone facturen van een ander bedrijf via zijn eigen Peppol-koppeling versturen en aankoopfacturen ontvangen (wacht op keuze van Yordi).
 - [x] Melding eigenaar "Peppyrus zou toch in orde moeten zijn": koppeling van Riory nagekeken (live, antwoordt, vandaag nog ontvangen); niets gewijzigd.
 - [x] Onderdelen aan/uit alleen nog in het Beheerportaal; tab uit Instellingen verwijderd, eerdere eigen keuze van Zinspiratie (Syndici uit) overgenomen in het portaal.

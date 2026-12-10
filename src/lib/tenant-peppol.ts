@@ -1,9 +1,12 @@
 /**
- * Peppol-testkoppeling per bedrijf. Elk bedrijf (behalve het eerste, dat zijn eigen koppeling op serverniveau houdt)
- * bewaart een eigen Peppyrus-testsleutel. Deze koppeling praat uitsluitend met de testomgeving: er is hier bewust
- * geen live-adres, zodat een test nooit een echt document over Peppol stuurt.
+ * Peppol-koppeling per bedrijf. Elk bedrijf (behalve het eerste, dat zijn eigen koppeling op serverniveau houdt)
+ * bewaart een eigen Peppyrus-sleutel, uit de echte omgeving of uit de testomgeving. De omgeving wordt bij het koppelen
+ * vastgesteld en bewaard; daarna praat de koppeling alleen met die omgeving en alleen met de sleutel van dat bedrijf.
  */
 export const PEPPOL_TEST_BASE = "https://api.test.peppyrus.be/v1";
+export const PEPPOL_LIVE_BASE = "https://api.peppyrus.be/v1";
+export type PeppolEnvironment = "live" | "test";
+export const peppolBase = (env: PeppolEnvironment) => (env === "live" ? PEPPOL_LIVE_BASE : PEPPOL_TEST_BASE);
 
 const digits = (value: string | null | undefined) => (value ?? "").replace(/\D/g, "");
 
@@ -38,6 +41,8 @@ export type TenantPeppolStatus = {
   /** false voor het eerste bedrijf: dat gebruikt zijn bestaande koppeling. */
   available: boolean;
   connected: boolean;
+  /** Omgeving van Peppyrus waarin de sleutel van dit bedrijf werkt; null zolang er geen koppeling is. */
+  environment: PeppolEnvironment | null;
   keyHint: string | null;
   participantId: string | null;
   senderId: string | null;

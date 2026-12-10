@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PEPPOL_TEST_BASE, enterpriseNumber, keyHint, participantMatchesVat, pickTestMessage } from "@/lib/tenant-peppol";
+import { PEPPOL_LIVE_BASE, PEPPOL_TEST_BASE, enterpriseNumber, keyHint, participantMatchesVat, pickTestMessage } from "@/lib/tenant-peppol";
 import { connectPeppolTest, peppolTestStatus, receivePeppolTest, sendPeppolTest } from "@/lib/tenant-peppol.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -24,16 +24,17 @@ function fakeDb(own = settings) {
   return { db: { from }, state };
 }
 
-/** Een Peppyrus-testaccount per sleutel, met een eigen postvak. */
-function fakePeppyrus(accounts: Record<string, { participant: string; inbox: { id: string; xml: string }[] }>) {
+/** Een Peppyrus-account per sleutel, met een eigen postvak; de sleutel werkt alleen in de omgeving van die account. */
+function fakePeppyrus(accounts: Record<string, { participant: string; inbox: { id: string; xml: string }[]; env?: "live" | "test" }>) {
   const calls: { url: string; key: string; method: string }[] = [];
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const doFetch = (async (input: Any, init?: Any) => {
     const url = String(input), key = init?.headers?.["X-Api-Key"] as string, method = init?.method ?? "GET";
     calls.push({ url, key, method });
     const acc = accounts[key];
-    if (!acc) return json({}, 401);
-    const p = url.slice(PEPPOL_TEST_BASE.length);
+    const base = acc?.env === "live" ? PEPPOL_LIVE_BASE : PEPPOL_TEST_BASE;
+    if (!acc || !url.startsWith(`${base}/`)) return json({}, 401);
+    const p = url.slice(base.length);
     if (p === "/organization/peppol") return json({ participants: [{ participantId: acc.participant, canReceive: true, isSender: true }] });
     if (p === "/message" && method === "POST") {
       const body = JSON.parse(init.body);
@@ -82,19 +83,39 @@ describe("Peppol-testkoppeling per bedrijf", () => {
     expect(state.row).toBeNull();
   });
 
-  it("praat alleen met de testomgeving, ook als de live-omgeving van het eerste bedrijf aan staat, en nooit met diens sleutel", async () => {
-    const { db } = fakeDb();
+  it("een testsleutel praat na het koppelen alleen met de testomgeving, ook als de live-omgeving van het eerste bedrijf aan staat, en nooit met diens sleutel", async () => {
+    const { db, state } = fakeDb();
     const { doFetch, calls } = fakePeppyrus({ "eigen-testsleutel": { participant: "0208:0123456789", inbox: [] } });
-    await connectPeppolTest(db, "eigen-testsleutel", doFetch);
+    const status = await connectPeppolTest(db, "eigen-testsleutel", doFetch);
+    expect(status.environment).toBe("test");
+    expect(state.row.environment).toBe("test");
+    // Bij het koppelen wordt één keer gelezen of de sleutel in de echte omgeving hoort; daarna nooit meer.
+    expect(calls.filter((c) => c.url.startsWith(PEPPOL_LIVE_BASE)).map((c) => `${c.method} ${c.url}`)).toEqual([`GET ${PEPPOL_LIVE_BASE}/organization/peppol`]);
+    const before = calls.length;
     await sendPeppolTest(db, doFetch);
     await receivePeppolTest(db, doFetch);
-    expect(calls.length).toBeGreaterThan(3);
-    for (const c of calls) {
-      expect(c.url.startsWith("https://api.test.peppyrus.be/")).toBe(true);
-      expect(c.key).toBe("eigen-testsleutel");
-    }
+    expect(calls.length - before).toBeGreaterThan(2);
+    for (const c of calls.slice(before)) expect(c.url.startsWith(`${PEPPOL_TEST_BASE}/`)).toBe(true);
+    for (const c of calls) expect(c.key).toBe("eigen-testsleutel");
     const source = readFileSync(path.resolve(__dirname, "../lib/tenant-peppol.server.ts"), "utf8");
-    expect(source).not.toMatch(/api\.peppyrus\.be|PEPPYRUS_LIVE/);
+    expect(source).not.toMatch(/PEPPYRUS_LIVE/);
+  });
+
+  it("een sleutel uit de echte omgeving wordt aanvaard en blijft bij de echte omgeving; de test raakt alleen de eigen testfactuur", async () => {
+    const { db, state } = fakeDb();
+    const acc = { participant: "0208:0123456789", inbox: [] as { id: string; xml: string }[], env: "live" as const };
+    const { doFetch, calls } = fakePeppyrus({ "eigen-echte-sleutel": acc });
+    const status = await connectPeppolTest(db, "eigen-echte-sleutel", doFetch);
+    expect(status).toMatchObject({ connected: true, environment: "live", participantId: "0208:0123456789" });
+    expect(state.row.environment).toBe("live");
+    const sent = await sendPeppolTest(db, doFetch);
+    // Een echte aankoopfactuur in hetzelfde postvak blijft ongelezen staan.
+    acc.inbox.unshift({ id: "echt", xml: acc.inbox[0]!.xml.replaceAll(sent.number, "F-2026-001").replaceAll("0123456789", "0999999999") });
+    const result = await receivePeppolTest(db, doFetch);
+    expect(result).toMatchObject({ received: true, others: 1 });
+    for (const c of calls) { expect(c.url.startsWith(`${PEPPOL_LIVE_BASE}/`)).toBe(true); expect(c.key).toBe("eigen-echte-sleutel"); }
+    expect(calls.filter((c) => c.url.endsWith("/confirm")).map((c) => c.url)).toEqual([`${PEPPOL_LIVE_BASE}/message/m1/confirm`]);
+    expect([...state.touched].sort()).toEqual(["settings", "tenant_peppol_tests"]);
   });
 
   it("testfactuur draagt de gegevens van het eigen bedrijf, en de ontvangst herkent alleen die factuur zonder iets bij aankopen te zetten", async () => {

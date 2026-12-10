@@ -1415,6 +1415,13 @@
       "when": 1796916199429,
       "tag": "0201_modules_only_in_portal",
       "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1796916894372,
+      "tag": "0202_tenant_peppol_environment",
+      "breakpoints": true
     }
   ]
 }
