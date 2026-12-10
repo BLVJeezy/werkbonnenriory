@@ -24,11 +24,18 @@ export const importPurchaseInvoices = createServerFn({ method: "POST" })
     if (!lovableKey) throw new Error("AI-koppeling ontbreekt");
     const { getConnectionKeyForUser } = await import("@/lib/appUserConnections.server");
     const { INVOICE_MAILBOX_KEY } = await import("@/lib/mail-senders");
+    // Elk bedrijf leest zijn eigen mailbox: boekhouding@riory.be voor het eerste bedrijf, anders het mailadres van het bedrijf zelf.
+    const { adminDbForUser, storagePrefixForUser, resolveTenantId } = await import("@/lib/tenant.server");
+    const { address: mailbox } = await (await import("@/lib/tenant-mailbox.server")).tenantSender(await resolveTenantId({ userId: context.userId }));
     const key = await getConnectionKeyForUser(context.userId, INVOICE_MAILBOX_KEY);
-    if (!key) throw new Error("Koppel eerst de mailbox boekhouding@riory.be bij Facturen");
+    if (!key) throw new Error(`Koppel eerst de mailbox ${mailbox} bij Facturen`);
     const { importPurchaseInvoicesFromMail } = await import("@/lib/purchase-import.server");
-    const supabaseAdmin = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
-    return importPurchaseInvoicesFromMail(supabaseAdmin, key, lovableKey, await (await import("@/lib/tenant.server")).storagePrefixForUser(context.userId));
+    const supabaseAdmin = await adminDbForUser(context.userId);
+    const prefix = await storagePrefixForUser(context.userId);
+    return importPurchaseInvoicesFromMail(supabaseAdmin, key, lovableKey, prefix, prefix === '' ? undefined : {
+      mailbox,
+      receivePeppol: async () => (await import("@/lib/tenant-peppol.server")).receiveTenantPeppol(supabaseAdmin, prefix),
+    });
   });
 
 /** Admin corrects the parsed values before approving. */

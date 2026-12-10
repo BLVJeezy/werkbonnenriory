@@ -17,6 +17,7 @@ import { findPurchaseDuplicates } from '@/lib/purchase-duplicates';
 import { canExportPurchase } from '@/lib/purchase-payment';
 import { euro } from "@/lib/billing";
 import { purchaseInvoiceWarnings, type PurchaseLine } from "@/lib/purchase-invoice";
+import { invoiceMailboxStatus } from "@/lib/invoice-mailbox.functions";
 import { bookPurchaseInvoice, importFromPeppyrus, listExpenseAccounts, peppyrusStatus, sendPeppyrusTestInvoice, suggestPurchaseAccounts } from "@/lib/purchase-booking.functions";
 import { canSendPeppolTest, creditorBank, daysUntilDue, dueLabel, paymentCommunication, paymentMethodLock, supplierBankWarnings } from "@/lib/purchase-booking";
 import { deletePurchaseInvoices, attachPurchasePdf, importReceipt, importPurchaseInvoices, paymentFile, setPurchaseInvoiceStatus, updatePurchaseInvoice } from "@/lib/purchase-invoices.functions";
@@ -58,6 +59,8 @@ function Aankoopfacturen() {
   const suggest = useServerFn(suggestPurchaseAccounts);
   const book = useServerFn(bookPurchaseInvoice);
   const { data: peppyrus } = useQuery({ queryKey: ['peppyrus'], queryFn: () => getPeppyrus() });
+  const getMailbox = useServerFn(invoiceMailboxStatus);
+  const { data: mailbox } = useQuery({ queryKey: ['invoice-mailbox-status'], queryFn: () => getMailbox() });
   const { data: accounts = [] } = useQuery({ queryKey: ['expense-accounts'], queryFn: () => getAccounts() });
   const { data: suppliers = [] } = useQuery({ queryKey: ['suppliers'], queryFn: async () => (await supabase.from('suppliers').select('*').order('name')).data ?? [] });
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -313,7 +316,7 @@ function Aankoopfacturen() {
           <Button asChild variant="outline"><Link to="/leveranciers">Leveranciers</Link></Button>
           <Button variant="outline" disabled={busy || !peppyrus?.configured} title={peppyrus?.configured ? undefined : 'Peppyrus is voorbereid maar nog niet gekoppeld'} onClick={vanPeppyrus}>{peppyrus?.configured ? `Ophalen via Peppol${peppyrus.live ? '' : ' (test)'}` : 'Peppol (Peppyrus) — nog niet gekoppeld'}</Button>
           {peppyrus && peppyrus.selfTest && canSendPeppolTest(peppyrus) ? <Button variant="outline" disabled={busy} title={peppyrus.live ? 'Stuurt een proeffactuur via Peppol naar je eigen adres in de live-omgeving en haalt hem daarna op' : 'Stuurt een proeffactuur naar je eigen Peppol-adres in de testomgeving'} onClick={stuurTest}>Testfactuur ontvangen{peppyrus.live ? ' (live)' : ''}</Button> : null}
-          <Button variant="outline" disabled={busy} onClick={importeer}>{busy ? "Bezig…" : "Inlezen uit boekhouding@riory.be"}</Button>
+          <Button variant="outline" disabled={busy} onClick={importeer}>{busy ? "Bezig…" : `Inlezen uit ${mailbox?.expected ?? "de mailbox van je bedrijf"}`}</Button>
         </div>
       </div>
 

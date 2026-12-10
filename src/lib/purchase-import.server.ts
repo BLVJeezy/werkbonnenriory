@@ -1,5 +1,5 @@
 import { normalizePurchaseInvoice } from "./purchase-invoice";
-import { assertInvoiceMailbox } from './mail-senders';
+import { assertInvoiceMailbox, INVOICE_MAILBOX_ADDRESS } from './mail-senders';
 import { eligiblePurchaseMail, peppolBeforeMail, purchaseAttachment, PURCHASE_MAIL_START } from './purchase-mail-policy';
 
 const GATEWAY = "https://connector-gateway.lovable.dev";
@@ -87,14 +87,17 @@ async function pdfText(bytes: Uint8Array): Promise<string> {
 type Graph = (path: string, init?: RequestInit) => Promise<Response>;
 
 /** Peppol first, then missing documents from the verified accounting mailbox. */
-export async function importPurchaseInvoicesFromMail(supabase: any, connectionKey: string, lovableKey: string, pathPrefix = '') {
+export async function importPurchaseInvoicesFromMail(supabase: any, connectionKey: string, lovableKey: string, pathPrefix = '', own?: { mailbox: string; receivePeppol: () => Promise<{ errors: string[] } | null> }) {
+  // Een ander bedrijf dan het eerste (eigen padvoorvoegsel): eerst zijn eigen Peppol-postvak als dat gekoppeld is, dan zijn eigen mailbox.
+  if (pathPrefix !== '') {
+    if (!own) throw new Error('Mailbox van het bedrijf ontbreekt');
+    return peppolBeforeMail(async () => (await own.receivePeppol()) ?? { errors: [] }, () => readPurchaseMail(supabase, connectionKey, lovableKey, pathPrefix, own.mailbox));
+  }
   const { receivePeppolInvoices } = await import('./peppol-receive.server');
-  // Peppol-ontvangst loopt over de koppeling van het eerste bedrijf (leeg padvoorvoegsel); een ander bedrijf leest alleen zijn eigen mailbox.
-  if (pathPrefix !== '') return readPurchaseMail(supabase, connectionKey, lovableKey, pathPrefix);
   return peppolBeforeMail(() => receivePeppolInvoices(supabase), () => readPurchaseMail(supabase, connectionKey, lovableKey, pathPrefix));
 }
 
-async function readPurchaseMail(supabase: any, connectionKey: string, lovableKey: string, pathPrefix = '') {
+async function readPurchaseMail(supabase: any, connectionKey: string, lovableKey: string, pathPrefix = '', mailbox: string = INVOICE_MAILBOX_ADDRESS) {
   const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
   const { WERKBON_MAIL_SCOPES } = await import("@/lib/outlook-scopes");
   const graph: Graph = (path, init) =>
@@ -102,11 +105,11 @@ async function readPurchaseMail(supabase: any, connectionKey: string, lovableKey
 
   const profile = await graph('/me?$select=mail,userPrincipalName');
   if (!profile.ok) throw new Error(`Mailbox controleren mislukt [${profile.status}]: ${await profile.text()}`);
-  assertInvoiceMailbox(await profile.json());
+  assertInvoiceMailbox(await profile.json(), mailbox);
 
   // Find (or create) the folder
   const folders = await graph(`/me/mailFolders?$filter=displayName eq '${FOLDER_NAME}'&$select=id,displayName`);
-  if (await appUserReconnectRequired(folders)) throw new Error("De mailbox boekhouding@riory.be moet opnieuw gekoppeld worden");
+  if (await appUserReconnectRequired(folders)) throw new Error(`De mailbox ${mailbox} moet opnieuw gekoppeld worden`);
   if (!folders.ok) throw new Error(`Mailbox fout [${folders.status}]: ${await folders.text()}`);
   let folderId = ((await folders.json()).value ?? [])[0]?.id as string | undefined;
   if (!folderId) {

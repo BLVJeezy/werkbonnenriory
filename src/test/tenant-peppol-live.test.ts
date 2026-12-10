@@ -127,4 +127,17 @@ describe("echt versturen en ontvangen via de eigen Peppol-koppeling", () => {
     expect(own).not.toMatch(/peppyrusKey|PEPPYRUS_/);
     expect(source).toMatch(/const ownLink = home \? null :/);
   });
+
+  it("een ander bedrijf leest aankoopmails alleen uit zijn eigen mailbox, na zijn eigen Peppol-postvak", async () => {
+    const { importPurchaseInvoicesFromMail } = await import("@/lib/purchase-import.server");
+    // Zonder eigen mailbox wordt er niets gelezen (nooit terugvallen op die van het eerste bedrijf).
+    await expect(importPurchaseInvoicesFromMail({}, "sleutel", "ai", PREFIX)).rejects.toThrow(/Mailbox van het bedrijf ontbreekt/);
+    // Een fout in het eigen Peppol-postvak houdt de mailbox tegen, zodat Peppol voorrang houdt.
+    const receivePeppol = vi.fn(async () => ({ errors: ["postvak onbereikbaar"] }));
+    await expect(importPurchaseInvoicesFromMail({}, "sleutel", "ai", PREFIX, { mailbox: "info@fictief.example", receivePeppol })).rejects.toThrow(/Peppol eerst controleren/);
+    expect(receivePeppol).toHaveBeenCalledOnce();
+    const source = readFileSync(path.resolve(__dirname, "../lib/purchase-import.server.ts"), "utf8");
+    expect(source).toContain("assertInvoiceMailbox(await profile.json(), mailbox)");
+    expect(source.match(/boekhouding@riory/g)).toBeNull();
+  });
 });
