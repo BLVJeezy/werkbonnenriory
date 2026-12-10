@@ -47,7 +47,10 @@ type MailboxFns = {
 };
 
 /** Admin signs in once with the mailbox account itself. */
-function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox: string; queryKey: string; fns: MailboxFns }) {
+/** `typed` is an address filled in but not saved yet; `beforeConnect` saves it so the sign-in asks for that address. */
+export type PendingMailbox = { typed?: string | undefined; beforeConnect?: (() => Promise<void>) | undefined };
+
+function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns, typed, beforeConnect }: { mailbox: string; queryKey: string; fns: MailboxFns } & PendingMailbox) {
   const { home } = useCompanyIdentity();
   const qc = useQueryClient();
   const status = useServerFn(fns.status);
@@ -69,6 +72,7 @@ function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox:
     if (!popup) { toast.error("Pop-up geblokkeerd. Sta pop-ups toe en probeer opnieuw."); return; }
     setBusy(true);
     try {
+      await beforeConnect?.();
       const { authorizationUrl } = await start();
       const wait = waitForCode(popup);
       popup.location.href = authorizationUrl;
@@ -85,7 +89,8 @@ function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox:
   }
 
   // De factuurmailbox hangt af van het bedrijf; de server zegt welk adres verwacht wordt.
-  const mailbox: string = (data && "expected" in data && typeof data.expected === "string" ? data.expected : null) ?? (home ? fixedMailbox : "je bedrijf");
+  const mailbox: string = typed || ((data && "expected" in data && typeof data.expected === "string" ? data.expected : null) ?? (home ? fixedMailbox : "je bedrijf"));
+  const known = !!typed || (!!data && "expected" in data && !!data.expected);
   const wrong = data?.mailbox && data.mailbox.toLowerCase() !== mailbox.toLowerCase();
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -110,7 +115,7 @@ function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox:
           </Button>
         </>
       ) : (
-        <Button size="sm" variant="outline" disabled={busy || !data || (!home && !("expected" in data && data.expected))} onClick={connect}>
+        <Button size="sm" variant="outline" disabled={busy || !data || (!home && !known)} onClick={connect}>
           {data && "reconnectRequired" in data && data.reconnectRequired ? "Mailbox opnieuw koppelen" : `Mailbox koppelen (${mailbox})`}
         </Button>
       )}
@@ -119,22 +124,24 @@ function MailboxConnectCard({ mailbox: fixedMailbox, queryKey, fns }: { mailbox:
 }
 
 /** afspraak@riory.be — inbox waar klantmails uit geïmporteerd worden. */
-export function MailboxConnect() {
+export function MailboxConnect(pending: PendingMailbox) {
   return (
     <MailboxConnectCard
       mailbox={MAILBOX_ADDRESS}
       queryKey="outlook_status"
+      {...pending}
       fns={{ status: outlookStatus, start: startOutlookConnect, complete: completeOutlookConnect, disconnect: disconnectOutlook }}
     />
   );
 }
 
 /** info@riory.be — afzender van de werkbonmail naar de klant. */
-export function WerkbonMailboxConnect() {
+export function WerkbonMailboxConnect(pending: PendingMailbox) {
   return (
     <MailboxConnectCard
       mailbox={WERKBON_MAILBOX_ADDRESS}
       queryKey="werkbon_mailbox_status"
+      {...pending}
       fns={{ status: werkbonMailboxStatus, start: startWerkbonMailboxConnect, complete: completeWerkbonMailboxConnect, disconnect: disconnectWerkbonMailbox }}
     />
   );
@@ -145,6 +152,6 @@ export function VendorMailboxConnect() {
   return <MailboxConnectCard mailbox={VENDOR_MAILBOX_ADDRESS} queryKey="vendor_mailbox_status" fns={{ status: vendorMailboxStatus, start: startVendorMailboxConnect, complete: completeVendorMailboxConnect, disconnect: disconnectVendorMailbox }} />;
 }
 
-export function InvoiceMailboxConnect() {
-  return <MailboxConnectCard mailbox={INVOICE_MAILBOX_ADDRESS} queryKey="invoice_mailbox_status" fns={{ status: invoiceMailboxStatus, start: startInvoiceMailboxConnect, complete: completeInvoiceMailboxConnect, disconnect: disconnectInvoiceMailbox }} />;
+export function InvoiceMailboxConnect(pending: PendingMailbox) {
+  return <MailboxConnectCard mailbox={INVOICE_MAILBOX_ADDRESS} queryKey="invoice_mailbox_status" {...pending} fns={{ status: invoiceMailboxStatus, start: startInvoiceMailboxConnect, complete: completeInvoiceMailboxConnect, disconnect: disconnectInvoiceMailbox }} />;
 }
