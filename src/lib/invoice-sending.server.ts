@@ -63,7 +63,7 @@ export async function sendOne(supabase: any, inv: any) {
   try {
     const d = await pdfData(supabase, inv);
     const { data: s } = await ownSettings(supabase.from("settings").select("peppol_active")).maybeSingle();
-    // Peppol en de boekhoudkopie lopen over de koppelingen van het eerste bedrijf; een ander bedrijf verstuurt alleen zijn eigen klantmail.
+    // Het eerste bedrijf gebruikt de koppeling op serverniveau; een ander bedrijf verstuurt via zijn eigen Peppol-koppeling (echte omgeving), of anders alleen zijn klantmail.
     const home = await (await import("@/lib/tenant.server")).isHomeTenant(inv.tenant_id);
     const peppolActive = home ? Boolean(s?.peppol_active) : true;
     const label = inv.kind === "creditnota" ? "Creditnota" : "Factuur";
@@ -72,7 +72,8 @@ export async function sendOne(supabase: any, inv: any) {
     const { invoiceUbl } = await import("@/lib/invoice-ubl");
     const receiverId = peppolIdFromVat(d.customer.vatNumber);
     const peppyrusKey = process.env['PEPPYRUS_API_KEY'];
-    const senderId = !home ? (peppolIdFromVat(d.company.vat) ?? "") : peppolActive && receiverId && !inv.peppol_sent_at && peppyrusKey ? await peppyrusSenderId(peppyrusKey) : SENDER_PEPPOL_ID;
+    const ownLink = home ? null : await (await import("./tenant-peppol.server")).livePeppolLinkForTenant(inv.tenant_id);
+    const senderId = !home ? (ownLink?.senderId ?? peppolIdFromVat(d.company.vat) ?? "") : peppolActive && receiverId && !inv.peppol_sent_at && peppyrusKey ? await peppyrusSenderId(peppyrusKey) : SENDER_PEPPOL_ID;
     const ubl = b64(new TextEncoder().encode(invoiceUbl(d, { senderId, receiverId, pdfBase64: pdf, creditNote: inv.kind === "creditnota" })));
     await deliverInvoice({
       customer: d.customer, pdfSent: Boolean(inv.pdf_sent_at), okiokiSent: Boolean(inv.okioki_sent_at), peppolActive,
@@ -95,7 +96,14 @@ export async function sendOne(supabase: any, inv: any) {
     });
     // Peppol leg: only for Belgian VAT customers, once (peppol_sent_at), and never blocks the mail that already went out.
     let peppolNote: string | null = null;
-    if (home && peppolActive && receiverId && !inv.peppol_sent_at) {
+    if (ownLink && receiverId && !inv.peppol_sent_at) {
+      try {
+        const { PEPPOL_INVOICE_PROCESS, PEPPOL_INVOICE_DOCUMENT, PEPPOL_CREDIT_NOTE_DOCUMENT } = await import('./peppol-test-invoice');
+        await (await import('./tenant-peppol.server')).sendPeppolDocument(ownLink, { recipient: receiverId, processType: PEPPOL_INVOICE_PROCESS, documentType: inv.kind === 'creditnota' ? PEPPOL_CREDIT_NOTE_DOCUMENT : PEPPOL_INVOICE_DOCUMENT, fileContent: ubl });
+        await supabase.from('invoices').update({ peppol_sent_at: new Date().toISOString() }).eq('id', inv.id);
+        inv.peppol_sent_at = new Date().toISOString();
+      } catch (e) { peppolNote = `Mail verstuurd, maar Peppol mislukt: ${e instanceof Error ? e.message : String(e)}`; }
+    } else if (home && peppolActive && receiverId && !inv.peppol_sent_at) {
       try {
         if (!peppyrusKey) throw new Error('Peppyrus-sleutel ontbreekt');
         const credit = inv.kind === 'creditnota';

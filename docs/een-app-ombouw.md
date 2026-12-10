@@ -57,7 +57,8 @@ hernoemen, Riory blijft exact werken zoals nu, niets publiceren zonder akkoord.
       Simpla en Peppyrus weigeren andere bedrijven (`requireHomeTenant`); sms, WhatsApp en Peppol-verzending staan voor hen uit.
 - [x] Bedrijfsgegevens: `settings.profile_fallback = false` voor nieuwe bedrijven → geen terugval op Riory-adres, geen Riory-logo of
       -voorwaarden in pdf's, eigen naam in mailkop en -voet (`CompanyProfile.ownBrand`).
-- [ ] Koppelingen per bedrijf: eigen sms, Peppol, WhatsApp, bpost. Riory houdt zijn huidige koppelingen.
+- [x] Eigen Peppol-koppeling per bedrijf (versturen en ontvangen met de eigen Peppyrus-sleutel, 10 dec 2026).
+- [ ] Koppelingen per bedrijf: eigen sms, WhatsApp, bpost. Riory houdt zijn huidige koppelingen.
 - [ ] Vaste Riory-teksten: ongeveer 80 vermeldingen van "Riory" in 48 bestanden (mailteksten, klantpagina's, contracttekst,
       app-naam, dashboardsecties met Simpla). Contracten en nieuwsbrieven zijn daarom vergrendeld voor nieuwe bedrijven.
 

@@ -37,7 +37,7 @@ export function PeppolTestInstellingen() {
     <section className="space-y-3 rounded-md border bg-card p-4 sm:col-span-2">
       <div className="space-y-1">
         <h3 className="font-semibold">Peppol-koppeling</h3>
-        <p className="text-sm text-muted-foreground">Koppel de sleutel van de Peppyrus-account van je eigen bedrijf. De app herkent zelf of het de echte omgeving of de testomgeving is. Met de testfactuur stuur je een duidelijk gemerkte proeffactuur naar je eigen Peppol-adres; ze komt niet bij je aankopen of in je boekhouding. Je gewone facturen gaan nog niet via Peppol.</p>
+        <p className="text-sm text-muted-foreground">Koppel de sleutel van de Peppyrus-account van je eigen bedrijf. De app herkent zelf of het de echte omgeving of de testomgeving is. Met de testfactuur stuur je een duidelijk gemerkte proeffactuur naar je eigen Peppol-adres; ze komt niet bij je aankopen of in je boekhouding.</p>
       </div>
       {!s.connected ? (
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -56,6 +56,9 @@ export function PeppolTestInstellingen() {
             <div><dt className="text-muted-foreground">Ontvangstadres</dt><dd className="font-mono">{s.participantId ?? "—"}</dd></div>
             <div><dt className="text-muted-foreground">Verzendadres</dt><dd className="font-mono">{s.senderId ?? "—"}</dd></div>
           </dl>
+          <p className="text-sm">{s.environment === "live"
+            ? "Facturen en creditnota’s naar Belgische zakelijke klanten met een btw-nummer vertrekken nu ook via Peppol, naast de mail. Aankoopfacturen die via Peppol binnenkomen, verschijnen automatisch bij Aankoopfacturen om na te kijken."
+            : "Dit is een testsleutel: je gewone facturen gaan niet via Peppol en er komen geen aankoopfacturen binnen. Koppel daarvoor de sleutel van de echte omgeving."}</p>
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => doSend.mutate()}>Testfactuur versturen</Button>
             <Button variant="outline" disabled={busy || !s.test} onClick={() => doReceive.mutate()}>Testontvangst controleren</Button>

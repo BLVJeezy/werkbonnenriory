@@ -6,6 +6,7 @@ export type TestInvoiceCompany = { name: string; vat: string; iban: string | nul
 
 /** Fixed Peppol identifiers for a Peppol BIS Billing 3.0 invoice. */
 export const PEPPOL_INVOICE_PROCESS = 'cenbii-procid-ubl::urn:fdc:peppol.eu:2017:poacc:billing:01:1.0';
+export const PEPPOL_CREDIT_NOTE_DOCUMENT = 'busdox-docid-qns::urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2::CreditNote##urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0::2.1';
 export const PEPPOL_INVOICE_DOCUMENT = 'busdox-docid-qns::urn:oasis:names:specification:ubl:schema:xsd:Invoice-2::Invoice##urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0::2.1';
 
 /**

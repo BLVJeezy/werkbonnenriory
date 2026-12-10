@@ -148,3 +148,44 @@ export async function receivePeppolTest(db: Db, doFetch: Fetch = fetch, now = ne
   if (error) throw new Error("Testresultaat bewaren mislukt");
   return { received: true as const, others: inbox.length - 1, status: await peppolTestStatus(db) };
 }
+
+
+/** Wat de echte verzending en ontvangst van één bedrijf nodig hebben; alleen op de server, nooit naar de browser. */
+export type TenantPeppolLink = { id: string; key: string; environment: PeppolEnvironment; participantId: string | null; senderId: string | null };
+
+/**
+ * De koppeling waarmee een bedrijf echte documenten verstuurt en ontvangt: alleen een sleutel uit de echte omgeving.
+ * Een testsleutel geeft null, zodat proefdocumenten nooit bij aankopen komen en echte facturen nooit in het testnet verdwijnen.
+ */
+export async function livePeppolLink(db: Db): Promise<TenantPeppolLink | null> {
+  const r = await row(db);
+  if (!r || r.environment !== "live") return null;
+  return { id: r.id, key: r.api_key, environment: "live", participantId: r.participant_id, senderId: r.sender_id };
+}
+
+/** Zelfde, voor een achtergrondtaak of verzending die alleen het bedrijf van het document kent. */
+export async function livePeppolLinkForTenant(tenantId: string): Promise<TenantPeppolLink | null> {
+  const { adminDbForTenant } = await import("./tenant.server");
+  return livePeppolLink(await adminDbForTenant(tenantId));
+}
+
+/** Verstuurt één document over Peppol met de sleutel en vanaf het adres van het bedrijf zelf. */
+export async function sendPeppolDocument(link: TenantPeppolLink, message: { recipient: string; processType: string; documentType: string; fileContent: string }, doFetch: Fetch = fetch) {
+  if (!link.senderId) throw new Error("Peppyrus heeft nog geen verzendadres voor deze account.");
+  await call(link.key, link.environment, "/message", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sender: link.senderId, ...message }) }, doFetch);
+}
+
+/**
+ * Haalt de aankoopdocumenten van één bedrijf op uit zijn eigen Peppol-postvak, naar zijn eigen aankopen en zijn eigen bestandsmap.
+ * Een eigen proeffactuur die nog onderweg is, wordt eerst als test afgehandeld en komt dus niet bij aankopen.
+ * Zonder koppeling in de echte omgeving gebeurt er niets (null).
+ */
+export async function receiveTenantPeppol(db: Db, storagePrefix: string, doFetch: Fetch = fetch) {
+  const link = await livePeppolLink(db);
+  if (!link) return null;
+  if (!/^t\/[0-9a-f-]{36}\/$/.test(storagePrefix)) throw new Error("Bestandsmap van het bedrijf ontbreekt");
+  const r = await row(db);
+  if (r?.test_number && !r.test_received_at) await receivePeppolTest(db, doFetch).catch(() => null);
+  const { receivePeppolInvoices } = await import("./peppol-receive.server");
+  return receivePeppolInvoices(db as Any, (path: string, init?: RequestInit) => call(link.key, link.environment, path, init, doFetch), storagePrefix);
+}

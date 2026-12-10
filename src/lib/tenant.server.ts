@@ -146,6 +146,12 @@ export async function adminDbForUser(userId: string) {
   return tenantDb(supabaseAdmin, await resolveTenantId({ userId }));
 }
 
+/** Volledige rechten, beperkt tot één bekend bedrijf: voor servercode die het bedrijf uit een document of taak kent. */
+export async function adminDbForTenant(tenantId: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return tenantDb(supabaseAdmin, tenantId);
+}
+
 /**
  * Voor openbare links (ondertekenen, afspraak, document, filmpje, uitnodiging): het geheime token wijst één rij aan,
  * en al het verdere werk blijft binnen het bedrijf van die rij. Geen rij (of een token dat bij meer dan één rij past)

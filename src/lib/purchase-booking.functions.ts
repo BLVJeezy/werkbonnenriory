@@ -122,16 +122,29 @@ async function peppyrusParticipant(): Promise<{ participantId: string | null; se
 export const peppyrusStatus = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context);
-    // De Peppyrus-koppeling is die van het eerste bedrijf.
-    const configured = !!process.env['PEPPYRUS_API_KEY'] && await (await import('./tenant.server')).isHomeUser(context.userId);
+    const { isHomeUser, adminDbForUser } = await import('./tenant.server');
+    // Een ander bedrijf dan het eerste gebruikt zijn eigen koppeling (alleen een sleutel uit de echte omgeving haalt aankopen op).
+    if (!(await isHomeUser(context.userId))) {
+      const link = await (await import('./tenant-peppol.server')).livePeppolLink(await adminDbForUser(context.userId));
+      return { configured: !!link, live: true, selfTest: false, participantId: link?.participantId ?? null, senderId: link?.senderId ?? null, error: null as string | null };
+    }
+    // De Peppyrus-koppeling op serverniveau is die van het eerste bedrijf.
+    const configured = !!process.env['PEPPYRUS_API_KEY'];
     const live = process.env['PEPPYRUS_LIVE'] === 'true';
-    if (!configured) return { configured, live, participantId: null, error: null };
-    return { configured, live, ...(await peppyrusParticipant()) };
+    if (!configured) return { configured, live, selfTest: true, participantId: null, senderId: null, error: null as string | null };
+    return { configured, live, selfTest: true, ...(await peppyrusParticipant()) };
   });
 
-export const importFromPeppyrus = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth, requireHomeTenant])
+export const importFromPeppyrus = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await assertAdmin(context);
+    const { isHomeUser, adminDbForUser, storagePrefixForUser } = await import('./tenant.server');
+    if (!(await isHomeUser(context.userId))) {
+      // Eigen postvak, eigen sleutel, eigen aankopen: nooit de koppeling van het eerste bedrijf.
+      const result = await (await import('./tenant-peppol.server')).receiveTenantPeppol(await adminDbForUser(context.userId), await storagePrefixForUser(context.userId));
+      if (!result) throw new Error('Koppel eerst de Peppyrus-sleutel van je bedrijf bij Instellingen → Factuurinstellingen.');
+      return result;
+    }
 
     const { receivePeppolInvoices } = await import('./peppol-receive.server');
     return receivePeppolInvoices(context.supabase);

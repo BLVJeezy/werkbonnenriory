@@ -11,7 +11,8 @@ async function peppyrusCall(path: string, init?: RequestInit) {
 }
 
 /** Shared scheduled/admin import; never sends documents or books invoices. */
-export async function receivePeppolInvoices(supabase: SupabaseClient<Database>, call: typeof peppyrusCall = peppyrusCall) {
+/** `call` carries the key of the company whose inbox is read; `prefix` is that company's storage folder (empty for the home tenant). */
+export async function receivePeppolInvoices(supabase: SupabaseClient<Database>, call: (path: string, init?: RequestInit) => Promise<Response> = peppyrusCall, prefix = '') {
     const list = await (await call('/message/list?folder=INBOX&confirmed=false&perPage=50')).json() as any;
     const items: any[] = Array.isArray(list) ? list : (list.items ?? list.data ?? []);
     const { parsePurchaseUbl } = await import('./purchase-booking');
@@ -28,11 +29,11 @@ export async function receivePeppolInvoices(supabase: SupabaseClient<Database>, 
         if (!pdf) { const r = await (await call(`/message/${id}/render?format=pdf`)).json().catch(() => null) as any; pdf = r?.fileContent ?? r?.content ?? null; }
         let path: string | null = null;
         if (pdf) {
-          path = `peppol/${crypto.randomUUID()}.pdf`;
+          path = `${prefix}peppol/${crypto.randomUUID()}.pdf`;
           const { error } = await supabase.storage.from('aankoopfacturen').upload(path, Uint8Array.from(atob(pdf), c => c.charCodeAt(0)), { contentType: 'application/pdf' });
           if (error) path = null;
         }
-        const ublPath = `peppol/${crypto.randomUUID()}.xml`;
+        const ublPath = `${prefix}peppol/${crypto.randomUUID()}.xml`;
         const { error: ublError } = await supabase.storage.from('aankoopfacturen').upload(ublPath, new TextEncoder().encode(xml), { contentType: 'application/xml' });
         if (ublError) throw new Error(`Originele UBL opslaan mislukt: ${ublError.message}`);
         const { data: result, error } = await supabase.rpc('ingest_purchase_document', { p_document: {
