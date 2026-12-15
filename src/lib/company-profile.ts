@@ -75,7 +75,11 @@ export const companyStreetLine = (p: CompanyProfile) => `${p.street} ${p.houseNu
 export const companyAddressLine = (p: CompanyProfile) => `${companyStreetLine(p)}, ${p.postalCode} ${p.city}`;
 
 type SettingsQuery = { maybeSingle: () => PromiseLike<{ data: unknown }> };
-type SettingsReader = { from: (table: "settings") => { select: (columns: string) => SettingsQuery } };
+type SettingsReader = {
+  from: (table: "settings") => { select: (columns: string) => SettingsQuery };
+  rpc?: (fn: "company_settings") => { select: (columns: string) => SettingsQuery };
+};
+const PROFILE_COLUMNS = "company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,company_name,company_vat,profile_fallback,company_logo,vat_exempt,company_terms_pdf,brand_style";
 
 /**
  * Leest de bedrijfsgegevens voor een document. Lukt het lezen niet, dan gelden de vaste waarden:
@@ -83,13 +87,11 @@ type SettingsReader = { from: (table: "settings") => { select: (columns: string)
  */
 export async function loadCompanyProfile(client: unknown, tenantId?: string | null): Promise<CompanyProfile> {
   try {
-    const { data } = await ownSettings(
-      (client as SettingsReader)
-        .from("settings")
-        .select("company_street,company_house_number,company_postal_code,company_city,company_email,company_website,company_phone,company_name,company_vat,profile_fallback,company_logo,vat_exempt,company_terms_pdf,brand_style"),
-      tenantId,
-    ).maybeSingle();
-    return companyProfile(data as CompanyProfileSource | null);
+    const reader = client as SettingsReader;
+    const { data } = await ownSettings(reader.from("settings").select(PROFILE_COLUMNS), tenantId).maybeSingle();
+    // Wie geen beheerder is, leest de instellingen niet rechtstreeks maar via de afgeschermde leesweg.
+    const own = data ?? (tenantId || !reader.rpc ? null : (await reader.rpc("company_settings").select(PROFILE_COLUMNS).maybeSingle()).data);
+    return companyProfile(own as CompanyProfileSource | null);
   } catch {
     return companyProfile(null);
   }

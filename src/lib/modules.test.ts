@@ -75,7 +75,7 @@ describe("Onderdelen aan/uit", () => {
   });
 
   it("uitschakelen verwijdert niets: geen gegevenslaag, serverfunctie of automatische taak leest de schakelaars", () => {
-    const allowed = new Set(["src/lib/modules.ts", "src/lib/modules.test.ts", "src/lib/use-modules.ts", "src/components/OnderdelenInstellingen.tsx", "src/integrations/supabase/types.ts"]);
+    const allowed = new Set(["src/lib/modules.ts", "src/lib/modules.test.ts", "src/lib/use-modules.ts", "src/components/OnderdelenInstellingen.tsx", "src/integrations/supabase/types.ts", "src/test/company-settings.db.test.ts"]);
     const readers = sourceFiles("src").filter((f) => readFileSync(f, "utf8").includes("disabled_modules"));
     expect(readers.filter((f) => !allowed.has(f))).toEqual([]);
     for (const f of ["src/lib/modules.ts", "src/lib/use-modules.ts"]) {

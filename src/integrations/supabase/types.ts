@@ -7290,6 +7290,57 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      company_settings: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          accountant_email: string
+          base_address: string
+          brand_style: Json | null
+          company_bic: string | null
+          company_city: string | null
+          company_email: string | null
+          company_house_number: string | null
+          company_iban: string | null
+          company_logo: string | null
+          company_name: string
+          company_phone: string | null
+          company_postal_code: string | null
+          company_street: string | null
+          company_terms_name: string | null
+          company_terms_pdf: string | null
+          company_vat: string
+          company_website: string | null
+          dashboard_product_groups: string[] | null
+          disabled_modules: string[]
+          document_layout: Json | null
+          id: number
+          insurance_report_ai_denial: Json | null
+          invoice_prefix: string
+          km_rate: number
+          mailbox_appointment: string | null
+          mailbox_general: string | null
+          mailbox_invoice: string | null
+          newsletter_ai_denial: Json | null
+          next_invoice_number: number
+          next_quote_number: number
+          payment_days: number
+          peppol_active: boolean
+          peppol_webhook_secret: string | null
+          ponto_client_ciphertext: string | null
+          ponto_last_sync: string | null
+          portal_automations: NonNullable<Json>
+          profile_fallback: boolean
+          tenant_id: string | null
+          terms_text: string | null
+          vat_exempt: boolean
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "settings"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       convert_approved_quote: { Args: { p_id: string }; Returns: string }
       create_contract_completion_invoice: {
         Args: {

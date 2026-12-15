@@ -56,7 +56,9 @@ export async function nearestOrigin(supabase: any, destination: string, forcedBr
     }
     return best;
   }
-  const { data: s } = await ownSettings(supabase.from("settings").select("base_address")).single();
+  // Een ploeg leest het vertrekadres via de afgeschermde leesweg; de beheerder en servertaken rechtstreeks.
+  const s = (await ownSettings(supabase.from("settings").select("base_address")).maybeSingle()).data
+    ?? (await supabase.rpc("company_settings").select("base_address").maybeSingle()).data;
   const a = s ? await geocode(s.base_address) : null;
   return { km: a ? await routeKm(a, b) : null, branchId: null, branchName: null };
 }
