@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HANDLEIDING_VERSIE, processenVoor, type Doelgroep } from "@/lib/processen";
+import { handbook } from "@/lib/handleiding.functions";
 import { ProcessFlow } from "@/components/ProcessFlow";
 import { useRole } from "@/lib/use-role";
 import { toast } from "sonner";
@@ -36,7 +37,9 @@ function HandleidingPage() {
   const doelgroep: Doelgroep = isAdmin ? doc : "ploeg";
   const getMailbox = useServerFn(invoiceMailboxStatus);
   const { data: mailbox } = useQuery({ queryKey: ["invoice-mailbox-status"], queryFn: () => getMailbox(), enabled: isAdmin, staleTime: 5 * 60_000 });
-  const lijst = processenVoor(doelgroep, identity.home ? mailbox?.expected : identity.profile.email, identity.home);
+  const getHandbook = useServerFn(handbook);
+  const { data: handboek = [] } = useQuery({ queryKey: ["handbook", isAdmin], queryFn: () => getHandbook(), staleTime: 30 * 60_000 });
+  const lijst = processenVoor(handboek, doelgroep, identity.home ? mailbox?.expected : identity.profile.email, identity.home);
   const titel = doelgroep === "admin" ? "Handleiding beheerder" : "Handleiding ploegen";
 
   const send = async () => {

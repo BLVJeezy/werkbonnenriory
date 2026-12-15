@@ -137,3 +137,15 @@ export function validateExternalAudioUrl(
   }
   return { ok: true, url: parsed.toString() };
 }
+/**
+ * True only when a stored audio path is the file this company's upload flow created for this recording:
+ * own company folder, a customer folder and the recording's own id. The customer folder may differ after a
+ * recording was moved to another customer, but a hand-edited path can never point at another company's file.
+ */
+export function isOwnCommunicationPath(path: string | null | undefined, tenantPrefix: string, communicationId: string): boolean {
+  if (!path || !UUID_RE.test(communicationId) || !path.startsWith(tenantPrefix)) return false;
+  const [folder, file, ...more] = path.slice(tenantPrefix.length).split("/");
+  if (!folder || !file || more.length || !UUID_RE.test(folder)) return false;
+  const stem = `${communicationId.toLowerCase()}.`;
+  return file.toLowerCase().startsWith(stem) && /^[a-z0-9]{2,5}$/.test(file.slice(stem.length));
+}

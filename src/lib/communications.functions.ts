@@ -4,6 +4,7 @@ import {
   COMMUNICATION_AUDIO_BUCKET,
   SIGNED_PLAYBACK_TTL_SECONDS,
   buildCommunicationStoragePath,
+  isOwnCommunicationPath,
   validateAudioUploadMeta,
   validateCommunicationOwnership,
   validateExternalAudioUrl,
@@ -316,6 +317,8 @@ export const getAudioPlaybackUrl = createServerFn({ method: "POST" })
       .eq("customer_id", data.customerId)
       .maybeSingle();
     if (!row?.storage_path) throw new Error("Audiobestand niet gevonden voor deze klant.");
+    const ownPrefix = await (await import("@/lib/tenant.server")).storagePrefixForUser(context.userId);
+    if (!isOwnCommunicationPath(row.storage_path, ownPrefix, row.id)) throw new Error("Audiobestand niet gevonden voor deze klant.");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: signed, error } = await supabaseAdmin.storage
@@ -410,7 +413,8 @@ export const deleteCustomerCommunication = createServerFn({ method: "POST" })
       previous_customer_id: existing.customer_id,
     });
 
-    if (existing.storage_path) {
+    const ownPrefix = await (await import("@/lib/tenant.server")).storagePrefixForUser(context.userId);
+    if (existing.storage_path && isOwnCommunicationPath(existing.storage_path, ownPrefix, existing.id)) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       await supabaseAdmin.storage.from(COMMUNICATION_AUDIO_BUCKET).remove([existing.storage_path]);
     }

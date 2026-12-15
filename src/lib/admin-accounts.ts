@@ -27,3 +27,7 @@ export async function persistAdminRole(userId: string, insert: (role: { user_id:
     throw new Error("Beheerder aanmaken mislukt: " + error.message);
   }
 }
+/** A setup link is handed to the requesting admin, so it is only made for an account nobody has used yet; an active admin resets through their own mailbox. */
+export function canShareAdminSetupLink(target: { self: boolean; hasSignedIn: boolean }): boolean {
+  return !target.self && !target.hasSignedIn;
+}

@@ -56,7 +56,7 @@ export function AdminUsers() {
     <ul className="divide-y">
       {users.map((user) => <li key={user.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
         <div className="min-w-0"><p className="break-all font-semibold">{user.email}{user.self ? " (jij)" : ""}</p><p className="text-sm text-muted-foreground">{user.active ? "Al aangemeld" : "Nog niet aangemeld"}</p></div>
-        {!user.self && <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
+        {!user.self && !user.active && <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
           if (!window.confirm(`Een nieuwe wachtwoordlink voor ${user.email} maken?`)) return;
           setBusy(true);
           try { setInvitation(await invite({ data: { id: user.id } })); }

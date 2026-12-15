@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { processenVoor } from "@/lib/processen";
+import { handboekVoorRol, processenVoor } from "@/lib/processen";
+import { processen } from "@/lib/processen.server";
 
-const tekst = (mailbox?: string | null) => JSON.stringify(processenVoor("admin", mailbox));
+const tekst = (mailbox?: string | null) => JSON.stringify(processenVoor(processen, "admin", mailbox));
 
 describe("handleiding per bedrijf", () => {
   it("toont bij een ander bedrijf de eigen mailbox voor facturen en aankoopfacturen", () => {
@@ -14,5 +15,10 @@ describe("handleiding per bedrijf", () => {
   it("laat de handleiding van Riory ongewijzigd", () => {
     expect(tekst("boekhouding@riory.be")).toBe(tekst());
     expect(tekst(null)).toContain("Mail boekhouding@riory.be");
+  });
+  it("geeft de beheerdershandleiding alleen aan een beheerder", () => {
+    expect(handboekVoorRol(processen, false).some((p) => p.doelgroep === "admin")).toBe(false);
+    expect(handboekVoorRol(processen, false).length).toBeGreaterThan(0);
+    expect(handboekVoorRol(processen, true)).toHaveLength(processen.length);
   });
 });

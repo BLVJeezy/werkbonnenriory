@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { adminAccountSchema, adminInvitationUrl, assertAccountAdmin, persistAdminRole } from "./admin-accounts";
+import { adminAccountSchema, adminInvitationUrl, assertAccountAdmin, canShareAdminSetupLink, persistAdminRole } from "./admin-accounts";
 
 export const listAdminUsers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -56,6 +56,8 @@ export const inviteExistingAdmin = createServerFn({ method: "POST" })
     if (error || !role) throw new Error("Dit account is geen beheerder.");
     const { data: user } = await supabaseAdmin.auth.admin.getUserById(data.id);
     if (!user.user?.email) throw new Error("Geen e-mailadres gevonden.");
+    // Een link die bij de aanvrager terechtkomt mag nooit het wachtwoord van een account in gebruik kunnen wijzigen.
+    if (!canShareAdminSetupLink({ self: data.id === context.userId, hasSignedIn: Boolean(user.user.last_sign_in_at) })) throw new Error("Deze beheerder is al aangemeld. Hij of zij kiest zelf een nieuw wachtwoord via 'Wachtwoord vergeten' op het aanmeldscherm.");
     const { data: invitation, error: linkError } = await supabaseAdmin.auth.admin.generateLink({ type: "recovery", email: user.user.email });
     if (linkError || !invitation.properties?.hashed_token) throw new Error("Uitnodigingslink aanmaken mislukt.");
     return { email: user.user.email, setupUrl: adminInvitationUrl(invitation.properties.hashed_token, "recovery") };

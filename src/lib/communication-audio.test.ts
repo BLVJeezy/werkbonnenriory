@@ -138,3 +138,21 @@ describe("communication-audio MIME, size, storage path & ownership validation", 
     expect(validateExternalAudioUrl("").ok).toBe(false);
   });
 });
+describe("isOwnCommunicationPath", () => {
+  const cust = "11111111-1111-4111-8111-111111111111", other = "33333333-3333-4333-8333-333333333333";
+  const id = "22222222-2222-4222-8222-222222222222", tenant = "44444444-4444-4444-8444-444444444444";
+  it("aanvaardt alleen het eigen bestand van deze opname", async () => {
+    const { isOwnCommunicationPath } = await import("./communication-audio");
+    expect(isOwnCommunicationPath(`${cust}/${id}.mp3`, "", id)).toBe(true);
+    expect(isOwnCommunicationPath(`${other}/${id}.mp3`, "", id)).toBe(true);
+    expect(isOwnCommunicationPath(`t/${tenant}/${cust}/${id}.m4a`, `t/${tenant}/`, id)).toBe(true);
+  });
+  it("weigert een pad naar een ander bedrijf of een andere opname", async () => {
+    const { isOwnCommunicationPath } = await import("./communication-audio");
+    expect(isOwnCommunicationPath(`t/${tenant}/${cust}/${id}.mp3`, "", id)).toBe(false);
+    expect(isOwnCommunicationPath(`${cust}/${id}.mp3`, `t/${tenant}/`, id)).toBe(false);
+    expect(isOwnCommunicationPath(`${cust}/${other}.mp3`, "", id)).toBe(false);
+    expect(isOwnCommunicationPath(`${cust}/../${cust}/${id}.mp3`, "", id)).toBe(false);
+    expect(isOwnCommunicationPath(null, "", id)).toBe(false);
+  });
+});

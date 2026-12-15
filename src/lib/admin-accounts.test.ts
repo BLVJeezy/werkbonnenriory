@@ -43,3 +43,11 @@ describe("beheerderaccounts", () => {
     expect(validAdminToken("abc<script>" + "a".repeat(40))).toBe(false);
   });
 });
+describe("canShareAdminSetupLink", () => {
+  it("maakt alleen een link voor een beheerder die nog nooit aanmeldde", async () => {
+    const { canShareAdminSetupLink } = await import("./admin-accounts");
+    expect(canShareAdminSetupLink({ self: false, hasSignedIn: false })).toBe(true);
+    expect(canShareAdminSetupLink({ self: false, hasSignedIn: true })).toBe(false);
+    expect(canShareAdminSetupLink({ self: true, hasSignedIn: false })).toBe(false);
+  });
+});

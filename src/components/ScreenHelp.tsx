@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { invoiceMailboxStatus } from "@/lib/invoice-mailbox.functions";
 import { Button } from "@/components/ui/button";
 import { processenVoorScherm } from "@/lib/processen";
+import { handbook } from "@/lib/handleiding.functions";
 import { useCompanyIdentity } from "@/lib/use-company-identity";
 import { ProcessFlow } from "@/components/ProcessFlow";
 
@@ -42,8 +43,10 @@ export function ScreenHelpPanel() {
   const identity = useCompanyIdentity();
   const getMailbox = useServerFn(invoiceMailboxStatus);
   const { data: mailbox } = useQuery({ queryKey: ["invoice-mailbox-status"], queryFn: () => getMailbox(), enabled: on, staleTime: 5 * 60_000 });
+  const getHandbook = useServerFn(handbook);
+  const { data: handboek = [] } = useQuery({ queryKey: ["handbook", "help"], queryFn: () => getHandbook(), enabled: on, staleTime: 30 * 60_000 });
   if (!on) return null;
-  const lijst = processenVoorScherm(pathname, "admin", identity.home ? mailbox?.expected : identity.profile.email, identity.home);
+  const lijst = processenVoorScherm(handboek, pathname, "admin", identity.home ? mailbox?.expected : identity.profile.email, identity.home);
   if (!lijst.length) return null;
   return (
     <section className="no-print mx-auto mb-2 w-full max-w-5xl px-2 pt-3 sm:px-4">
