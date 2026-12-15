@@ -28,6 +28,7 @@ import { suggestInsuranceQuote } from '@/lib/insurance-quote-ai.functions';
 import { ProductPhotoGallery } from '@/components/ProductPhotos';
 import { quoteProductValues } from '@/lib/product-photos';
 import { QuoteSectionsManager, quoteSectionsQuery } from '@/components/QuoteSectionsManager';
+import { keepGroupsTogether, moveGroup, moveLine } from '@/lib/quote-line-order';
 import { PdfPreview } from '@/components/PdfPreview';
 import { REPEAT_PRESETS, type RepeatUnit } from "@/lib/recurrence";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -124,11 +125,6 @@ function Offertes() {
   const [showSections, setShowSections] = useState(false);
   const [customTitle, setCustomTitle] = useState("");
   const kmRate = Number(settings?.km_rate ?? 0);
-  const groupOrder = (g?: string) => {
-    if (!g) return -1;
-    const i = sections.findIndex((x) => x.name === g);
-    return i >= 0 ? i : 1000 + lines.findIndex((l) => l.group === g);
-  };
   function toggleSection(name: string, on: boolean) {
     if (!on) {
       if (lines.some((l) => l.group === name && lineText(l)) && !confirm(`Titel "${name}" en de lijnen eronder verwijderen?`)) return;
@@ -142,9 +138,8 @@ function Offertes() {
     });
     if (added.length) toast.success(`${added.length} product${added.length === 1 ? "" : "en"} toegevoegd onder "${name}"`);
     else toast.warning(`"${name}" heeft nog geen vaste producten. Voeg ze toe via Titels beheren.`);
-    const order = (g?: string) => { const i = sections.findIndex((x) => x.name === g); return g ? (i >= 0 ? i : 999) : -1; };
-    setLines((ls) => [...ls.filter((l) => lineText(l) || l.group), ...(added.length ? added : [{ ...emptyLine, group: name }])]
-      .map((l, i) => ({ l, i })).sort((x, y) => order(x.l.group) - order(y.l.group) || x.i - y.i).map(({ l }) => l));
+    // Een nieuwe titel komt onderaan; de volgorde die je zelf koos blijft staan.
+    setLines((ls) => keepGroupsTogether([...ls.filter((l) => lineText(l) || l.group), ...(added.length ? added : [{ ...emptyLine, group: name }])]));
   }
   function addCustomTitle() {
     const name = customTitle.trim();
@@ -156,11 +151,9 @@ function Offertes() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["quotes"] });
 
   const parsedLines: InvoiceLine[] = [
-    ...lines
+    ...keepGroupsTogether(lines)
       .filter((l) => lineText(l))
-      .map((l, i) => ({ l, i }))
-      .sort((a, b) => groupOrder(a.l.group) - groupOrder(b.l.group) || a.i - b.i)
-      .map(({ l }) => ({ ...quoteLine(lineText(l), Number(l.quantity) || 1, l.unit || "st", Number(l.unitPrice.replace(",", ".")) || 0, Number(l.discount.replace(",", ".")) || 0), optional: l.optional, photoPaths: l.photoPaths ?? [], ...(l.group ? { group: l.group } : {}) })),
+      .map((l) => ({ ...quoteLine(lineText(l), Number(l.quantity) || 1, l.unit || "st", Number(l.unitPrice.replace(",", ".")) || 0, Number(l.discount.replace(",", ".")) || 0), optional: l.optional, photoPaths: l.photoPaths ?? [], ...(l.group ? { group: l.group } : {}) })),
     ...(kmOn && km ? [quoteLine(`Verplaatsing heen en terug (${km} km)`, km, "km", kmRate)] : []),
   ];
   const totals = quoteTotals(parsedLines, Number(vatRate));
@@ -228,7 +221,7 @@ function Offertes() {
       const t = splitLineText(l.description);
       return { group: l.group ?? undefined, title: t.title, detail: t.detail ?? "", quantity: String(l.quantity), unit: l.unit, unitPrice: String(l.originalUnitPrice ?? l.unitPrice), discount: String(l.discount ?? 0), optional: !!l.optional, photoPaths: l.photoPaths ?? [] };
     });
-    setLines(ls.length ? ls : [{ ...emptyLine }]);
+    setLines(ls.length ? keepGroupsTogether(ls) : [{ ...emptyLine }]);
     setShowForm(true);
   }
   function closeForm() {
@@ -465,7 +458,9 @@ function Offertes() {
               <div key={i} className="space-y-1.5">
               {l.group && l.group !== lines[i - 1]?.group && (
                 <div className="mt-2 flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-primary-foreground">
-                  <span className="flex-1 text-sm font-black uppercase">{l.group}</span>
+                  <span className="min-w-0 flex-1 break-words text-sm font-black uppercase">{l.group}</span>
+                  <Button type="button" size="sm" variant="secondary" aria-label={`Titel ${l.group} omhoog`} title="Titel omhoog" disabled={moveGroup(lines, l.group, -1) === lines} onClick={() => setLines((ls) => moveGroup(ls, l.group as string, -1))}>↑</Button>
+                  <Button type="button" size="sm" variant="secondary" aria-label={`Titel ${l.group} omlaag`} title="Titel omlaag" disabled={moveGroup(lines, l.group, 1) === lines} onClick={() => setLines((ls) => moveGroup(ls, l.group as string, 1))}>↓</Button>
                   <Button type="button" size="sm" variant="secondary" onClick={() => setLines((ls) => { const last = ls.map((x) => x.group).lastIndexOf(l.group); const n = [...ls]; n.splice(last + 1, 0, { ...emptyLine, group: l.group }); return n; })}>+ Lijn</Button>
                 </div>
               )}
@@ -478,6 +473,8 @@ function Offertes() {
                   <Input type="number" step="0.01" min="0" placeholder="Prijs" className="w-28" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label="Prijs" />
                   <div className="flex items-center gap-1"><Label htmlFor={`quote-discount-${i}`} className="text-xs">Korting</Label><Input id={`quote-discount-${i}`} type="number" min="0" max="100" step="0.01" className="w-20" value={l.discount} onChange={e => setLine(i, { discount: e.target.value })} aria-label={`Korting lijn ${i + 1}`} /><span className="text-sm">%</span></div>
                   <span className="font-mono text-sm" aria-label={`Bedrag lijn ${i + 1}`}>{euro(quoteLine('', Number(l.quantity) || 1, l.unit, Number(l.unitPrice.replace(',', '.')) || 0, Number(l.discount.replace(',', '.')) || 0).amount)}</span>
+                  <Button type="button" size="sm" variant="outline" aria-label={`Lijn ${i + 1} omhoog`} title="Lijn omhoog" disabled={moveLine(lines, i, -1) === lines} onClick={() => setLines((ls) => moveLine(ls, i, -1))}>↑</Button>
+                  <Button type="button" size="sm" variant="outline" aria-label={`Lijn ${i + 1} omlaag`} title="Lijn omlaag" disabled={moveLine(lines, i, 1) === lines} onClick={() => setLines((ls) => moveLine(ls, i, 1))}>↓</Button>
                   <Button type="button" size="sm" variant="ghost" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, n) => n !== i))}>✕</Button>
                 </div>
                 {lineDiscountText(l) && <p className="text-xs font-semibold text-primary">{lineDiscountText(l)}</p>}
