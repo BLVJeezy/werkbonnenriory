@@ -7366,7 +7366,163 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      crew_activities: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          description: string | null
+          hourly_rate: number | null
+          id: string
+          name: string
+          no_intervention_fee: number
+          tenant_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "activities"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      crew_add_material: {
+        Args: { _product: string; _quantity: number; _work_order: string }
+        Returns: string
+      }
+      crew_execute_work_order: {
+        Args: { _id: string; _patch: Json }
+        Returns: undefined
+      }
+      crew_file_work_order: { Args: { _name: string }; Returns: string }
+      crew_hides_contact: { Args: Record<PropertyKey, never>; Returns: boolean }
+      crew_hides_prices: { Args: Record<PropertyKey, never>; Returns: boolean }
+      crew_is_restricted: { Args: Record<PropertyKey, never>; Returns: boolean }
+      crew_materials: {
+        Args: { _work_order: string }
+        Returns: {
+          created_at: string
+          from_crew_stock: boolean
+          id: string
+          name: string
+          product_id: string | null
+          quantity: number
+          stock_technician_id: string | null
+          tenant_id: string | null
+          unit: string
+          unit_price: number
+          work_order_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "materials"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      crew_owns_work_order: {
+        Args: { _id: string; _open?: boolean }
+        Returns: boolean
+      }
       crew_product_allowed: { Args: { p_product: string }; Returns: boolean }
+      crew_products: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          admin_only: boolean
+          alias: string | null
+          created_at: string
+          description: string
+          id: string
+          name: string
+          photo_paths: string[]
+          price: number
+          tenant_id: string | null
+          unit: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "products"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      crew_reads_ground_plan_file: { Args: { _name: string }; Returns: boolean }
+      crew_remove_material: { Args: { _id: string }; Returns: undefined }
+      crew_serves_customer: { Args: { _customer: string }; Returns: boolean }
+      crew_work_orders: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          activity_id: string | null
+          address: string | null
+          billing_email: string | null
+          branch_id: string | null
+          city: string | null
+          contract_id: string | null
+          created_at: string
+          customer_id: string | null
+          customer_name: string
+          description: string | null
+          distance_km: number | null
+          email: string | null
+          first_customer: boolean
+          house_number: string | null
+          id: string
+          insurance_report_saved_at: string | null
+          insurance_report_text: string | null
+          no_answer_at: string | null
+          no_intervention: boolean
+          no_invoice: boolean
+          not_needed: boolean
+          not_needed_at: string | null
+          not_needed_by: string | null
+          not_needed_reason: string | null
+          number: number | null
+          paid_amount: number | null
+          paid_at: string | null
+          paid_method: string | null
+          phone: string | null
+          postal_code: string | null
+          project_id: string | null
+          project_name: string | null
+          quote_approved: boolean
+          quote_pending: boolean
+          received_at: string | null
+          reopened_at: string | null
+          scheduled_date: string | null
+          scheduled_from: string | null
+          scheduled_until: string | null
+          signature: string | null
+          signed_at: string | null
+          signed_name: string | null
+          signing_code: string | null
+          site_city: string | null
+          site_contact_name: string | null
+          site_contact_phone: string | null
+          site_house_number: string | null
+          site_postal_code: string | null
+          site_street: string | null
+          sort_order: number
+          source_mailbox_user_id: string | null
+          source_message_id: string | null
+          source_subject: string | null
+          status: string
+          street: string | null
+          subcontract_auto: boolean
+          syndicus: string | null
+          technician_id: string | null
+          tenant_id: string | null
+          urgent: boolean
+          use_site_address: boolean
+          vat_number: string | null
+          vat_rate: number
+          warranty: boolean
+          work_notes: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "work_orders"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       current_tenant_id: { Args: Record<PropertyKey, never>; Returns: string }
       customer_identity: {
         Args: { c: string; h: string; n: string; p: string; s: string }

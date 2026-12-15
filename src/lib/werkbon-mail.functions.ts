@@ -21,15 +21,18 @@ export const sendWerkbonEmail = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<SendWerkbonResult> => {
     const { supabase } = context;
     // RLS: admins see everything, crews only their assigned orders — a missing row means no access.
-    const { data: wo } = await supabase.from("work_orders").select("*").eq("id", data.workOrderId).single();
+    // A crew with hidden prices or contact details cannot read the row itself; the server reads it after the ownership check.
+    const { workOrderReadDb } = await import("./crew-access.server");
+    const db = await workOrderReadDb(supabase, context.userId, data.workOrderId);
+    const { data: wo } = await db.from("work_orders").select("*").eq("id", data.workOrderId).single();
     if (!wo) throw new Error("Werkbon niet gevonden");
     if (wo.status !== "afgetekend") return { sent: false, reason: "not_signed" };
     if (!wo.email) return { sent: false, reason: "no_email" };
 
     const [t, m, acts] = await Promise.all([
-      supabase.from("time_entries").select("*").eq("work_order_id", wo.id),
-      supabase.from("materials").select("name, quantity, unit").eq("work_order_id", wo.id).order("created_at"),
-      supabase.from("activities").select("id, name"),
+      db.from("time_entries").select("*").eq("work_order_id", wo.id),
+      db.from("materials").select("name, quantity, unit").eq("work_order_id", wo.id).order("created_at"),
+      db.from("activities").select("id, name"),
     ]);
 
     // The mail goes out from the admin's linked mailbox, whoever triggered the send.
@@ -65,7 +68,7 @@ export const sendWerkbonEmail = createServerFn({ method: "POST" })
     for (const byte of pdf) binary += String.fromCharCode(byte);
     const { prepareDocument } = await import('./document-tracking.server');
     const tracking = await prepareDocument('werkbon', wo.id, `Werkbon ${werkbonNr(wo.number)}`, wo.email, btoa(binary), wo.tenant_id);
-    const signingCode = await ensureSigningCode(supabase, wo.id, wo.signing_code);
+    const signingCode = await ensureSigningCode(db, wo.id, wo.signing_code);
     const { werkbonSigningLink } = await import("@/lib/work-order-signing-link");
     const message = werkbonPdfMessage(mailData, wo.email, btoa(binary), tracking.url,
       signingCode ? { url: werkbonSigningLink(wo.id), code: signingCode } : undefined, profile);

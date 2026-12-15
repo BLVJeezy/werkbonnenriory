@@ -4,7 +4,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { usePerms, useRole } from '@/lib/use-role';
+import { useCrewRestricted, usePerms, useRole } from '@/lib/use-role';
 import { completedWorkOrderRows } from '@/lib/task-list';
 import { destinationAddress } from '@/lib/address';
 import { werkbonNr } from '@/lib/werkbon-number';
@@ -30,8 +30,11 @@ export const Route = createFileRoute('/_authenticated/afgewerkte-werkbonnen')({
   component: CompletedWorkOrders,
 });
 
-const completedQuery = () => supabase.from('work_orders')
-  .select('id, number, customer_name, email, address, street, house_number, postal_code, city, use_site_address, site_street, site_house_number, site_postal_code, site_city, status, signed_at, paid_at, paid_method, paid_amount, scheduled_date, created_at, technician_id, technicians(name)')
+const COMPLETED_COLUMNS = 'id, number, customer_name, email, address, street, house_number, postal_code, city, use_site_address, site_street, site_house_number, site_postal_code, site_city, status, signed_at, paid_at, paid_method, paid_amount, scheduled_date, created_at, technician_id, technicians(name)';
+const completedQuery = () => supabase.from('work_orders').select(COMPLETED_COLUMNS)
+  .eq('status', 'afgetekend').order('signed_at', { ascending: false, nullsFirst: false }).order('id');
+/** Voor een ploeg met verborgen prijzen of klantgegevens: dezelfde lijst, zonder die velden. */
+const crewCompletedQuery = () => supabase.rpc('crew_work_orders').select(COMPLETED_COLUMNS)
   .eq('status', 'afgetekend').order('signed_at', { ascending: false, nullsFirst: false }).order('id');
 type CompletedRow = NonNullable<Awaited<ReturnType<typeof completedQuery>>['data']>[number];
 const completionDate = (row: CompletedRow) => row.signed_at ?? row.paid_at ?? row.scheduled_date ?? row.created_at;
@@ -39,6 +42,7 @@ const completionDate = (row: CompletedRow) => row.signed_at ?? row.paid_at ?? ro
 function CompletedWorkOrders() {
   const role = useRole();
   const perms = usePerms();
+  const restricted = useCrewRestricted();
   const allowed = role === 'admin' || (role === 'technician' && !!perms?.showSigned);
   const [search, setSearch] = useState('');
   const [crew, setCrew] = useState('');
@@ -46,15 +50,17 @@ function CompletedWorkOrders() {
   const [until, setUntil] = useState('');
   const opensW = useOpens(["werkbon"]);
   const { data = [], isPending, error } = useQuery({
-    queryKey: ['work_orders', 'completed'],
-    enabled: allowed,
+    queryKey: ['work_orders', 'completed', restricted],
+    enabled: allowed && restricted !== null,
     refetchInterval: 10000,
     queryFn: async () => {
       const result: CompletedRow[] = [];
       for (let offset = 0; ; offset += 500) {
-        const { data: batch, error } = await completedQuery().range(offset, offset + 499);
+        const { data: batch, error } = restricted
+          ? await crewCompletedQuery().range(offset, offset + 499)
+          : await completedQuery().range(offset, offset + 499);
         if (error) throw error;
-        result.push(...(batch ?? []));
+        result.push(...((batch ?? []) as unknown as CompletedRow[]));
         if (!batch || batch.length < 500) break;
       }
       return completedWorkOrderRows(result);

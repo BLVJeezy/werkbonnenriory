@@ -175,7 +175,9 @@ async function authorizeAndCheckConsent(input: {
     input.userId,
   );
 
-  const { data: wo } = await input.scopedClient
+  const { workOrderReadDb } = await import("./crew-access.server");
+  const readDb = await workOrderReadDb(input.scopedClient, input.userId, input.workOrderId);
+  const { data: wo } = await readDb
     .from("work_orders")
     .select("id, customer_id, technician_id, status, signed_at, phone, use_site_address, site_contact_phone")
     .eq("id", input.workOrderId)

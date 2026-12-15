@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { useRole } from "@/lib/use-role";
+import { useCrewRestricted, useRole } from "@/lib/use-role";
 import { quoteFromTask } from "@/lib/quotes.functions";
 import { importFromMailbox } from "@/lib/mailbox.functions";
 import { TaskCreateDialog } from "@/components/TaskCreateDialog";
@@ -58,6 +58,7 @@ function Kalender() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const role = useRole();
+  const restricted = useCrewRestricted();
   const makeQuote = useServerFn(quoteFromTask);
   const runImport = useServerFn(importFromMailbox);
   const { dag } = Route.useSearch();
@@ -89,11 +90,16 @@ function Kalender() {
   }, []);
   const [drag, setDrag] = useState<string | null>(null);
   const { data = [] } = useQuery({
-    queryKey: ["work_orders", "calendar"],
+    queryKey: ["work_orders", "calendar", restricted],
     refetchInterval: 10000,
     enabled: role === "admin" || role === "technician",
-    queryFn: async () =>
-      taskListRows((await supabase.from("work_orders").select("*, technicians(name, color, manual_time_entry, external_planning), time_entries(id, started_at, ended_at), materials(quantity, unit_price)").neq("status", "offerte").eq("quote_pending", false).order("sort_order").order("number")).data ?? []) as Row[],
+    queryFn: async () => {
+      // Een ploeg met verborgen prijzen of klantgegevens krijgt haar taken zonder die velden (en zonder materiaalprijzen).
+      const { data: list } = restricted
+        ? await supabase.rpc("crew_work_orders").select("*, technicians(name, color, manual_time_entry, external_planning), time_entries(id, started_at, ended_at)").neq("status", "offerte").eq("quote_pending", false).order("sort_order").order("number")
+        : await supabase.from("work_orders").select("*, technicians(name, color, manual_time_entry, external_planning), time_entries(id, started_at, ended_at), materials(quantity, unit_price)").neq("status", "offerte").eq("quote_pending", false).order("sort_order").order("number");
+      return taskListRows((list ?? []) as unknown as Row[]) as Row[];
+    },
   });
   const { data: opts } = useQuery({
     queryKey: ["calendar_assign_opts"],

@@ -12,7 +12,9 @@ export const computeDistance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: wo } = await context.supabase.from("work_orders").select("distance_km, paid_at, address, use_site_address, site_street, site_house_number, site_postal_code, site_city, customer_id, customers(branch_id, branch_manual)").eq("id", data.id).single();
+    const { workOrderReadDb } = await import("@/lib/crew-access.server");
+    const readDb = await workOrderReadDb(context.supabase, context.userId, data.id);
+    const { data: wo } = await readDb.from("work_orders").select("distance_km, paid_at, address, use_site_address, site_street, site_house_number, site_postal_code, site_city, customer_id, customers(branch_id, branch_manual)").eq("id", data.id).single();
     const destination = wo ? destinationAddress(wo) : null;
     if (!destination || !wo) return { km: null, branch: null };
     const cust = (wo as any).customers as { branch_id: string | null; branch_manual: boolean } | null;

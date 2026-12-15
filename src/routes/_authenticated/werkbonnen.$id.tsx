@@ -10,13 +10,13 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import type { Database } from "@/integrations/supabase/types";
+import type { Database, Json } from "@/integrations/supabase/types";
 import { SignaturePad } from "@/components/SignaturePad";
 import { formatDuration, totalSeconds } from "@/lib/time";
 import { clearAppEntry, isRestoredWorkOrder } from "@/lib/cold-entry";
 import { SiteAddressFields } from "@/components/SiteAddressFields";
 import { destinationAddress, destinationLabel, destinationLines, formatAddress, type AddressParts, type SiteAddressParts } from "@/lib/address";
-import { useIsEmployee, usePerms, useRole } from "@/lib/use-role";
+import { useCrewRestricted, useIsEmployee, usePerms, useRole } from "@/lib/use-role";
 import { billableHours, computeTotals, euro, VAT_RATES } from "@/lib/billing";
 import { noInterventionFee } from "@/lib/invoice";
 import { computeDistance } from "@/lib/distance.functions";
@@ -57,16 +57,19 @@ function Detail() {
   const navigate = useNavigate();
   const startCcv = useServerFn(startCcvPayment);
   const key = ["work_order", id];
+  // Een ploeg met verborgen prijzen of klantgegevens leest via de afgeschermde functies; de rest zoals altijd.
+  const restricted = useCrewRestricted();
   const { data } = useQuery({
-    queryKey: key,
+    queryKey: [...key, restricted],
+    enabled: restricted !== null,
     queryFn: async () => {
       const [w, t, m, techs, prods, acts, st] = await Promise.all([
-        supabase.from("work_orders").select("*").eq("id", id).single(),
+        restricted ? supabase.rpc("crew_work_orders").eq("id", id).single() : supabase.from("work_orders").select("*").eq("id", id).single(),
         supabase.from("time_entries").select("*").eq("work_order_id", id).order("started_at"),
-        supabase.from("materials").select("*").eq("work_order_id", id).order("created_at"),
+        restricted ? supabase.rpc("crew_materials", { _work_order: id }).order("created_at") : supabase.from("materials").select("*").eq("work_order_id", id).order("created_at"),
         supabase.from("technicians").select("*").order("name"),
-        supabase.from("products").select("*").order("name"),
-        supabase.from("activities").select("*").order("name"),
+        restricted ? supabase.rpc("crew_products").order("name") : supabase.from("products").select("*").order("name"),
+        restricted ? supabase.rpc("crew_activities").order("name") : supabase.from("activities").select("*").order("name"),
         ownSettings(supabase.from("settings").select("*")).single(),
       ]);
       // Vrij beroep van de gekoppelde klant: die klant krijgt altijd 21% btw, ook met een btw-nummer.
@@ -180,7 +183,9 @@ function Detail() {
     const { error } = personalEmployee
       ? await (supabase as unknown as { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ error: { message: string } | null }> })
           .rpc("tk_my_execute_work_order", { p_work_order_id: id, p_patch: patch })
-      : await supabase.from("work_orders").update(patch).eq("id", id);
+      : restricted
+        ? await supabase.rpc("crew_execute_work_order", { _id: id, _patch: patch as Json })
+        : await supabase.from("work_orders").update(patch).eq("id", id);
     if (error) toast.error(error.message);
     refresh();
     // Een nieuw ingetypt project werd bij de klant bewaard: laat de projectenlijst meeverversen.
@@ -189,9 +194,11 @@ function Detail() {
   }
 
   async function mailNaarKlant() {
-    if (!wo.email) return;
+    // Met verborgen klantgegevens kent het toestel het mailadres niet; de server weet of er een is.
+    if (!wo.email && basePerms.showContact) return;
     const r = await mailWerkbon({ data: { workOrderId: id } });
-    if (r.sent) toast.success(`Werkbon gemaild naar ${wo.email}`);
+    if (r.sent) toast.success(wo.email ? `Werkbon gemaild naar ${wo.email}` : "Werkbon gemaild naar de klant");
+    else if (r.reason === "no_email") return;
     else if (r.reason === "reconnect_required") toast.error("Koppel de mailbox info@riory.be opnieuw om te kunnen mailen");
     else if (r.reason === "mailbox_not_connected") toast.error("Koppel eerst de mailbox info@riory.be op de kalenderpagina");
     else toast.error("Mail versturen mislukt");
@@ -537,7 +544,10 @@ function Detail() {
                   size="sm"
                   variant="ghost"
                   onClick={async () => {
-                    await supabase.from("materials").delete().eq("id", m.id);
+                    const { error } = restricted
+                      ? await supabase.rpc("crew_remove_material", { _id: m.id })
+                      : await supabase.from("materials").delete().eq("id", m.id);
+                    if (error) toast.error(error.message);
                     refresh();
                   }}
                 >
@@ -557,9 +567,11 @@ function Detail() {
                 toast.warning("Kies eerst een product.");
                 return;
               }
-              const { error } = await supabase
-                .from("materials")
-                .insert({ work_order_id: id, product_id: p.id, name: p.name, quantity: Number(mat.quantity) || 1, unit: p.unit, unit_price: Number(p.price) });
+              const { error } = restricted
+                ? await supabase.rpc("crew_add_material", { _work_order: id, _product: p.id, _quantity: Number(mat.quantity) || 1 })
+                : await supabase
+                    .from("materials")
+                    .insert({ work_order_id: id, product_id: p.id, name: p.name, quantity: Number(mat.quantity) || 1, unit: p.unit, unit_price: Number(p.price) });
               if (error) {
                 toast.error(error.message);
                 return;

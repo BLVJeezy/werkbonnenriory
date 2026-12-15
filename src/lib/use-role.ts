@@ -69,7 +69,8 @@ function useMe() {
         perms: {
           showPrices: !!crew?.show_prices,
           showContact: !!crew?.show_contact,
-          canPayment: !!crew?.can_payment,
+          // Afrekenen vraagt het totaal op het toestel; zonder prijzen kan een ploeg dus niet afrekenen.
+          canPayment: !!crew?.can_payment && !!crew?.show_prices,
           showSigned: !!crew?.show_signed,
         },
         largeText: !!crew?.large_text,
@@ -97,6 +98,16 @@ export function useRoleError(): boolean {
 /** What the signed-in crew may see/do; admins get everything. */
 export function usePerms(): Perms | null {
   return useMe().data?.perms ?? null;
+}
+
+/**
+ * Prijzen of klantgegevens zijn voor deze ploeg verborgen: ze leest haar taken dan via de afgeschermde
+ * databasefuncties (crew_*), die de verborgen velden leegmaken. Null zolang de rol nog laadt.
+ */
+export function useCrewRestricted(): boolean | null {
+  const data = useMe().data;
+  if (!data) return null;
+  return data.role === "technician" && (!data.perms.showPrices || !data.perms.showContact);
 }
 
 /** Whether the admin switched on extra large letters for this crew. */

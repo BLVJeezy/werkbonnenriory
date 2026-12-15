@@ -21,7 +21,10 @@ async function smsConfigFor(userId: string) {
 
 async function access(supabase: any, userId: string, workOrderId: string) {
   // RLS: admins see all, crews only their assigned orders.
-  const { data: wo } = await supabase.from("work_orders").select("*").eq("id", workOrderId).maybeSingle();
+  // Een ploeg met verborgen gegevens leest de rij niet zelf; de server doet dat na de eigendomscontrole en maskeert hieronder.
+  const { workOrderReadDb } = await import("@/lib/crew-access.server");
+  const db = await workOrderReadDb(supabase, userId, workOrderId);
+  const { data: wo } = await db.from("work_orders").select("*").eq("id", workOrderId).maybeSingle();
   if (!wo) throw new Error("Werkbon niet gevonden of geen toegang");
   const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
   let showContact = !!isAdmin;

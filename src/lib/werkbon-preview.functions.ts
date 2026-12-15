@@ -15,7 +15,10 @@ export const previewWerkbonPdf = createServerFn({ method: 'POST' })
     if (roleError) throw new Error('Toegang kon niet gecontroleerd worden');
     const admin = roles?.some(r => r.role === 'admin');
     if (!admin && !roles?.some(r => r.role === 'technician')) throw new Error('Geen toegang tot werkbonnen');
-    const { data: wo, error } = await supabase.from('work_orders').select('*').eq('id', data.workOrderId).single();
+    // Een ploeg met verborgen gegevens leest de rij niet zelf; de server doet dat na de eigendomscontrole en schermt hieronder af.
+    const { workOrderReadDb } = await import('./crew-access.server');
+    const db = await workOrderReadDb(supabase, userId, data.workOrderId);
+    const { data: wo, error } = await db.from('work_orders').select('*').eq('id', data.workOrderId).single();
     if (error || !wo) throw new Error('Werkbon niet gevonden of geen toegang');
     let permissions = { showContact: true, showPrices: true };
     if (!admin) {
@@ -24,9 +27,9 @@ export const previewWerkbonPdf = createServerFn({ method: 'POST' })
       permissions = { showContact: !!crew.show_contact, showPrices: !!crew.show_prices };
     }
     const [times, materials, activity] = await Promise.all([
-      supabase.from('time_entries').select('started_at, ended_at').eq('work_order_id', wo.id),
-      supabase.from('materials').select('name, quantity, unit').eq('work_order_id', wo.id).order('created_at'),
-      wo.activity_id ? supabase.from('activities').select('name').eq('id', wo.activity_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+      db.from('time_entries').select('started_at, ended_at').eq('work_order_id', wo.id),
+      db.from('materials').select('name, quantity, unit').eq('work_order_id', wo.id).order('created_at'),
+      wo.activity_id ? db.from('activities').select('name').eq('id', wo.activity_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     ]);
     if (times.error || materials.error || activity.error) throw new Error('Werkbongegevens konden niet geladen worden');
     const dto = visibleWerkbonPreview(werkbonMailData({ ...wo, distance_km: wo.distance_km == null ? null : Number(wo.distance_km), paid_amount: wo.paid_amount == null ? null : Number(wo.paid_amount) }, activity.data?.name ?? null, totalSeconds(times.data ?? [], Date.now()),

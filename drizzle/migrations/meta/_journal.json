@@ -1464,6 +1464,13 @@
       "when": 1797366084899,
       "tag": "0208_role_and_tenant_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1797367160680,
+      "tag": "0209_crew_hidden_columns_step1",
+      "breakpoints": true
     }
   ]
 }

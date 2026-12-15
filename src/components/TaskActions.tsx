@@ -1,3 +1,4 @@
+import { useCrewRestricted } from "@/lib/use-role";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -33,6 +34,8 @@ export function isNoAnswer(at: string | null | undefined, now = Date.now()) {
 /** Start/stop timer, route and call buttons. Stopping opens the task page. */
 export function TaskActions({ id, address, phone, contactPhone, contactName, runningEntryId, showTimer = true, manualTime = false, noAnswerAt = null }: Props) {
   const qc = useQueryClient();
+  // Een ploeg met verborgen prijzen of klantgegevens wijzigt haar taak via de afgeschermde functie.
+  const restricted = useCrewRestricted();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [hours, setHours] = useState("");
@@ -62,7 +65,10 @@ export function TaskActions({ id, address, phone, contactPhone, contactName, run
   const noAnswer = isNoAnswer(noAnswerAt);
   async function toggleNoAnswer() {
     setBusy(true);
-    const { error } = await supabase.from("work_orders").update({ no_answer_at: noAnswer ? null : new Date().toISOString() }).eq("id", id);
+    const noAnswerAtNext = noAnswer ? null : new Date().toISOString();
+    const { error } = restricted
+      ? await supabase.rpc("crew_execute_work_order", { _id: id, _patch: { no_answer_at: noAnswerAtNext } })
+      : await supabase.from("work_orders").update({ no_answer_at: noAnswerAtNext }).eq("id", id);
     setBusy(false);
     if (error) return void toast.error(error.message);
     toast.success(noAnswer ? "Markering verwijderd" : "Gemarkeerd: klant neemt niet op");
