@@ -123,13 +123,18 @@ function Detail() {
   const [paying, setPaying] = useState(false);
   const [kmTried, setKmTried] = useState<string | null>(null);
   const woAddr = data?.wo ? destinationAddress(data.wo) : null;
-  const needKm = !!data?.wo && data.wo.distance_km == null && !!woAddr;
+  // Een al afgerekende bon blijft zoals hij betaald is; de beheerder kan de kilometers daar zelf invullen.
+  const needKm = !!data?.wo && data.wo.distance_km == null && !data.wo.paid_at && !!woAddr;
+  // Zolang de kilometers berekend worden mag er niet afgerekend worden, anders ontbreken ze in het bedrag.
+  const [kmBusy, setKmBusy] = useState(false);
   useEffect(() => {
     if (!needKm || kmTried === woAddr) return;
     setKmTried(woAddr);
+    setKmBusy(true);
     calcKm({ data: { id } })
       .then((r) => r.km != null && refresh())
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setKmBusy(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needKm, woAddr]);
 
@@ -612,7 +617,7 @@ function Detail() {
             Kilometers:{" "}
             {wo.distance_km == null
               ? woAddr
-                ? "berekenen…"
+                ? kmBusy ? "berekenen…" : wo.paid_at ? "niet aangerekend" : "adres niet gevonden"
                 : "geen adres"
               : `${Number(wo.distance_km).toLocaleString("nl-BE")} km heen en terug × ${euro(Number(settings?.km_rate ?? 0))}${wo.warranty ? " (garantie: gratis)" : ""}`}
           </dt>
@@ -682,7 +687,7 @@ function Detail() {
                   <Button
                     key={m}
                     variant="outline"
-                    disabled={!!running}
+                    disabled={!!running || kmBusy}
                     onClick={() => setPayAsk(m)}
                   >
                     Betaald met {m}
@@ -690,7 +695,7 @@ function Detail() {
                 ))}
                 {!!techs.find((t) => t.id === wo.technician_id)?.ccv_terminal_id && (
                   <Button
-                    disabled={!!running}
+                    disabled={!!running || kmBusy}
                     onClick={async () => {
                       try { await startCcv({ data: { workOrderId: id } }); }
                       catch (e) { toast.error(e instanceof Error ? e.message : "CCV-betaling starten mislukt"); }
@@ -701,6 +706,7 @@ function Detail() {
                 )}
               </div>
               {running && <p className="text-sm text-muted-foreground">Stop eerst de tijd.</p>}
+              {kmBusy && <p className="text-sm text-muted-foreground">Kilometers worden berekend, even geduld…</p>}
               {/* Bevestiging in de app zelf: een browservenster (confirm) wordt in sommige omgevingen stil geweigerd. */}
               <AlertDialog open={!!payAsk} onOpenChange={(open) => { if (!open && !paying) setPayAsk(null); }}>
                 <AlertDialogContent>

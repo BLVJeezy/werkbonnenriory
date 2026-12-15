@@ -45,7 +45,10 @@ export const createInvoices = createServerFn({ method: "POST" })
       const seconds = (t.data ?? []).reduce((sum: number, e: any) => sum + (e.ended_at ? (new Date(e.ended_at).getTime() - new Date(e.started_at).getTime()) / 1000 : 0), 0);
       const act = (acts ?? []).find((a: any) => a.id === wo.activity_id) ?? null;
       const { data: klant } = wo.customer_id ? await supabase.from("customers").select("*").eq("id", wo.customer_id).maybeSingle() : { data: null };
-      const inv = buildInvoice({ wo: { ...wo, customer_billing_email: klant?.billing_email ?? null, distance_km: wo.distance_km == null ? null : Number(wo.distance_km), vat_rate: Number(wo.vat_rate) }, activity: act, seconds, kmRate: Number(s?.km_rate ?? 0), materials: m.data ?? [] });
+      // Kilometers horen bij de taak: een bon die niemand meer geopend heeft krijgt ze hier alsnog (niet als hij al afgerekend is).
+      const { fillMissingDistance } = await import("./distance.server");
+      const distanceKm = await fillMissingDistance(supabase, wo);
+      const inv = buildInvoice({ wo: { ...wo, customer_billing_email: klant?.billing_email ?? null, distance_km: distanceKm, vat_rate: Number(wo.vat_rate) }, activity: act, seconds, kmRate: Number(s?.km_rate ?? 0), materials: m.data ?? [] });
       // Werkbon uit een goedgekeurde offerte: factureren volgens de offertelijnen (gekozen posten), niet volgens geregistreerde uren/materialen.
       const { data: q } = await supabase.from("quotes").select("lines, vat_rate").eq("work_order_id", id).eq("status", "akkoord").order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (q) {
