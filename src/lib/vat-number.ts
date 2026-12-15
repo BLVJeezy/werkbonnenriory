@@ -13,6 +13,16 @@ export function mentionsVrijBeroep(text: string | null | undefined): boolean {
 }
 
 /** User-defined automatic rate criteria; this is not an external VAT validity check. */
+export function workOrderVatNumberPatch(value: string | null | undefined, currentRate: number, context?: {
+  postalCode?: string | null | undefined;
+  vrijBeroep?: boolean;
+}): { vat_number: string | null; vat_rate: number } {
+  return {
+    vat_number: customerVatNumber(value),
+    vat_rate: vatRateForCustomer(value, currentRate, undefined, context),
+  };
+}
+
 export function vatRateForCustomer(value: string | null | undefined, currentRate: number, housing?: {
   customerType: "private" | "business" | "vme" | "unknown";
   olderThanTenYears: boolean | null;

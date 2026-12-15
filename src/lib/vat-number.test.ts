@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customerVatNumber, mentionsVrijBeroep, vatRateForCustomer } from "./vat-number";
+import { customerVatNumber, mentionsVrijBeroep, vatRateForCustomer, workOrderVatNumberPatch } from "./vat-number";
 
 it("keeps the customer VAT number extracted from mail", () => {
   expect(customerVatNumber(" BE 0123.456.789 ")).toBe("BE 0123.456.789");
@@ -63,6 +63,14 @@ it("always assigns 21% to a customer with a liberal profession, even with a BE o
   expect(vatRateForCustomer("BE 0123.456.789", 0, undefined, { vrijBeroep: true })).toBe(21);
   expect(vatRateForCustomer("NL123456789B01", 6, undefined, { vrijBeroep: true })).toBe(21);
   expect(vatRateForCustomer(null, 6, { customerType: "private", olderThanTenYears: true }, { vrijBeroep: true })).toBe(21);
+});
+
+it("keeps 21% when the work-order VAT-number field is saved for a liberal profession", () => {
+  expect(workOrderVatNumberPatch("BE 0123.456.789", 0, { postalCode: "3740", vrijBeroep: true })).toEqual({
+    vat_number: "BE 0123.456.789",
+    vat_rate: 21,
+  });
+  expect(workOrderVatNumberPatch("NL123456789B01", 0, { postalCode: "6211 AB", vrijBeroep: true }).vat_rate).toBe(21);
 });
 
 it("keeps 0% for a business with a BE VAT number when the customer is not a liberal profession", () => {

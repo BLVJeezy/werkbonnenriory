@@ -29,7 +29,7 @@ import { bestekFromWorkOrder, quoteFromTask } from "@/lib/quotes.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { completeTask } from "@/lib/task-completion";
 import { werkbonNr } from "@/lib/werkbon-number";
-import { vatRateForCustomer } from "@/lib/vat-number";
+import { workOrderVatNumberPatch } from "@/lib/vat-number";
 import { AppointmentPanel } from '@/components/AppointmentPanel';
 import { removeWorkOrderPayment } from '@/lib/work-order-payment.functions';
 import { ReassignCustomer } from '@/components/ReassignCustomer';
@@ -363,7 +363,7 @@ function Detail() {
       <section className="grid gap-4 rounded-xl border border-border/90 bg-card p-4 shadow-xs sm:grid-cols-2 sm:p-5">
         <Field label="Klant" value={wo.customer_name} disabled={infoLocked} onSave={(v) => update({ customer_name: v })} />
         <Field label="Project" value={wo.project_name ?? ""} disabled={infoLocked} onSave={(v) => update({ project_name: v.trim() || null })} />
-        {(isAdmin || perms.showContact) && <Field label="Btw-nummer klant" value={wo.vat_number ?? ""} disabled={infoLocked} onSave={(v) => update({ vat_number: v.trim() || null, vat_rate: vatRateForCustomer(v, Number(wo.vat_rate), undefined, { postalCode: wo.postal_code }) })} />}
+        {(isAdmin || perms.showContact) && <Field label="Btw-nummer klant" value={wo.vat_number ?? ""} disabled={infoLocked} onSave={(v) => update(workOrderVatNumberPatch(v, Number(wo.vat_rate), { postalCode: wo.postal_code, vrijBeroep: data?.vrijBeroep }))} />}
         {isAdmin ? (
           <>
             <div className="grid grid-cols-[1fr_6rem] gap-3">
