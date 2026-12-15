@@ -150,13 +150,17 @@ export const uploadMyDocument = createServerFn({ method: "POST" })
     const bytes = Buffer.from(data.contentBase64, "base64");
     if (bytes.byteLength === 0) throw new Error("Bestand is leeg");
     if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("Bestand is groter dan 8 MB");
+    // Het type komt uit de inhoud van het bestand zelf, niet uit wat het toestel meldt.
+    const { sniffDocumentType } = await import("@/lib/tikklok/document-type");
+    const mimeType = sniffDocumentType(bytes);
+    if (!mimeType) throw new Error("Alleen een foto (JPEG, PNG, WebP, HEIC) of een pdf kan worden opgeladen");
 
     const safeName = data.fileName.replace(/[^A-Za-z0-9._-]/g, "_");
     const path = `${employee.id}/${Date.now()}-${safeName}`;
 
     const { error: uploadError } = await supabaseAdmin.storage
       .from("tikklok-documents")
-      .upload(path, bytes, { contentType: data.mimeType, upsert: false });
+      .upload(path, bytes, { contentType: mimeType, upsert: false });
     if (uploadError) throw new Error("Uploaden mislukt");
 
     const { error } = await supabaseAdmin.from("tk_employee_documents").insert({
@@ -165,7 +169,7 @@ export const uploadMyDocument = createServerFn({ method: "POST" })
       document_type: data.documentType,
       storage_path: path,
       file_name: data.fileName,
-      mime_type: data.mimeType,
+      mime_type: mimeType,
       file_size: bytes.byteLength,
       expires_on: data.expiresOn,
     });

@@ -126,6 +126,16 @@ export function effectiveCustomerVatRate(c: {
   });
 }
 
+/**
+ * Het afwijkende btw-tarief dat het klantformulier bewaart. Alleen de beheerder kiest het (6% voor een woning ouder dan
+ * 10 jaar); voor iedereen anders blijft de bestaande waarde staan, en de database weigert een wijziging ook zelf.
+ */
+export function customerVatChoice<T extends number | string | null | undefined>(isAdmin: boolean, oldHome6: boolean, current: T): T | 6 | null {
+  if (!isAdmin) return current ?? null;
+  if (oldHome6) return 6;
+  return Number(current) === 6 ? null : (current ?? null);
+}
+
 export type CategorizableCustomer = {
   id: string;
   name: string;

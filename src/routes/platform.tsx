@@ -115,7 +115,7 @@ function PlatformPage() {
       {me.data && companyLogin && (
         <p className="rounded-md border border-primary/40 bg-primary/5 p-3 text-sm" data-testid="bedrijfslogin-melding">
           Je bent aangemeld met een login van {me.data.tenant_name ?? "een bedrijf"}. Daarmee kun je niet in andere bedrijven werken.
-          Maak hieronder een globale beheerder aan en meld daarmee aan; daarna kun je deze login uit het portaal halen.
+          Meld aan met een globale beheerlogin om in andere bedrijven te werken of een nieuwe globale beheerder toe te voegen.
         </p>
       )}
 
@@ -154,7 +154,7 @@ function PlatformPage() {
         </ul>
       </section>
 
-      <GlobalAdmins />
+      <GlobalAdmins canAdd={!companyLogin} />
       </>)}
     </div>
     </div>
@@ -282,7 +282,7 @@ function TenantLogins({ tenantId, tenantName }: { tenantId: string; tenantName: 
   );
 }
 
-function GlobalAdmins() {
+function GlobalAdmins({ canAdd }: { canAdd: boolean }) {
   const qc = useQueryClient();
   const list = useServerFn(listPlatformAdmins);
   const create = useServerFn(createPlatformAdmin);
@@ -316,14 +316,14 @@ function GlobalAdmins() {
           </li>
         ))}
       </ul>
-      <form className="space-y-4 rounded-md border bg-card p-4" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
+      {canAdd && <form className="space-y-4 rounded-md border bg-card p-4" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
         <h3 className="font-semibold">Nieuwe globale beheerder</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5"><Label htmlFor="gb-mail">E-mailadres (nog zonder login in deze app)</Label><Input id="gb-mail" type="email" required autoComplete="off" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} /></div>
           <div className="space-y-1.5"><Label htmlFor="gb-wachtwoord">Wachtwoord (minstens 12 tekens)</Label><Input id="gb-wachtwoord" type="password" required minLength={12} maxLength={72} autoComplete="new-password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} /></div>
         </div>
         <Button type="submit" disabled={add.isPending}>{add.isPending ? "Aanmaken…" : "Globale beheerder aanmaken"}</Button>
-      </form>
+      </form>}
     </section>
   );
 }

@@ -933,6 +933,9 @@ export async function grantPortalAccess(
     throw new Error(
       "Het klantenportaal is in testfase: enkel de testaccounts kunnen voorlopig toegang krijgen.",
     );
+  // De klantfiche moet binnen het bedrijf van deze verbinding bestaan: een ID van een ander bedrijf wordt geweigerd.
+  const { data: ownCustomer } = await db.from("customers").select("id").eq("id", customerId).maybeSingle();
+  if (!ownCustomer) throw new Error("Klant niet gevonden.");
   const { data: existing } = await db
     .from("customer_portal_accounts")
     .select("id, user_id, customer_id, active, email")

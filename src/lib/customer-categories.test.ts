@@ -5,6 +5,7 @@ import {
   buildCustomerExportRows,
   customerCategoryLabel,
   customersToCsv,
+  customerVatChoice,
   effectiveCustomerVatRate,
   filterCustomersByCategoryAndSyndicus,
   matchSyndicusFromDirectory,
@@ -216,6 +217,15 @@ describe("customer-categories", () => {
     expect(resolveUnifiedCategoryLabel({ customer_category: null, sector_id: "sec-oud" }, sampleSectors, { includeArchivedTag: true })).toBe("Oude sector (gearchiveerd)");
     expect(parseSectorOptionValue(sectorOptionValue("sec-horeca"))).toBe("sec-horeca");
     expect(unifiedCategoryValue({ customer_category: "zakelijk", sector_id: "sec-horeca" })).toBe("sector:sec-horeca");
+  });
+
+  it("laat alleen de beheerder het btw-tarief van een klant kiezen", () => {
+    expect(customerVatChoice(true, true, null)).toBe(6);
+    expect(customerVatChoice(true, false, 6)).toBeNull();
+    expect(customerVatChoice(true, false, 12)).toBe(12);
+    expect(customerVatChoice(false, true, null)).toBeNull();
+    expect(customerVatChoice(false, false, 6)).toBe(6);
+    expect(customerVatChoice(false, true, 12)).toBe(12);
   });
 
   it("computes effective customer VAT rate for sorting", () => {

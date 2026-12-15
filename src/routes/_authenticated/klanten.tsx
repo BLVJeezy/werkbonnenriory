@@ -32,6 +32,7 @@ import {
   CUSTOMER_CATEGORIES,
   customerCategoryLabel,
   customersToCsv,
+  customerVatChoice,
   effectiveCustomerVatRate,
   filterCustomersByCategoryAndSyndicus,
   isCustomerCategory,
@@ -325,10 +326,10 @@ function CustomerFormFields({
           <input type="checkbox" className="h-4 w-4 accent-primary" checked={form["vrij_beroep"] === "1"} onChange={(e) => setForm((prev) => ({ ...prev, vrij_beroep: e.target.checked ? "1" : "" }))} />
           Vrij beroep — altijd 21% btw, ook met een btw-nummer
         </label>
-        <label className="flex items-center gap-2 text-sm">
+        {isAdmin && <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="h-4 w-4 accent-primary" checked={form["oud6"] === "1"} onChange={(e) => setForm((prev) => ({ ...prev, oud6: e.target.checked ? "1" : "" }))} />
           Particulier, woning ouder dan 10 jaar — 6% btw
-        </label>
+        </label>}
       </div>
     </>
   );
@@ -538,7 +539,7 @@ function Klanten() {
       vme_syndicus_pending: nextCat === "vme" && !selectedSyn && form["vme_syndicus_pending"] === "1",
       contacts: parseContacts(JSON.parse(form["contacts"] || "[]")),
       vrij_beroep: form["vrij_beroep"] === "1",
-      default_vat_rate: form["oud6"] === "1" ? 6 : null,
+      default_vat_rate: customerVatChoice(isAdmin, form["oud6"] === "1", null),
     };
     if (!patch.name) {
       toast.error("De naam mag niet leeg zijn.");
@@ -618,7 +619,7 @@ function Klanten() {
       vme_syndicus_pending: nextCat === "vme" && !selectedSyn && form["vme_syndicus_pending"] === "1",
       contacts: parseContacts(JSON.parse(form["contacts"] || "[]")),
       vrij_beroep: form["vrij_beroep"] === "1",
-      default_vat_rate: form["oud6"] === "1" ? 6 : (Number(c.default_vat_rate) === 6 ? null : c.default_vat_rate),
+      default_vat_rate: customerVatChoice(isAdmin, form["oud6"] === "1", c.default_vat_rate),
       ...paymentTerm.patch,
     };
     if (!patch.name) {

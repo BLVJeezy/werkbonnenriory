@@ -26,7 +26,13 @@ export const saveSupplier = createServerFn({ method: "POST" })
         i.vat_deductible_percent > 100
       )
         throw new Error("Controleer naam, betaalwijze en btw-instellingen.");
-      return i;
+      // Alleen de velden van het formulier: extra meegestuurde velden komen nooit in de database.
+      const text = (v: unknown) => (typeof v === "string" ? v.slice(0, 200) : null);
+      return {
+        id: String(i.id), name: String(i.name), vat_number: text(i.vat_number), iban: text(i.iban),
+        ...(i.bic === undefined ? {} : { bic: text(i.bic) }),
+        payment_method: i.payment_method, vat_rule: i.vat_rule, vat_deductible_percent: i.vat_deductible_percent,
+      };
     },
   )
   .handler(async ({ data, context }) => {

@@ -1457,6 +1457,13 @@
       "when": 1797364126162,
       "tag": "0207_tenant_write_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1797366084899,
+      "tag": "0208_role_and_tenant_guards",
+      "breakpoints": true
     }
   ]
 }

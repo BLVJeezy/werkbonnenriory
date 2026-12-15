@@ -47,7 +47,9 @@ export const listAdministrators = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<Administrator[]> => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: roles, error } = await supabaseAdmin
+    // Alleen de beheerders van het eigen bedrijf: de rollentabel bevat ook die van andere bedrijven.
+    const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
+    const { data: roles, error } = await db
       .from("user_roles")
       .select("user_id")
       .eq("role", "admin");
@@ -588,12 +590,13 @@ export const addEmployeeAbsence = createServerFn({ method: "POST" })
     if (!data?.employee_id || !data.starts_on || !data.ends_on) throw new Error("Vul de periode volledig in");
     if (!["vacation", "sick", "unpaid", "other"].includes(data.absence_type)) throw new Error("Ongeldig afwezigheidstype");
     if (data.ends_on < data.starts_on) throw new Error("Einddatum moet na startdatum liggen");
-    return { ...data, notes: optionalText(data.notes, 1000), status: "approved" };
+    // Alleen de velden van het formulier: extra meegestuurde velden komen nooit in de database.
+    return { employee_id: String(data.employee_id), absence_type: data.absence_type, starts_on: String(data.starts_on), ends_on: String(data.ends_on), notes: optionalText(data.notes, 1000), status: "approved" };
   })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.from("tk_employee_absences").insert(data);
+    const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
+    const { error } = await db.from("tk_employee_absences").insert(data);
     if (error) throw new Error("Afwezigheid toevoegen mislukt");
     return { ok: true };
   });
@@ -622,12 +625,16 @@ export const registerEmployeeDocument = createServerFn({ method: "POST" })
     if (!["contract", "certificate", "evaluation", "identity", "other"].includes(data.document_type)) throw new Error("Ongeldig documenttype");
     if (!Number.isInteger(data.file_size) || data.file_size <= 0 || data.file_size > 20 * 1024 * 1024) throw new Error("Document mag maximaal 20 MB zijn");
     if (!data.storage_path.startsWith(`${data.employee_id}/`)) throw new Error("Ongeldig documentpad");
-    return { ...data, title, mime_type: optionalText(data.mime_type, 120) ?? "application/octet-stream" };
+    // Alleen de velden van het formulier: extra meegestuurde velden komen nooit in de database.
+    return {
+      employee_id: String(data.employee_id), title, document_type: data.document_type, storage_path: String(data.storage_path),
+      file_name: String(data.file_name).slice(0, 200), mime_type: optionalText(data.mime_type, 120) ?? "application/octet-stream", file_size: data.file_size,
+    };
   })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.from("tk_employee_documents").insert(data);
+    const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
+    const { error } = await db.from("tk_employee_documents").insert(data);
     if (error) throw new Error("Document registreren mislukt");
     return { ok: true };
   });
@@ -765,10 +772,12 @@ export const getAdminOvertime = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Lezen binnen het eigen bedrijf: een medewerker-ID van een ander bedrijf geeft "niet gevonden".
+    const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const [{ data: employee }, { data: profile }, { data: adjustments, error }] = await Promise.all([
-      supabaseAdmin.from("tk_employees").select("id, name").eq("id", data.employeeId).maybeSingle(),
-      supabaseAdmin.from("tk_employee_profiles").select("weekly_hours, employment_start_date, daily_schedule, overtime_calculation_mode").eq("employee_id", data.employeeId).maybeSingle(),
-      supabaseAdmin.from("tk_overtime_adjustments").select("id, source_week, adjustment_type, minutes, effective_on, note, created_at, leave_request_id").eq("employee_id", data.employeeId).order("created_at", { ascending: false }),
+      db.from("tk_employees").select("id, name").eq("id", data.employeeId).maybeSingle(),
+      db.from("tk_employee_profiles").select("weekly_hours, employment_start_date, daily_schedule, overtime_calculation_mode").eq("employee_id", data.employeeId).maybeSingle(),
+      db.from("tk_overtime_adjustments").select("id, source_week, adjustment_type, minutes, effective_on, note, created_at, leave_request_id").eq("employee_id", data.employeeId).order("created_at", { ascending: false }),
     ]);
     if (!employee) throw new Error("Medewerker niet gevonden");
     if (error) throw new Error("Overurenhistoriek kon niet worden geladen");
@@ -1096,8 +1105,8 @@ export const deleteEmployeeMessage = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.from("tk_employee_messages").delete().eq("id", data.id);
+    const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
+    const { error } = await db.from("tk_employee_messages").delete().eq("id", data.id);
     if (error) throw new Error("Verwijderen mislukt");
     return { ok: true };
   });

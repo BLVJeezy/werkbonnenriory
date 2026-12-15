@@ -56,8 +56,9 @@ export const createPlatformAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => newPlatformAdminSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { data: allowed } = await context.supabase.rpc("is_platform_admin");
-    if (allowed !== true) throw new Error("Alleen voor platformbeheer.");
+    // Een login die bij een bedrijf hoort mag het portaal openen, maar nooit een globale beheerder aanmaken.
+    const { data: allowed, error: authError } = await context.supabase.rpc("is_global_admin", { _user_id: context.userId });
+    if (authError || allowed !== true) throw new Error("Alleen een globale beheerder kan een globale beheerder toevoegen.");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: created, error } = await supabaseAdmin.auth.admin.createUser({ email: data.email, password: data.password, email_confirm: true });
     if (error || !created.user) throw new Error(error?.message?.includes("already") ? "Dit e-mailadres heeft al een login in deze app. Kies een adres dat nog niet gebruikt wordt." : "De login aanmaken mislukte.");
