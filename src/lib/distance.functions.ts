@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 import { destinationAddress } from "@/lib/address";
 import { branchAddress, branchesByProximity } from "@/lib/branches";
+import { distanceSavePlan } from "@/lib/distance-save";
 import { ownSettings } from "@/lib/tenant-settings";
 
 const UA = "RioryWerkbonnen/1.0 (info@riory.be)";
@@ -73,18 +74,26 @@ export const computeDistance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: wo } = await context.supabase.from("work_orders").select("address, use_site_address, site_street, site_house_number, site_postal_code, site_city, customer_id, customers(branch_id, branch_manual)").eq("id", data.id).single();
+    const { data: wo } = await context.supabase.from("work_orders").select("distance_km, address, use_site_address, site_street, site_house_number, site_postal_code, site_city, customer_id, customers(branch_id, branch_manual)").eq("id", data.id).single();
     const destination = wo ? destinationAddress(wo) : null;
     if (!destination || !wo) return { km: null, branch: null };
     const cust = (wo as any).customers as { branch_id: string | null; branch_manual: boolean } | null;
     const o = await nearestOrigin(context.supabase, destination, cust?.branch_manual ? cust.branch_id : null);
-    // Personal employees cannot set administrative distance/branch fields, even through a calculation.
-    // They receive the computed value; admin and legacy crew caching keep their existing behaviour.
+    // Een medewerker met eigen login mag zelf geen administratieve velden wijzigen. De taak is hierboven met zijn eigen
+    // rechten gelezen, dus hij mag ze zien; de server bewaart dan de berekende afstand, alleen als er nog geen staat.
     const { data: personalEmployee } = await context.supabase.from("tk_employees").select("id").eq("user_id", context.userId).maybeSingle();
     const { data: admin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
-    const canCache = admin === true || !personalEmployee;
-    if (canCache && o.km != null) await context.supabase.from("work_orders").update({ distance_km: o.km, branch_id: o.branchId }).eq("id", data.id);
-    if (canCache && o.branchId && wo.customer_id && !cust?.branch_manual) await context.supabase.from("customers").update({ branch_id: o.branchId }).eq("id", wo.customer_id);
+    const plan = distanceSavePlan({ km: o.km, isAdmin: admin === true, personalEmployee: !!personalEmployee, currentKm: wo.distance_km == null ? null : Number(wo.distance_km) });
+    if (plan === "none") return { km: o.km, branch: o.branchName };
+    let db: any = context.supabase;
+    if (plan === "server") {
+      const { adminDbForUser } = await import("@/lib/tenant.server");
+      db = await adminDbForUser(context.userId);
+    }
+    const save = db.from("work_orders").update({ distance_km: o.km, branch_id: o.branchId }).eq("id", data.id);
+    const { error } = await (plan === "server" ? save.is("distance_km", null) : save);
+    if (error) console.error("computeDistance: afstand niet bewaard", error.message);
+    if (o.branchId && wo.customer_id && !cust?.branch_manual) await db.from("customers").update({ branch_id: o.branchId }).eq("id", wo.customer_id);
     return { km: o.km, branch: o.branchName };
   });
 
