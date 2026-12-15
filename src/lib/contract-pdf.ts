@@ -23,7 +23,7 @@ export type ContractPdfData = {
   company: { name: string; vat: string; address?: string | null; kmRate?: number | null; profile?: CompanyProfile };
   customer: { name: string; address?: string | null; vatNumber?: string | null; email?: string | null };
   /** Een lijn met eigen repeatEvery/repeatUnit wijkt af van de frequentie van het contract. */
-  lines: (ContractLine & { repeatEvery?: number; repeatUnit?: string })[];
+  lines: (ContractLine & { repeatEvery?: number; repeatUnit?: string; group?: string })[];
   fallbackAmount?: number | null;
   signedName?: string | null;
   signedAt?: string | null;
@@ -153,6 +153,17 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
     right("Bedrag excl.", W - M - 6, y, 8.5, bold, white);
     y -= 20;
     for (const [i, l] of calcLines.entries()) {
+      // Een titel verzamelt zijn lijnen: titelrij met het totaal van die lijnen binnen deze frequentie.
+      if (l.group && l.group !== calcLines[i - 1]?.group) {
+        const sum = money(r2(calcLines.filter((x) => x.group === l.group).reduce((s, x) => s + x.amount, 0)));
+        const titleLines = wrap(l.group.toUpperCase(), 8.5, W - 2 * M - 24 - bold.widthOfTextAtSize(pr(sum), 8.5), bold);
+        const titleH = titleLines.length * 11 + 8;
+        ensure(titleH + 24);
+        page.drawRectangle({ x: M, y: y - titleH + 11, width: W - 2 * M, height: titleH, color: lineCol });
+        titleLines.forEach((t, idx) => page.drawText(t, { x: M + 6, y: y - idx * 11, size: 8.5, font: bold, color: ink }));
+        right(sum, W - M - 6, y, 8.5, bold);
+        y -= titleH;
+      }
       const descLines = wrap(l.description + (l.discount > 0 ? ` (-${l.discount}% korting)` : ""), 8.5, W - 2 * M - 230);
       const rowH = Math.max(18, descLines.length * 11 + 8);
       ensure(rowH + 6);

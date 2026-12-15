@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { frequencyLabel, parseFrequency } from "@/lib/contract-frequency";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -10,7 +10,7 @@ import { euro } from "@/lib/billing";
 import type { InvoiceCustomer, InvoiceLine } from "@/lib/invoice";
 import { splitLineText } from "@/lib/line-text";
 import { getQuoteByToken, signQuote } from "@/lib/quotes.functions";
-import { lineDiscount, quoteDiscountTotal } from "@/lib/quote";
+import { lineDiscount, quoteDiscountTotal, titleTotal } from "@/lib/quote";
 import { ProductPhotoGallery } from "@/components/ProductPhotos";
 
 export const Route = createFileRoute("/offerte/$token")({
@@ -71,8 +71,14 @@ function OfferteTekenen() {
         {lines.map((l, i) => {
           const { title, detail } = splitLineText(l.description);
           const disc = lineDiscount(l);
-          return (
-            <li key={i} className="flex items-start gap-3 p-3">
+          return (<Fragment key={i}>
+            {l.group && l.group !== lines[i - 1]?.group && (
+              <li className="flex items-center gap-3 bg-primary px-3 py-2 text-primary-foreground">
+                <span className="min-w-0 flex-1 break-words text-sm font-black uppercase">{l.group}</span>
+                <span className="whitespace-nowrap font-mono text-sm font-bold">{euro(titleTotal(lines, l.group))}</span>
+              </li>
+            )}
+            <li className="flex items-start gap-3 p-3">
               <span className="min-w-0 flex-1">
                 <span className="block font-bold">{title}</span>
                 {parseFrequency(`${l.repeatEvery ?? ""}-${l.repeatUnit ?? ""}`) && <span className="block text-xs font-semibold text-primary">Frequentie: {frequencyLabel(parseFrequency(`${l.repeatEvery}-${l.repeatUnit}`)!)}</span>}
@@ -85,7 +91,7 @@ function OfferteTekenen() {
               <span className="w-20 whitespace-nowrap text-right font-mono text-sm">{euro(l.unitPrice)}</span>
               <span className="w-24 whitespace-nowrap text-right font-mono text-sm">{euro(l.amount)}</span>
             </li>
-          );
+          </Fragment>);
         })}
       </ul>
       <dl className="ml-auto grid w-64 grid-cols-[1fr_auto] gap-x-4 gap-y-1 font-mono text-sm">

@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { euro, VAT_RATES } from "@/lib/billing";
 import { formatAddress } from "@/lib/address";
 import type { InvoiceCustomer, InvoiceLine } from "@/lib/invoice";
-import { discountLabel, quoteExecution, quoteLine, quoteOptionsTotals, quoteTotals, QUOTE_STATUS } from "@/lib/quote";
+import { discountLabel, quoteExecution, quoteLine, quoteOptionsTotals, quoteTotals, QUOTE_STATUS, titleTotal } from "@/lib/quote";
 import { splitLineText } from "@/lib/line-text";
 import { assignQuoteCrew, convertQuoteToTask, createQuote, deleteQuote, quotePdf, sendQuote, updateQuote } from "@/lib/quotes.functions";
 import { quoteDistance } from "@/lib/distance.functions";
@@ -479,6 +479,7 @@ function Offertes() {
               {l.group && l.group !== lines[i - 1]?.group && (
                 <div className="mt-2 flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-primary-foreground">
                   <span className="min-w-0 flex-1 break-words text-sm font-black uppercase">{l.group}</span>
+                  <span className="whitespace-nowrap font-mono text-sm font-bold" aria-label={`Totaal titel ${l.group}`} title="Totaal van deze titel excl. btw, zonder opties">{euro(titleTotal(parsedLines, l.group))}</span>
                   {kind === "contract" && (() => {
                     const own = lines.filter((x) => x.group === l.group).map((x) => x.freq ?? "");
                     const shared = own.every((f) => f === own[0]) ? own[0] ?? "" : "__mixed";

@@ -64,3 +64,8 @@ export function quoteExecution(wo: { status: string; scheduled_date: string | nu
   if (wo.scheduled_date) return { done: false, label: `Gepland op ${fmt(wo.scheduled_date)}` };
   return { done: false, label: "Nog niet uitgevoerd" };
 }
+
+/** Pure: het totaal excl. btw van één titel; opties tellen niet mee, net als in het totaal van de offerte. */
+export function titleTotal(lines: InvoiceLine[], title: string): number {
+  return r2(lines.filter((l) => l.group === title && !l.optional).reduce((s, l) => s + l.amount, 0));
+}

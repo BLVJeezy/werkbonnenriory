@@ -70,3 +70,18 @@ describe("quoteTotals met opties", () => {
     expect(quoteLine('Product', 1, 'st', 100, -10).amount).toBe(100);
   });
 });
+
+describe("totaal per titel", () => {
+  it("telt alleen de lijnen van die titel en geen opties", async () => {
+    const { titleTotal } = await import("./quote");
+    const lines = [
+      { ...quoteLine("Isolatie", 2, "st", 100), group: "Zolder" },
+      { ...quoteLine("Dampscherm", 1, "st", 50, 10), group: "Zolder" },
+      { ...quoteLine("Extra laag", 1, "st", 80), group: "Zolder", optional: true },
+      { ...quoteLine("Pomp", 1, "st", 300), group: "Kelder" },
+      quoteLine("Los", 1, "st", 20),
+    ];
+    expect(titleTotal(lines, "Zolder")).toBe(245);
+    expect(titleTotal(lines, "Kelder")).toBe(300);
+  });
+});
