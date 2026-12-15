@@ -7,10 +7,8 @@ import { cleanMailboxAddress } from "./mail-senders";
 const input = z.object({ invoice: z.string().max(254), appointment: z.string().max(254), general: z.string().max(254) });
 
 async function isHome(userId: string) {
-  const { resolveTenantId } = await import("./tenant.server");
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data } = await supabaseAdmin.from("tenants").select("is_home").eq("id", await resolveTenantId({ userId })).maybeSingle();
-  return data?.is_home === true;
+  const { isHomeUser } = await import("./tenant.server");
+  return isHomeUser(userId);
 }
 
 /** The addresses this company filled in for its own mailboxes. */

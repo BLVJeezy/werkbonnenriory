@@ -4911,6 +4911,58 @@ export type Database = {
           },
         ]
       }
+      tk_calendar_event_reminders: {
+        Row: {
+          cancelled_at: string | null
+          event_id: string
+          event_time: string | null
+          lead_days: number[]
+          lead_minutes: number[]
+          skipped_dates: string[]
+          tenant_id: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          cancelled_at?: string | null
+          event_id: string
+          event_time?: string | null
+          lead_days?: number[]
+          lead_minutes?: number[]
+          skipped_dates?: string[]
+          tenant_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          cancelled_at?: string | null
+          event_id?: string
+          event_time?: string | null
+          lead_days?: number[]
+          lead_minutes?: number[]
+          skipped_dates?: string[]
+          tenant_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_calendar_event_reminders_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: true
+            referencedRelation: "tk_calendar_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_calendar_event_reminders_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tk_calendar_events: {
         Row: {
           body: string
@@ -5037,6 +5089,84 @@ export type Database = {
             foreignKeyName: "tk_calendar_settings_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tk_clock_access_events: {
+        Row: {
+          action: string
+          actor: string | null
+          created_at: string
+          detail: string | null
+          employee_id: string | null
+          ends_on: string | null
+          id: string
+          tenant_id: string | null
+          time_entry_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor?: string | null
+          created_at?: string
+          detail?: string | null
+          employee_id?: string | null
+          ends_on?: string | null
+          id?: string
+          tenant_id?: string | null
+          time_entry_id?: string | null
+        }
+        Update: {
+          action?: string
+          actor?: string | null
+          created_at?: string
+          detail?: string | null
+          employee_id?: string | null
+          ends_on?: string | null
+          id?: string
+          tenant_id?: string | null
+          time_entry_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_clock_access_events_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tk_clock_settings: {
+        Row: {
+          clock_writer: string
+          kiosk_enforced: boolean
+          tenant_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          clock_writer?: string
+          kiosk_enforced?: boolean
+          tenant_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          clock_writer?: string
+          kiosk_enforced?: boolean
+          tenant_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_clock_settings_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
             referencedRelation: "tenants"
             referencedColumns: ["id"]
           },
@@ -5183,6 +5313,49 @@ export type Database = {
           },
           {
             foreignKeyName: "tk_employee_absences_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tk_employee_clock_access: {
+        Row: {
+          allowed: boolean
+          employee_id: string
+          ends_on: string | null
+          tenant_id: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          allowed?: boolean
+          employee_id: string
+          ends_on?: string | null
+          tenant_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          allowed?: boolean
+          employee_id?: string
+          ends_on?: string | null
+          tenant_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_employee_clock_access_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: true
+            referencedRelation: "tk_employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_employee_clock_access_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
@@ -6239,6 +6412,52 @@ export type Database = {
           },
         ]
       }
+      tk_overtime_week_notes: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          employee_id: string
+          id: string
+          note: string
+          tenant_id: string | null
+          week_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          employee_id: string
+          id?: string
+          note: string
+          tenant_id?: string | null
+          week_start: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string
+          id?: string
+          note?: string
+          tenant_id?: string | null
+          week_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_overtime_week_notes_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "tk_employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_overtime_week_notes_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tk_payroll_profiles: {
         Row: {
           barema: string | null
@@ -6247,6 +6466,7 @@ export type Database = {
           dependents: number
           employee_id: string
           fixed_bv_monthly: number | null
+          holiday_parameters: NonNullable<Json>
           holiday_pay_enabled: boolean
           hourly_wage: number | null
           id: string
@@ -6268,6 +6488,7 @@ export type Database = {
           dependents?: number
           employee_id: string
           fixed_bv_monthly?: number | null
+          holiday_parameters?: NonNullable<Json>
           holiday_pay_enabled?: boolean
           hourly_wage?: number | null
           id?: string
@@ -6288,6 +6509,7 @@ export type Database = {
           dependents?: number
           employee_id?: string
           fixed_bv_monthly?: number | null
+          holiday_parameters?: NonNullable<Json>
           holiday_pay_enabled?: boolean
           hourly_wage?: number | null
           id?: string
@@ -7531,11 +7753,48 @@ export type Database = {
       }
       storage_rel_name: { Args: { p_name: string }; Returns: string }
       tech_reopen_work_order: { Args: { _id: string }; Returns: undefined }
+      tk_clock_allowed: { Args: { p_employee_id: string }; Returns: boolean }
       tk_clock_employee: {
         Args: { p_action: string; p_employee_id: string }
         Returns: Json
       }
+      tk_clock_employee_checked: {
+        Args: { p_action: string; p_channel: string; p_employee_id: string }
+        Returns: Json
+      }
+      tk_clock_settings_state: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       tk_import_snapshot: { Args: { p_data: Json }; Returns: Json }
+      tk_list_clock_access: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          active: boolean
+          allowed: boolean
+          decided: boolean
+          employee_id: string
+          ends_on: string
+          has_login: boolean
+          last_clock_in: string
+          name: string
+          open_clock_in: string
+          status: string
+          suggested: boolean
+        }[]
+      }
+      tk_list_clock_access_events: {
+        Args: { p_employee_id: string }
+        Returns: {
+          action: string
+          by_admin: boolean
+          created_at: string
+          detail: string
+          employee_id: string
+          ends_on: string
+          id: string
+        }[]
+      }
       tk_my_clock: { Args: { p_action: string }; Returns: Json }
       tk_my_contracts: {
         Args: Record<PropertyKey, never>
@@ -7608,8 +7867,27 @@ export type Database = {
         Args: { p_admin: string; p_id: string }
         Returns: string
       }
+      tk_set_clock_access: {
+        Args: {
+          p_allowed: boolean
+          p_close_at: string
+          p_employee_id: string
+          p_ends_on: string
+          p_note: string
+          p_open_shift: string
+        }
+        Returns: Json
+      }
+      tk_set_clock_writer: {
+        Args: { p_confirmation: string; p_writer: string }
+        Returns: undefined
+      }
       tk_set_employee_marketing: {
         Args: { p_employee_id: string; p_enabled: boolean }
+        Returns: undefined
+      }
+      tk_set_kiosk_clock_enforcement: {
+        Args: { p_enabled: boolean; p_undecided: number }
         Returns: undefined
       }
       unsubscribe_newsletter: { Args: { p_hash: string }; Returns: boolean }

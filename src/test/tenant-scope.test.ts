@@ -256,6 +256,26 @@ describe("een tweede bedrijf neemt niets over van het eerste", () => {
     expect([...disabledModules(DEFAULT_LOCKED_MODULES)].sort()).toEqual(["boekhouding", "contracten", "interventiekaart", "loon", "medewerkers", "nieuwsbrieven"]);
   });
 
+  it("de nieuwe tikkloktabellen zijn per bedrijf afgeschermd en hun beheerfuncties werken alleen in het eigen bedrijf", () => {
+    const sql = read("../drizzle/migrations/0206_tikklok_full_rollout.sql");
+    for (const table of ["tk_overtime_week_notes", "tk_employee_clock_access", "tk_clock_access_events", "tk_calendar_event_reminders"]) {
+      expect(sql, table).toContain(`CREATE TRIGGER aa_set_tenant_id BEFORE INSERT ON public.${table} `);
+      expect(sql, table).toContain(`CREATE TRIGGER ab_same_tenant BEFORE INSERT OR UPDATE ON public.${table} `);
+    }
+    for (const table of ["tk_overtime_week_notes", "tk_employee_clock_access", "tk_clock_access_events", "tk_calendar_event_reminders", "tk_clock_settings"]) {
+      expect(sql, table).toContain(`CREATE POLICY tenant_isolation ON public.${table} AS RESTRICTIVE`);
+      expect(sql, table).toContain(`CREATE POLICY home_only ON public.${table} AS RESTRICTIVE`);
+    }
+    // De overschakeling staat per bedrijf en nooit in één gedeelde rij.
+    expect(sql).toContain("tenant_id uuid PRIMARY KEY REFERENCES public.tenants(id)");
+    expect(sql).not.toMatch(/tk_clock_settings WHERE id\b/);
+    // Een beheerder van een ander bedrijf vindt de medewerker niet eens.
+    expect(sql).toContain("WHERE id = p_employee_id AND tenant_id = public.current_tenant_id() FOR UPDATE");
+    expect(sql).toContain("WHERE e.tenant_id = public.current_tenant_id()\n  ORDER BY e.active DESC, e.name;");
+    expect(sql).toContain("WHERE v.tenant_id = public.current_tenant_id() AND (");
+    expect(sql).not.toMatch(/DROP TABLE|DROP COLUMN|TRUNCATE|DROP POLICY/i);
+  });
+
   it("de afschermingsmigratie houdt verwijzingen, bestanden en automatische koppelingen binnen één bedrijf", () => {
     const sql = read("../drizzle/migrations/0191_tenant_hardening.sql");
     expect(sql).toMatch(/CREATE TRIGGER ab_same_tenant BEFORE INSERT OR UPDATE/);

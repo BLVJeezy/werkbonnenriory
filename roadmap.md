@@ -1,13 +1,12 @@
-# Time Keeper Pro re-integration — source-only
+# Tikklok volledig uitrollen (gevraagd 15 dec 2026) — docs/time-keeper-integration.md
 
-Done in source (see docs/time-keeper-integration.md): parity audit and port, per-employee clock access, agenda reminders with inbox, dry-run reconciliation, tests, release manifest.
-
-Open, waiting on the owner (nothing here may be done without explicit approval):
-- [ ] Apply the remaining pending SQL files in the documented order (employee_portal.sql was applied 10 Dec 2026 as migration 0199) — waits on release approval.
-- [ ] Exports of both systems + reviewed crosswalk for the dry run — waits on the owner's exports.
-- [ ] Build and review the real (writing) import after a clean dry run — waits on the dry-run result.
-- [ ] Decide per existing employee whether weekly overtime replaces daily — waits on the owner's balance check.
-- [ ] Staging check with test logins, then cutover of the old clock — waits on a staging environment.
+- [x] Database: weeknotities, feestdagloon, 'Mag in- en uittikken', overschakeling per bedrijf en agendaherinneringen toegepast als 0206, per bedrijf afgeschermd; Riory-scherm en afscherming voor een ander bedrijf nagekeken met een testlogin.
+- [ ] Nieuwe export van de oude tikklok (ZIP met tabellen, documenten, handtekeningen) — wacht op de eigenaar; de bestaande gegevens hier lopen tot 6 nov 2026.
+- [ ] Gegevens overnemen (proefrun met reconcile.ts, dan schrijven; bron wint voor tikklokvelden, logins/ploegkoppelingen van hier blijven) — wacht op de export.
+- [ ] Daarna: Medewerkers toont de ingebouwde tikklok i.p.v. het venster naar de oude, 'Werkbonnen wordt de tikklok', per tikker ja/nee, achtergrondtaken (TIKKLOK_JOBS_ENABLED) aan — wacht op de import.
+- [ ] Documenten: alleen gedeelde of alles van zichzelf — vraag staat open (in gebruik: alleen gedeelde).
+- [ ] Eigen tikklok voor andere bedrijven — vraag staat open (in gebruik: alleen Riory).
+- [ ] Bestaande fiches op wekelijkse overuren (timekeeper_weekly_overtime_switch.sql) en tijdelijke Planning-rol (employee_role_grants.sql): niet toegepast.
 
 # Loonbetalingen — source-only
 
