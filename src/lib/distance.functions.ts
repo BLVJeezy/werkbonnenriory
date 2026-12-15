@@ -5,6 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { destinationAddress } from "@/lib/address";
 import { branchAddress, branchesByProximity } from "@/lib/branches";
 import { distanceSavePlan } from "@/lib/distance-save";
+import { geocodeCandidates } from "@/lib/geocode-candidates";
 import { ownSettings } from "@/lib/tenant-settings";
 
 const UA = "RioryWerkbonnen/1.0 (info@riory.be)";
@@ -19,13 +20,9 @@ async function geocodeOnce(q: string): Promise<[number, number] | null> {
   return j[0] ? [Number(j[0].lon), Number(j[0].lat)] : null;
 }
 
-/** Tries the full address, then without "bus/bte" suffixes, then without house number, then just postcode + city. */
+/** Probeert het adres van precies naar ruw; als laatste de postcode, zodat een tikfout nooit de kilometers wegneemt. */
 async function geocode(q: string): Promise<[number, number] | null> {
-  const noBus = q.replace(/\s*(bus|bte|boîte|box)\s*\S+/gi, "").replace(/(\d+)\s*[a-z]?\s*\/\s*\S+/gi, "$1");
-  const [street, ...rest] = noBus.split(",");
-  const city = rest.join(",").trim();
-  const noNumber = `${(street ?? "").replace(/\s*\d+\S*\s*$/, "")}, ${city}`;
-  for (const c of [...new Set([q, noBus, noNumber, city].filter(Boolean))]) {
+  for (const c of geocodeCandidates(q)) {
     const hit = await geocodeOnce(c);
     if (hit) return hit;
   }
@@ -79,11 +76,10 @@ export const computeDistance = createServerFn({ method: "POST" })
     if (!destination || !wo) return { km: null, branch: null };
     const cust = (wo as any).customers as { branch_id: string | null; branch_manual: boolean } | null;
     const o = await nearestOrigin(context.supabase, destination, cust?.branch_manual ? cust.branch_id : null);
-    // Een medewerker met eigen login mag zelf geen administratieve velden wijzigen. De taak is hierboven met zijn eigen
-    // rechten gelezen, dus hij mag ze zien; de server bewaart dan de berekende afstand, alleen als er nog geen staat.
-    const { data: personalEmployee } = await context.supabase.from("tk_employees").select("id").eq("user_id", context.userId).maybeSingle();
+    // De kilometers horen bij de taak van de ploeg, niet bij wie ze opent: iedereen die de taak mag zien (ze is hierboven
+    // met zijn eigen rechten gelezen) laat de server de afstand bewaren, zolang er nog geen staat.
     const { data: admin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
-    const plan = distanceSavePlan({ km: o.km, isAdmin: admin === true, personalEmployee: !!personalEmployee, currentKm: wo.distance_km == null ? null : Number(wo.distance_km) });
+    const plan = distanceSavePlan({ km: o.km, isAdmin: admin === true, currentKm: wo.distance_km == null ? null : Number(wo.distance_km) });
     if (plan === "none") return { km: o.km, branch: o.branchName };
     let db: any = context.supabase;
     if (plan === "server") {
