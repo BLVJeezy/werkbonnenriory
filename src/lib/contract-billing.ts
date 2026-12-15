@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { InvoiceLine } from './invoice';
-export const contractLineSchema = z.object({ description: z.string().trim().min(1), quantity: z.number().positive(), unit: z.string(), unitPrice: z.number().nonnegative(), discount: z.number().min(0).max(100), vatRate: z.union([z.literal(0),z.literal(6),z.literal(12),z.literal(21)]) });
+export const contractLineSchema = z.object({ description: z.string().trim().min(1), quantity: z.number().positive(), unit: z.string(), unitPrice: z.number().nonnegative(), discount: z.number().min(0).max(100), vatRate: z.union([z.literal(0),z.literal(6),z.literal(12),z.literal(21)]), group: z.string().trim().optional() });
 export type ContractLine = z.infer<typeof contractLineSchema>;
 const r = (n: number) => Math.round(n * 100) / 100;
 export function contractTotals(input: unknown) {

@@ -37,6 +37,7 @@ export async function signQuoteRecord(
         vatRate: ([0, 6, 12, 21].includes(Number(l.vatRate ?? q.vat_rate)) ? Number(l.vatRate ?? q.vat_rate) : 21) as 0 | 6 | 12 | 21,
         repeatEvery: l.repeatEvery,
         repeatUnit: l.repeatUnit,
+        ...(l.group?.trim() ? { group: l.group.trim() } : {}),
       }));
       const cust = (q.customer ?? {}) as InvoiceCustomer;
       const unit = (["week", "maand", "jaar"].includes(q.contract_repeat_unit ?? "") ? q.contract_repeat_unit : "maand") as RepeatUnit;

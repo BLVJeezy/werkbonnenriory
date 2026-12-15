@@ -53,7 +53,7 @@ describe("akkoord op een contractvoorstel met verschillende frequenties", () => 
 
   it("maakt per frequentie een eigen contract met alleen zijn eigen lijnen", async () => {
     const { signQuoteRecord } = await import("@/lib/quote-sign.server");
-    const f = fakeDb(quote([line("Dakgoten", 100), line("Regenput", 250, { repeatEvery: 1, repeatUnit: "jaar" }), line("Septische put", 300, { repeatEvery: 1, repeatUnit: "jaar" })]));
+    const f = fakeDb(quote([line("Dakgoten", 100, { group: "Vooraan Links" }), line("Regenput", 250, { group: "Vooraan Rechts", repeatEvery: 1, repeatUnit: "jaar" }), line("Septische put", 300, { group: "Achteraan", repeatEvery: 1, repeatUnit: "jaar" })]));
     await signQuoteRecord(f.db, { column: "id", value: "q1" }, { signature: "s", name: "Klant", options: [] });
     expect(f.inserted).toHaveLength(1);
     const rows = f.inserted[0] ?? [];
@@ -62,6 +62,8 @@ describe("akkoord op een contractvoorstel met verschillende frequenties", () => 
       ["2026/00006", 1, "jaar", 550, "2027-03-01"],
     ]);
     expect((rows[1]?.["billing_lines"] as { description: string }[]).map((l) => l.description)).toEqual(["Regenput", "Septische put"]);
+    expect((rows[0]?.["billing_lines"] as { group: string }[]).map((l) => l.group)).toEqual(["Vooraan Links"]);
+    expect((rows[1]?.["billing_lines"] as { group: string }[]).map((l) => l.group)).toEqual(["Vooraan Rechts", "Achteraan"]);
     expect(rows[0]?.["name"]).toBe("Onderhoud — Halfjaarlijks");
     expect(f.updates[0]?.["contract_id"]).toBe("c1");
   });

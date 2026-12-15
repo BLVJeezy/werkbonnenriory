@@ -23,7 +23,7 @@ export type ContractPdfData = {
   company: { name: string; vat: string; address?: string | null; kmRate?: number | null; profile?: CompanyProfile };
   customer: { name: string; address?: string | null; vatNumber?: string | null; email?: string | null };
   /** Een lijn met eigen repeatEvery/repeatUnit wijkt af van de frequentie van het contract. */
-  lines: (ContractLine & { repeatEvery?: number; repeatUnit?: string; group?: string })[];
+  lines: (ContractLine & { repeatEvery?: number; repeatUnit?: string })[];
   fallbackAmount?: number | null;
   signedName?: string | null;
   signedAt?: string | null;
