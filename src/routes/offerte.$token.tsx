@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { frequencyLabel, parseFrequency } from "@/lib/contract-frequency";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
@@ -74,6 +75,7 @@ function OfferteTekenen() {
             <li key={i} className="flex items-start gap-3 p-3">
               <span className="min-w-0 flex-1">
                 <span className="block font-bold">{title}</span>
+                {parseFrequency(`${l.repeatEvery ?? ""}-${l.repeatUnit ?? ""}`) && <span className="block text-xs font-semibold text-primary">Frequentie: {frequencyLabel(parseFrequency(`${l.repeatEvery}-${l.repeatUnit}`)!)}</span>}
                 {detail && <span className="mt-1 block whitespace-pre-line border-l-2 border-primary/40 pl-3 text-sm leading-snug text-muted-foreground">{detail}</span>}
                 <ProductPhotoGallery paths={l.photoPaths ?? []} title={title} urls={q.photoUrls} />
               </span>

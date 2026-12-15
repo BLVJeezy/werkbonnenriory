@@ -30,3 +30,17 @@ describe("createContractPdf", () => {
     expect(parsed.getPageCount()).toBeGreaterThanOrEqual(5);
   });
 });
+describe("createContractPdf met verschillende frequenties", () => {
+  it("maakt een geldig contract wanneer lijnen een eigen frequentie hebben", async () => {
+    const bytes = await createContractPdf({
+      number: "OFF-1", name: "Onderhoud", date: "2026-12-15", repeatEvery: 6, repeatUnit: "maand",
+      company: { name: "Riory BV", vat: "BE0840931404" },
+      customer: { name: "Klant" },
+      lines: [
+        { description: "Dakgoten", quantity: 1, unit: "st", unitPrice: 100, discount: 0, vatRate: 21 },
+        { description: "Regenput", quantity: 1, unit: "st", unitPrice: 250, discount: 0, vatRate: 21, repeatEvery: 1, repeatUnit: "jaar" },
+      ],
+    });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThanOrEqual(2);
+  });
+});

@@ -7,6 +7,7 @@ import { pdfTheme, themeLegalLine } from "./pdf-theme";
 import { appendTermsPdf } from "./terms-pdf";
 import { invoiceTaxGroups, type ContractLine } from "./contract-billing";
 import { repeatLabel, type RepeatUnit } from "./recurrence";
+import { frequencyLabel, splitByFrequency } from "./contract-frequency";
 
 export type ContractPdfData = {
   number?: string | null;
@@ -21,7 +22,8 @@ export type ContractPdfData = {
   description?: string | null;
   company: { name: string; vat: string; address?: string | null; kmRate?: number | null; profile?: CompanyProfile };
   customer: { name: string; address?: string | null; vatNumber?: string | null; email?: string | null };
-  lines: ContractLine[];
+  /** Een lijn met eigen repeatEvery/repeatUnit wijkt af van de frequentie van het contract. */
+  lines: (ContractLine & { repeatEvery?: number; repeatUnit?: string })[];
   fallbackAmount?: number | null;
   signedName?: string | null;
   signedAt?: string | null;
@@ -126,17 +128,24 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
   para(`Deze onderhoudsovereenkomst regelt de periodieke uitvoering van de hieronder beschreven werkzaamheden ("${d.name}") door Riory voor de Klant.`);
 
   const freq = repeatLabel(d.repeatEvery, d.repeatUnit, d.repeatOrdinal, d.repeatWeekday);
+  const schedules = splitByFrequency(d.lines, { every: d.repeatEvery, unit: d.repeatUnit });
+  const several = schedules.length > 1;
+  const period = `${d.startDate ? `, met eerste geplande beurt op ${fmtDate(d.startDate)}` : ""}${d.endDate ? ` tot en met ${fmtDate(d.endDate)}` : ""}`;
   heading("Artikel 2 - Te leveren diensten en frequentie");
-  para(`2.1. Frequentie: ${freq}${d.startDate ? `, met eerste geplande beurt op ${fmtDate(d.startDate)}` : ""}${d.endDate ? ` tot en met ${fmtDate(d.endDate)}` : ""}.`);
+  para(several
+    ? `2.1. Frequentie: elk onderdeel heeft zijn eigen frequentie, zoals hieronder per onderdeel vermeld${period}. Elke frequentie wordt afzonderlijk ingepland en per uitgevoerde beurt gefactureerd.`
+    : `2.1. Frequentie: ${several ? "" : schedules[0] && d.lines.length ? (schedules[0].every === d.repeatEvery && schedules[0].unit === d.repeatUnit ? freq : frequencyLabel(schedules[0])) : freq}${period}.`);
   if (d.description?.trim()) para(`Bijzondere afspraken en omschrijving:\n${d.description.trim()}`, 8.5, font, ink, 8);
 
-  const calcLines = d.lines.map((l) => ({
+  for (const schedule of schedules) {
+  const calcLines = schedule.lines.map((l) => ({
     ...l,
     netUnit: l.unitPrice * (1 - l.discount / 100),
     amount: r2(l.quantity * l.unitPrice * (1 - l.discount / 100)),
   }));
   if (calcLines.length > 0) {
-    ensure(48);
+    ensure(several ? 66 : 48);
+    if (several) { page.drawText(pr(frequencyLabel(schedule)), { x: M, y, size: 9.5, font: bold, color: ink }); y -= 18; }
     page.drawRectangle({ x: M, y: y - 6, width: W - 2 * M, height: 19, color: bar });
     page.drawText("Omschrijving", { x: M + 6, y, size: 8.5, font: bold, color: white });
     right("Aantal", W - M - 160, y, 8.5, bold, white);
@@ -164,7 +173,10 @@ export async function createContractPdf(d: ContractPdfData): Promise<Uint8Array>
     y -= 13;
     for (const g of groups) { right(`Btw ${g.rate}%:  ${money(g.vat)}`, W - M - 6, y, 8.5, font, muted); y -= 12; }
     right(`Totaal per beurt incl. btw:  ${money(r2(net + vat))}`, W - M - 6, y, 9.5, bold, orange);
-    y -= 14;
+    y -= several ? 22 : 14;
+  }
+  }
+  if (d.lines.length > 0) {
   } else if (d.fallbackAmount != null) {
     para(`Overeengekomen bedrag per beurt: ${money(Number(d.fallbackAmount))} excl. btw.`, 9, bold);
   }

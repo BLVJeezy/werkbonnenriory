@@ -315,6 +315,7 @@ async function renderQuotePdfBytes(supabase: any, q: any): Promise<Uint8Array> {
       unitPrice: Number(l.originalUnitPrice ?? l.unitPrice) || 0,
       discount: Number(l.discount) || 0,
       vatRate: ([0, 6, 12, 21].includes(Number(l.vatRate ?? q.vat_rate)) ? Number(l.vatRate ?? q.vat_rate) : 21) as 0 | 6 | 12 | 21,
+      ...(l.repeatEvery && l.repeatUnit ? { repeatEvery: l.repeatEvery, repeatUnit: l.repeatUnit } : {}),
     }));
     return createContractPdf({
       number: q.number,

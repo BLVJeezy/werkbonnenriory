@@ -30,7 +30,8 @@ import { quoteProductValues } from '@/lib/product-photos';
 import { QuoteSectionsManager, quoteSectionsQuery } from '@/components/QuoteSectionsManager';
 import { keepGroupsTogether, moveGroup, moveLine } from '@/lib/quote-line-order';
 import { PdfPreview } from '@/components/PdfPreview';
-import { REPEAT_PRESETS, type RepeatUnit } from "@/lib/recurrence";
+import { REPEAT_PRESETS, repeatLabel, type RepeatUnit } from "@/lib/recurrence";
+import { frequencyKey, frequencyLabel, parseFrequency, splitByFrequency } from '@/lib/contract-frequency';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ownSettings } from "@/lib/tenant-settings";
 
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/_authenticated/offertes")({
   component: Offertes,
 });
 
-type Line = { group?: string | undefined; title: string; detail: string; quantity: string; unit: string; unitPrice: string; discount: string; optional: boolean; photoPaths?: string[] };
+type Line = { group?: string | undefined; title: string; detail: string; quantity: string; unit: string; unitPrice: string; discount: string; optional: boolean; photoPaths?: string[]; freq?: string };
 const emptyLine: Line = { title: "", detail: "", quantity: "1", unit: "st", unitPrice: "", discount: "0", optional: false };
 /** What the customer will read under this line in the PDF and on the signing page; "" without a real discount. */
 const lineDiscountText = (l: Line) => discountLabel(quoteLine("", Number(l.quantity) || 1, l.unit || "st", Number(l.unitPrice.replace(",", ".")) || 0, Number(l.discount.replace(",", ".")) || 0), euro);
@@ -149,14 +150,27 @@ function Offertes() {
     setCustomTitle("");
   }
   const refresh = () => qc.invalidateQueries({ queryKey: ["quotes"] });
+  /** Een eigen frequentie hoort alleen bij een contractvoorstel; anders volgt de lijn het voorstel. */
+  const lineRepeat = (l: Line) => { const f = kind === "contract" ? parseFrequency(l.freq) : null; return f ? { repeatEvery: f.every, repeatUnit: f.unit } : {}; };
+  const frequencyOptions = (current: string | undefined) => {
+    const own = parseFrequency(current);
+    return <>
+      <option value="">Zoals het contract ({repeatLabel(Number(contractEvery) || 6, contractUnit)})</option>
+      {REPEAT_PRESETS.map((p) => <option key={p.label} value={`${p.every}-${p.unit}`}>{p.label}</option>)}
+      {own && !REPEAT_PRESETS.some((p) => p.every === own.every && p.unit === own.unit) && <option value={frequencyKey(own)}>{frequencyLabel(own)}</option>}
+    </>;
+  };
+  const freqSelect = "h-9 max-w-full rounded-md border bg-background px-2 text-sm text-foreground";
 
   const parsedLines: InvoiceLine[] = [
     ...keepGroupsTogether(lines)
       .filter((l) => lineText(l))
-      .map((l) => ({ ...quoteLine(lineText(l), Number(l.quantity) || 1, l.unit || "st", Number(l.unitPrice.replace(",", ".")) || 0, Number(l.discount.replace(",", ".")) || 0), optional: l.optional, photoPaths: l.photoPaths ?? [], ...(l.group ? { group: l.group } : {}) })),
+      .map((l) => ({ ...quoteLine(lineText(l), Number(l.quantity) || 1, l.unit || "st", Number(l.unitPrice.replace(",", ".")) || 0, Number(l.discount.replace(",", ".")) || 0), optional: l.optional, photoPaths: l.photoPaths ?? [], ...(l.group ? { group: l.group } : {}), ...lineRepeat(l) })),
     ...(kmOn && km ? [quoteLine(`Verplaatsing heen en terug (${km} km)`, km, "km", kmRate)] : []),
   ];
   const totals = quoteTotals(parsedLines, Number(vatRate));
+  const contractFrequency = { every: Number(contractEvery) || 6, unit: contractUnit };
+  const frequencyGroups = kind === "contract" ? splitByFrequency(parsedLines.filter((l) => !l.optional), contractFrequency) : [];
   const optionsTotals = quoteOptionsTotals(parsedLines, Number(vatRate));
 
   const siteAddressText = () => formatAddress({ street: siteStreet || null, house_number: siteHouseNumber || null, postal_code: sitePostalCode || null, city: siteCity || null });
@@ -219,7 +233,7 @@ function Offertes() {
     setKm(kmLine ? kmLine.quantity : null);
     const ls = all.filter((l) => l.unit !== "km").map((l) => {
       const t = splitLineText(l.description);
-      return { group: l.group ?? undefined, title: t.title, detail: t.detail ?? "", quantity: String(l.quantity), unit: l.unit, unitPrice: String(l.originalUnitPrice ?? l.unitPrice), discount: String(l.discount ?? 0), optional: !!l.optional, photoPaths: l.photoPaths ?? [] };
+      return { group: l.group ?? undefined, title: t.title, detail: t.detail ?? "", quantity: String(l.quantity), unit: l.unit, unitPrice: String(l.originalUnitPrice ?? l.unitPrice), discount: String(l.discount ?? 0), optional: !!l.optional, photoPaths: l.photoPaths ?? [], freq: l.repeatEvery && l.repeatUnit ? `${l.repeatEvery}-${l.repeatUnit}` : "" };
     });
     setLines(ls.length ? keepGroupsTogether(ls) : [{ ...emptyLine }]);
     setShowForm(true);
@@ -376,6 +390,12 @@ function Offertes() {
                 <Label htmlFor="q-ct-end">Einde contract (optioneel)</Label>
                 <Input id="q-ct-end" type="date" value={contractEndDate} onChange={(e) => setContractEndDate(e.target.value)} />
               </div>
+              <p className="text-xs text-muted-foreground sm:col-span-3">Dit is de frequentie van het contract. Bij elke titel of lijn kun je hieronder een andere frequentie kiezen; na akkoord wordt elke frequentie apart ingepland en per beurt gefactureerd.</p>
+              {frequencyGroups.length > 1 && (
+                <ul className="text-sm sm:col-span-3" aria-label="Frequenties in dit voorstel">
+                  {frequencyGroups.map((g) => <li key={frequencyKey(g)}><span className="font-bold">{frequencyLabel(g)}</span>: {g.lines.length} lijn{g.lines.length === 1 ? "" : "en"} · {euro(g.lines.reduce((s, x) => s + x.amount, 0))} per beurt excl. btw</li>)}
+                </ul>
+              )}
               <p className="text-xs text-muted-foreground sm:col-span-3">De PDF wordt automatisch opgemaakt als waterdichte onderhoudsovereenkomst in Riory-huisstijl met opzegvergoedingen en algemene voorwaarden. Bij ondertekening door de klant wordt het contract automatisch aangemaakt.</p>
             </div>
           )}
@@ -459,6 +479,16 @@ function Offertes() {
               {l.group && l.group !== lines[i - 1]?.group && (
                 <div className="mt-2 flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-primary-foreground">
                   <span className="min-w-0 flex-1 break-words text-sm font-black uppercase">{l.group}</span>
+                  {kind === "contract" && (() => {
+                    const own = lines.filter((x) => x.group === l.group).map((x) => x.freq ?? "");
+                    const shared = own.every((f) => f === own[0]) ? own[0] ?? "" : "__mixed";
+                    return (
+                      <select aria-label={`Frequentie titel ${l.group}`} className={freqSelect} value={shared} onChange={(e) => { const v = e.target.value; if (v !== "__mixed") setLines((ls) => ls.map((x) => (x.group === l.group ? { ...x, freq: v } : x))); }}>
+                        {shared === "__mixed" && <option value="__mixed">Verschillend per lijn</option>}
+                        {frequencyOptions(shared)}
+                      </select>
+                    );
+                  })()}
                   <Button type="button" size="sm" variant="secondary" aria-label={`Titel ${l.group} omhoog`} title="Titel omhoog" disabled={moveGroup(lines, l.group, -1) === lines} onClick={() => setLines((ls) => moveGroup(ls, l.group as string, -1))}>↑</Button>
                   <Button type="button" size="sm" variant="secondary" aria-label={`Titel ${l.group} omlaag`} title="Titel omlaag" disabled={moveGroup(lines, l.group, 1) === lines} onClick={() => setLines((ls) => moveGroup(ls, l.group as string, 1))}>↓</Button>
                   <Button type="button" size="sm" variant="secondary" onClick={() => setLines((ls) => { const last = ls.map((x) => x.group).lastIndexOf(l.group); const n = [...ls]; n.splice(last + 1, 0, { ...emptyLine, group: l.group }); return n; })}>+ Lijn</Button>
@@ -480,6 +510,14 @@ function Offertes() {
                 {lineDiscountText(l) && <p className="text-xs font-semibold text-primary">{lineDiscountText(l)}</p>}
                 <Textarea placeholder="Lange omschrijving (optioneel, als bijvoegsel onder de productnaam)" rows={Math.min(8, Math.max(2, l.detail.split("\n").length))} className="min-h-10 text-sm" value={l.detail} onChange={(e) => setLine(i, { detail: e.target.value })} aria-label="Lange omschrijving" />
                 <ProductPhotoGallery paths={l.photoPaths ?? []} title={l.title} />
+                {kind === "contract" && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <Label htmlFor={`quote-freq-${i}`} className="text-xs">Frequentie</Label>
+                    <select id={`quote-freq-${i}`} aria-label={`Frequentie lijn ${i + 1}`} className={freqSelect} value={l.freq ?? ""} onChange={(e) => setLine(i, { freq: e.target.value })}>
+                      {frequencyOptions(l.freq)}
+                    </select>
+                  </div>
+                )}
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={l.optional} onChange={(e) => setLine(i, { optional: e.target.checked })} />
                   Optie — de klant kan deze lijn meenemen, maar hij telt niet mee in het totaal
