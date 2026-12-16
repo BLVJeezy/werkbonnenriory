@@ -77,12 +77,14 @@ export function TaskActions({ id, address, phone, contactPhone, contactName, run
   }
 
   async function toggle() {
+    if (busy) return;
     setBusy(true);
     const { error } = runningEntryId
       ? await supabase.from("time_entries").update({ ended_at: new Date().toISOString() }).eq("id", runningEntryId)
       : await supabase.from("time_entries").insert({ work_order_id: id });
     setBusy(false);
-    if (error) {
+    // 23505 = de klok liep al (bv. gestart op een ander toestel); dan volstaat verversen.
+    if (error && error.code !== "23505") {
       toast.error(error.message);
       return;
     }

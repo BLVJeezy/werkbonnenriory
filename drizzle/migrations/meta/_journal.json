@@ -1478,6 +1478,13 @@
       "when": 1797368669589,
       "tag": "0210_company_settings_step1",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1797434521355,
+      "tag": "0211_single_open_time_entry",
+      "breakpoints": true
     }
   ]
 }

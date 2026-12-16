@@ -121,6 +121,9 @@ function Detail() {
   const makeBestek = useServerFn(bestekFromWorkOrder);
   const removePayment = useServerFn(removeWorkOrderPayment);
   const [removingPayment,setRemovingPayment] = useState(false);
+  const [timerBusy, setTimerBusy] = useState(false);
+  const [timeToDelete, setTimeToDelete] = useState<string | null>(null);
+  const [timeBusy, setTimeBusy] = useState(false);
   const [payAsk, setPayAsk] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [kmTried, setKmTried] = useState<string | null>(null);
@@ -204,11 +207,25 @@ function Detail() {
   }
 
   async function toggleTimer() {
-    if (running) {
-      await supabase.from("time_entries").update({ ended_at: new Date().toISOString() }).eq("id", running.id);
-    } else {
-      await supabase.from("time_entries").insert({ work_order_id: id });
-    }
+    // Eén tik tegelijk: een tweede tik terwijl de eerste nog onderweg is, startte vroeger een tweede klok.
+    if (timerBusy) return;
+    setTimerBusy(true);
+    const { error } = running
+      ? await supabase.from("time_entries").update({ ended_at: new Date().toISOString() }).eq("id", running.id)
+      : await supabase.from("time_entries").insert({ work_order_id: id });
+    // 23505 = de klok liep al (bv. gestart op een ander toestel); dan volstaat verversen.
+    if (error && error.code !== "23505") toast.error(running ? "Tijd stoppen is niet gelukt. Probeer opnieuw." : "Tijd starten is niet gelukt. Probeer opnieuw.");
+    await refresh();
+    setTimerBusy(false);
+  }
+
+  async function deleteTime(entryId: string) {
+    setTimeBusy(true);
+    const { data: gone, error } = await supabase.from("time_entries").delete().eq("id", entryId).select("id");
+    setTimeBusy(false);
+    setTimeToDelete(null);
+    if (error || !gone?.length) toast.error("Deze tijdregistratie kon niet verwijderd worden.");
+    else toast.success("Tijdregistratie verwijderd");
     refresh();
   }
 
@@ -453,7 +470,7 @@ function Detail() {
         <div className="flex flex-wrap items-center gap-4">
           <div className="font-mono text-4xl font-semibold tabular-nums">{formatDuration(total)}</div>
           {!locked && (
-            <Button size="lg" variant={running ? "destructive" : "default"} onClick={toggleTimer} className="min-h-12 min-w-36 text-lg font-semibold">
+            <Button size="lg" variant={running ? "destructive" : "default"} disabled={timerBusy} onClick={toggleTimer} className="min-h-12 min-w-36 text-lg font-semibold">
               {running ? "■ Stop" : "▶ Start"}
             </Button>
           )}
@@ -497,17 +514,20 @@ function Detail() {
                   }}
                 />
                 <span className="text-muted-foreground">({formatDuration(totalSeconds([t], now))})</span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={async () => {
-                    if (!confirm("Deze tijdregistratie verwijderen?")) return;
-                    await supabase.from("time_entries").delete().eq("id", t.id);
-                    refresh();
-                  }}
-                >
-                  ✕
-                </Button>
+                {timeToDelete === t.id ? (
+                  <span className="flex flex-wrap items-center gap-2 font-sans">
+                    <Button size="sm" variant="destructive" className="min-h-11 sm:min-h-8" disabled={timeBusy} onClick={() => deleteTime(t.id)}>
+                      Ja, verwijderen
+                    </Button>
+                    <Button size="sm" variant="outline" className="min-h-11 sm:min-h-8" disabled={timeBusy} onClick={() => setTimeToDelete(null)}>
+                      Annuleren
+                    </Button>
+                  </span>
+                ) : (
+                  <Button size="sm" variant="outline" className="min-h-11 font-sans text-destructive sm:min-h-8" onClick={() => setTimeToDelete(t.id)}>
+                    Verwijderen
+                  </Button>
+                )}
               </div>
             ))}
             <Button
