@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import step1 from "../../drizzle/migrations/0210_company_settings_step1.sql?raw";
-import lock from "../../drizzle/pending/settings_admin_only_lock.sql?raw";
+import lock from "../../drizzle/migrations/0217_settings_admin_only_lock.sql?raw";
 
 /** De echte migratie op een minimale testdatabase: wie geen beheerder is, krijgt alleen wat zijn scherm nodig heeft. */
 const T = "00000000-0000-4000-8000-000000000001", OTHER = "00000000-0000-4000-8000-000000000002";

@@ -10,7 +10,9 @@ export const generateNewsletter = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) => {
     const { data: admin, error } = await context.supabase.rpc('is_admin_or_marketing');
     if (error || !admin) throw new Error('Alleen de beheerder kan nieuwsbrieven genereren.');
-    const { data: settings, error: settingsError } = await ownSettings(context.supabase.from('settings').select('newsletter_ai_denial')).single();
+    // Marketing leest of wijzigt de bedrijfsinstellingen niet rechtstreeks; na de rolcontrole hierboven gebeurt dat op de server, binnen het eigen bedrijf.
+    const db = await (await import('./tenant.server')).adminDbForUser(context.userId);
+    const { data: settings, error: settingsError } = await ownSettings(db.from('settings').select('newsletter_ai_denial')).single();
     if (settingsError) throw new Error('AI-toegang kon niet gecontroleerd worden.');
     if (settings?.newsletter_ai_denial) {
       const blocked = settings.newsletter_ai_denial as { message?: string };
@@ -26,7 +28,7 @@ export const generateNewsletter = createServerFn({ method: 'POST' })
         const body = await response.clone().json().catch(() => null);
         failure = newsletterAiError(body, response.status);
         if (failure.providerDenied) {
-          const { error: persistError } = await ownSettings(context.supabase.from('settings').update({ newsletter_ai_denial: { message: failure.message, status: 403, at: new Date().toISOString() } }));
+          const { error: persistError } = await ownSettings(db.from('settings').update({ newsletter_ai_denial: { message: failure.message, status: 403, at: new Date().toISOString() } }));
           if (persistError) throw new Error('AI-toegang geweigerd; blokkering kon niet bewaard worden.');
         }
       });
@@ -37,7 +39,7 @@ export const generateNewsletter = createServerFn({ method: 'POST' })
         if (!res.ok || !b64) {
           const f = newsletterAiError(body, res.status);
           imageError = `Afbeelding niet gemaakt: ${f.message}`;
-          if (f.providerDenied) await ownSettings(context.supabase.from('settings').update({ newsletter_ai_denial: { message: f.message, status: 403, at: new Date().toISOString() } }));
+          if (f.providerDenied) await ownSettings(db.from('settings').update({ newsletter_ai_denial: { message: f.message, status: 403, at: new Date().toISOString() } }));
         } else {
           const name = `${crypto.randomUUID()}.png`;
           const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
