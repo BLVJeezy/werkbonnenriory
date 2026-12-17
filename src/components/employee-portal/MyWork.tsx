@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Bell, CalendarClock, CalendarDays, Camera, ChevronRight, Clock, FolderOpen, Mail, Timer, Users } from "lucide-react";
+import { Bell, CalendarClock, CalendarDays, Camera, ChevronRight, Clock, FolderOpen, Gift, Mail, Timer, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { clockMyself, getMyHoursWindow, getMyWork } from "@/lib/employee-portal.
 import { useEmployeeCrews, usePortalSections } from "@/lib/use-role";
 import { PortalNotice, PortalShell, errorText, portalKeys, timeOf, usePortalNow } from "./shared";
 
-function Tile({ to, icon, title, text }: { to: "/kalender" | "/planning" | "/meldingen" | "/mijn-uren" | "/mijn-documenten" | "/nieuwsbrieven" | "/klanten" | "/fotos"; icon: ReactNode; title: string; text: string }) {
+function Tile({ to, icon, title, text }: { to: "/kalender" | "/planning" | "/meldingen" | "/mijn-uren" | "/mijn-documenten" | "/rondbrengen" | "/nieuwsbrieven" | "/klanten" | "/fotos"; icon: ReactNode; title: string; text: string }) {
   return (
     <Link to={to} className="grid min-h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border bg-card p-4 transition-colors hover:border-primary">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">{icon}</span>
@@ -110,6 +110,7 @@ export function MyWork() {
         <Tile to="/meldingen" icon={<Bell className="size-5" />} title="Meldingen" text="Herinneringen uit de agenda en wat je al gelezen hebt" />
         <Tile to="/mijn-uren" icon={<Timer className="size-5" />} title="Mijn uren" text="Je in- en uittikken per dag en per maand" />
         <Tile to="/mijn-documenten" icon={<FolderOpen className="size-5" />} title="Mijn documenten" text="Je contract en de documenten die met jou gedeeld zijn" />
+        <Tile to="/rondbrengen" icon={<Gift className="size-5" />} title="Rondbrengen" text="Lijsten die jij rondbrengt: route openen en afvinken" />
       </nav>
 
       {!sections.tasks && (

@@ -49,6 +49,7 @@ import { Route as AuthenticatedPlanningRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedPloegproductenRouteImport } from './routes/_authenticated/ploegproducten'
 import { Route as AuthenticatedPloegvoorraadRouteImport } from './routes/_authenticated/ploegvoorraad'
 import { Route as AuthenticatedProductenRouteImport } from './routes/_authenticated/producten'
+import { Route as AuthenticatedRondbrengenRouteImport } from './routes/_authenticated/rondbrengen'
 import { Route as AuthenticatedSyndiciRouteImport } from './routes/_authenticated/syndici'
 import { Route as AuthenticatedTikklokBeheerRouteImport } from './routes/_authenticated/tikklok-beheer'
 import { Route as BedrijvenIndexRouteImport } from './routes/bedrijven.index'
@@ -307,6 +308,12 @@ const AuthenticatedProductenRoute = AuthenticatedProductenRouteImport.update({
   path: '/producten',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedRondbrengenRoute =
+  AuthenticatedRondbrengenRouteImport.update({
+    id: '/rondbrengen',
+    path: '/rondbrengen',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSyndiciRoute = AuthenticatedSyndiciRouteImport.update({
   id: '/syndici',
   path: '/syndici',
@@ -590,6 +597,7 @@ export interface FileRoutesByFullPath {
   '/ploegproducten': typeof AuthenticatedPloegproductenRoute
   '/ploegvoorraad': typeof AuthenticatedPloegvoorraadRoute
   '/producten': typeof AuthenticatedProductenRoute
+  '/rondbrengen': typeof AuthenticatedRondbrengenRoute
   '/syndici': typeof AuthenticatedSyndiciRoute
   '/tikklok-beheer': typeof AuthenticatedTikklokBeheerRoute
   '/bedrijven/$companyId': typeof BedrijvenCompanyIdRouteWithChildren
@@ -673,6 +681,7 @@ export interface FileRoutesByTo {
   '/ploegproducten': typeof AuthenticatedPloegproductenRoute
   '/ploegvoorraad': typeof AuthenticatedPloegvoorraadRoute
   '/producten': typeof AuthenticatedProductenRoute
+  '/rondbrengen': typeof AuthenticatedRondbrengenRoute
   '/syndici': typeof AuthenticatedSyndiciRoute
   '/tikklok-beheer': typeof AuthenticatedTikklokBeheerRoute
   '/document/$token': typeof DocumentTokenRoute
@@ -758,6 +767,7 @@ export interface FileRoutesById {
   '/_authenticated/ploegproducten': typeof AuthenticatedPloegproductenRoute
   '/_authenticated/ploegvoorraad': typeof AuthenticatedPloegvoorraadRoute
   '/_authenticated/producten': typeof AuthenticatedProductenRoute
+  '/_authenticated/rondbrengen': typeof AuthenticatedRondbrengenRoute
   '/_authenticated/syndici': typeof AuthenticatedSyndiciRoute
   '/_authenticated/tikklok-beheer': typeof AuthenticatedTikklokBeheerRoute
   '/bedrijven/$companyId': typeof BedrijvenCompanyIdRouteWithChildren
@@ -844,6 +854,7 @@ export interface FileRouteTypes {
     | '/ploegproducten'
     | '/ploegvoorraad'
     | '/producten'
+    | '/rondbrengen'
     | '/syndici'
     | '/tikklok-beheer'
     | '/bedrijven/$companyId'
@@ -927,6 +938,7 @@ export interface FileRouteTypes {
     | '/ploegproducten'
     | '/ploegvoorraad'
     | '/producten'
+    | '/rondbrengen'
     | '/syndici'
     | '/tikklok-beheer'
     | '/document/$token'
@@ -1011,6 +1023,7 @@ export interface FileRouteTypes {
     | '/_authenticated/ploegproducten'
     | '/_authenticated/ploegvoorraad'
     | '/_authenticated/producten'
+    | '/_authenticated/rondbrengen'
     | '/_authenticated/syndici'
     | '/_authenticated/tikklok-beheer'
     | '/bedrijven/$companyId'
@@ -1379,6 +1392,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProductenRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/rondbrengen': {
+      id: '/_authenticated/rondbrengen'
+      path: '/rondbrengen'
+      fullPath: '/rondbrengen'
+      preLoaderRoute: typeof AuthenticatedRondbrengenRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/syndici': {
       id: '/_authenticated/syndici'
       path: '/syndici'
@@ -1714,6 +1734,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPloegproductenRoute: typeof AuthenticatedPloegproductenRoute
   AuthenticatedPloegvoorraadRoute: typeof AuthenticatedPloegvoorraadRoute
   AuthenticatedProductenRoute: typeof AuthenticatedProductenRoute
+  AuthenticatedRondbrengenRoute: typeof AuthenticatedRondbrengenRoute
   AuthenticatedSyndiciRoute: typeof AuthenticatedSyndiciRoute
   AuthenticatedTikklokBeheerRoute: typeof AuthenticatedTikklokBeheerRoute
   AuthenticatedAankoopfacturenIdRoute: typeof AuthenticatedAankoopfacturenIdRoute
@@ -1753,6 +1774,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPloegproductenRoute: AuthenticatedPloegproductenRoute,
   AuthenticatedPloegvoorraadRoute: AuthenticatedPloegvoorraadRoute,
   AuthenticatedProductenRoute: AuthenticatedProductenRoute,
+  AuthenticatedRondbrengenRoute: AuthenticatedRondbrengenRoute,
   AuthenticatedSyndiciRoute: AuthenticatedSyndiciRoute,
   AuthenticatedTikklokBeheerRoute: AuthenticatedTikklokBeheerRoute,
   AuthenticatedAankoopfacturenIdRoute: AuthenticatedAankoopfacturenIdRoute,

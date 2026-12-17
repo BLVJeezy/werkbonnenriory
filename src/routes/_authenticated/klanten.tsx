@@ -1,4 +1,5 @@
 import { SearchableSelect } from "@/components/SearchableSelect";
+import { RondbrengAssign } from "@/components/RondbrengAssign";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { LoaderCircle, Search } from "lucide-react";
@@ -349,6 +350,7 @@ function Klanten() {
   const [categoryFilter, setCategoryFilter] = useState<CustomerCategoryFilter>("all");
   const [syndicusFilter, setSyndicusFilter] = useState<string>("");
   const [bulkCategory, setBulkCategory] = useState<string>("");
+  const [roundOpen, setRoundOpen] = useState(false);
   const [sectorsDialogOpen, setSectorsDialogOpen] = useState(false);
   const [vmeDialog, setVmeDialog] = useState<{
     ids: string[];
@@ -925,10 +927,12 @@ function Klanten() {
               </div>
             )}
             <Button size="sm" variant={assignOpen ? "secondary" : "default"} onClick={() => setAssignOpen((o) => !o)}>Syndicus toewijzen</Button>
+            {isAdmin && <Button size="sm" variant={roundOpen ? "secondary" : "outline"} onClick={() => { setRoundOpen((o) => !o); setAssignOpen(false); }}>Rondbrenglijst</Button>}
             <Button size="sm" variant="outline" onClick={exportSelectionCsv}>Selectie als CSV</Button>
             <Button size="sm" variant="outline" onClick={exportSelectionXlsx}>Selectie als Excel</Button>
             <Button size="sm" variant="ghost" onClick={() => { setSel(new Set()); setAssignOpen(false); }}>Selectie wissen</Button>
           </div>
+          {roundOpen && isAdmin && <RondbrengAssign customerIds={[...sel]} onDone={() => setRoundOpen(false)} />}
           {assignOpen && (
             <div className="mt-3 space-y-2 rounded-md border border-primary/40 bg-primary/5 p-3">
               <div className="text-xs text-muted-foreground">Kies een syndicus van de contactfiches — dan gaan adres, btw-nummer, telefoon en e-mailadressen mee — of typ een nieuwe naam.</div>

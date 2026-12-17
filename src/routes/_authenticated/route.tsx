@@ -1,5 +1,6 @@
 import { useCompanyIdentity } from "@/lib/use-company-identity";
 import { SavingsQuarterAlert } from "@/components/SavingsQuarterAlert";
+import { Gift } from "lucide-react";
 import { createFileRoute, Link, Outlet, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -90,6 +91,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/meldingen", group: "Mijn werk", label: "Meldingen" },
   { prefix: "/mijn-uren", group: "Mijn werk", label: "Mijn uren" },
   { prefix: "/mijn-documenten", group: "Mijn werk", label: "Mijn documenten" },
+  { prefix: "/rondbrengen", group: "Mijn werk", label: "Rondbrengen" },
   { prefix: "/planning", group: "Mijn werk", label: "Planning" },
   { prefix: "/dashboard", group: "Overzicht", label: "Dashboard" },
   { prefix: "/kalender", group: "Overzicht", label: "Kalender" },
@@ -247,6 +249,10 @@ function Layout() {
                 <FolderOpen className="h-4 w-4 shrink-0" />
                 {navLabel("Mijn documenten", isMobile)}
               </Link>
+              <Link to="/rondbrengen" className={navCls} activeProps={active} title="Rondbrengen">
+                <Gift className="h-4 w-4 shrink-0" />
+                {navLabel("Rondbrengen", isMobile)}
+              </Link>
             </>
           )}
           {(sections.tasks || !sections.personal) && groupTitle(sections.personal ? "Taken" : "Overzicht", isMobile)}
@@ -294,6 +300,12 @@ function Layout() {
                 <Users className="h-4 w-4 shrink-0" />
                 {navLabel("Klanten", isMobile)}
               </Link>
+              {role === "admin" && (
+                <Link to="/rondbrengen" className={navCls} activeProps={active} title="Rondbrengen">
+                  <Gift className="h-4 w-4 shrink-0" />
+                  {navLabel("Rondbrengen", isMobile)}
+                </Link>
+              )}
               {shown("/fotos") && (
                 <Link to="/fotos" className={navCls} activeProps={active} title="Foto's">
                   <Camera className="h-4 w-4 shrink-0" />

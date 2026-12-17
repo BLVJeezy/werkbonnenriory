@@ -1520,6 +1520,123 @@ export type Database = {
           },
         ]
       }
+      delivery_rounds: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          employee_id: string | null
+          id: string
+          name: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string | null
+          id?: string
+          name: string
+          tenant_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          employee_id?: string | null
+          id?: string
+          name?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "delivery_rounds_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "tk_employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "delivery_rounds_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      delivery_stops: {
+        Row: {
+          city: string | null
+          created_at: string
+          customer_id: string | null
+          customer_name: string
+          done_at: string | null
+          done_by: string | null
+          house_number: string | null
+          id: string
+          note: string | null
+          postal_code: string | null
+          round_id: string
+          status: string
+          street: string | null
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          city?: string | null
+          created_at?: string
+          customer_id?: string | null
+          customer_name: string
+          done_at?: string | null
+          done_by?: string | null
+          house_number?: string | null
+          id?: string
+          note?: string | null
+          postal_code?: string | null
+          round_id: string
+          status?: string
+          street?: string | null
+          tenant_id: string
+        }
+        Update: {
+          city?: string | null
+          created_at?: string
+          customer_id?: string | null
+          customer_name?: string
+          done_at?: string | null
+          done_by?: string | null
+          house_number?: string | null
+          id?: string
+          note?: string | null
+          postal_code?: string | null
+          round_id?: string
+          status?: string
+          street?: string | null
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "delivery_stops_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "delivery_stops_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "delivery_rounds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "delivery_stops_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       document_deliveries: {
         Row: {
           created_at: string
@@ -7582,6 +7699,19 @@ export type Database = {
       default_tenant_id: { Args: Record<PropertyKey, never>; Returns: string }
       delete_unsent_invoice: {
         Args: { _invoice_id: string }
+        Returns: undefined
+      }
+      delivery_round_save: {
+        Args: {
+          _customers: string[]
+          _employee: string
+          _name: string
+          _round: string
+        }
+        Returns: string
+      }
+      delivery_stop_report: {
+        Args: { _note: string; _status: string; _stop: string }
         Returns: undefined
       }
       ensure_approved_quote_task: { Args: { p_id: string }; Returns: string }
