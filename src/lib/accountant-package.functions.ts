@@ -2,7 +2,7 @@ import { companyProfile } from "./company-profile";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { WERKBON_MAIL_SCOPES } from "@/lib/outlook-scopes";
-import { INVOICE_MAILBOX_KEY, INVOICE_MAILBOX_ADDRESS, assertInvoiceMailbox } from "@/lib/mail-senders";
+import { INVOICE_MAILBOX_KEY, assertInvoiceMailbox } from "@/lib/mail-senders";
 import { accountantWarnings, attachmentBatches, monthsInPeriod, normalizePeriod, periodLabel, periodSlug, ublFilename } from "@/lib/accountant-package";
 import { depreciationByYear, depreciationSchedule, missingDeprParams } from "@/lib/finance";
 import { statements, trialBalance, isBalanced } from "@/lib/boekhouding";
@@ -30,7 +30,10 @@ async function fetchAll(q: (from: number, to: number) => any) {
 /** Everything the accountant mails need for one chosen period. onlyNew limits the UBL mail to documents never sent to the accountant before. */
 async function loadPeriod(ctx: Ctx, from: string, to: string, onlyNew: boolean) {
   const { supabase, userId } = ctx;
-  const { data: companies } = await supabase.from("companies").select("id,name").eq("user_id", userId).ilike("name", "Riory BV");
+  const { data: tenants, error: tenantError } = await supabase.rpc("my_tenant");
+  if (tenantError) throw new Error("Bedrijfsinstellingen konden niet geladen worden.");
+  const bookkeeping = !(tenants?.[0]?.locked_modules ?? []).includes("boekhouding");
+  const { data: companies } = bookkeeping ? await supabase.from("companies").select("id,name").eq("user_id", userId).ilike("name", "Riory BV") : { data: [] };
   const company = companies?.[0] ?? null;
   const c = company?.id;
   const docQ = (table: string, dateCol: string) => (a: number, b: number) => {
@@ -58,7 +61,7 @@ async function loadPeriod(ctx: Ctx, from: string, to: string, onlyNew: boolean) 
   const docNumbers = new Set(refs.filter((r: any) => ["aankoop", "verkoop", "divers"].includes(r.journal) && !["bank", "bank-part", "wacht"].includes(r.source) && r.reference).map((r: any) => String(r.reference).trim()));
   const monthMap = new Map(months.map((m: any) => [String(m.month).slice(0, 7), m]));
   const periodLines = posted.filter((l: any) => l.entry_date >= from && l.entry_date <= to);
-  const warnings = accountantWarnings({
+  const warnings = bookkeeping ? accountantWarnings({
     purchasesToCheck: purchases.filter((p: any) => p.status === "te_controleren").length,
     salesUnsent: sales.filter((s: any) => !s.sent_at).length,
     financeToReview: finInv.filter((i: any) => i.review_status === "te_beoordelen").length,
@@ -68,9 +71,9 @@ async function loadPeriod(ctx: Ctx, from: string, to: string, onlyNew: boolean) 
     investmentsIncomplete: invs.filter((i: any) => missingDeprParams(i).length).map((i: any) => i.name),
     journalLines: periodLines.length,
     trialDiff: isBalanced(periodLines).diff,
-  });
-  if (!c) warnings.unshift("Er is nog geen bedrijf ingesteld in Boekhouding.");
-  return { company, sales, purchases, bank, invs, accounts, tb, periodLines, warnings };
+  }) : [];
+  if (bookkeeping && !c) warnings.unshift("Er is nog geen bedrijf ingesteld in Boekhouding.");
+  return { company, sales, purchases, bank, invs, accounts, tb, periodLines, warnings, bookkeeping };
 }
 
 /** How many documents of the period were already sent to the accountant (for the checkbox explanation). */
@@ -89,24 +92,26 @@ export const checkAccountantPackage = createServerFn({ method: "POST" })
     await assertAdmin(context);
     const d = await loadPeriod(context, data.from, data.to, data.onlyNew);
     const alreadySent = await alreadySentCount(context, data.from, data.to);
-    return { from: data.from, to: data.to, onlyNew: data.onlyNew, warnings: d.warnings, sales: d.sales.length, purchases: d.purchases.length, alreadySent };
+    return { from: data.from, to: data.to, onlyNew: data.onlyNew, warnings: d.warnings, bookkeeping: d.bookkeeping, sales: d.sales.length, purchases: d.purchases.length, alreadySent };
   });
 
 const b64 = (s: string) => { const u = new TextEncoder().encode(s); let o = ""; for (let i = 0; i < u.length; i += 8192) o += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(o); };
 const file = (name: string, contentType: string, contentBytes: string) => ({ "@odata.type": "#microsoft.graph.fileAttachment", name, contentType, contentBytes });
 
 async function mailer(userId: string) {
+  const { expectedTenantMailbox } = await import("./tenant-mailbox.server");
+  const address = await expectedTenantMailbox(userId, "invoice");
   const { getConnectionKeyForUser } = await import("@/lib/appUserConnections.server");
   const admins = await (await import("./tenant.server")).tenantAdmins({ userId });
   let key: string | null = null;
   for (const a of admins ?? []) { key = await getConnectionKeyForUser(a.user_id, INVOICE_MAILBOX_KEY); if (key) break; }
-  if (!key) throw new Error(`Koppel eerst de mailbox ${INVOICE_MAILBOX_ADDRESS}`);
+  if (!key) throw new Error(`Koppel eerst de mailbox ${address}`);
   const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
   const base = { gatewayBaseUrl: "https://connector-gateway.lovable.dev", connectionAPIKey: key, connectorId: "microsoft_outlook", requiredScopes: WERKBON_MAIL_SCOPES };
   const profile = await callAsAppUser({ ...base, path: "/me?$select=mail,userPrincipalName" });
-  if (await appUserReconnectRequired(profile)) throw new Error(`Koppel de mailbox ${INVOICE_MAILBOX_ADDRESS} opnieuw`);
+  if (await appUserReconnectRequired(profile)) throw new Error(`Koppel de mailbox ${address} opnieuw`);
   if (!profile.ok) throw new Error(`Mailbox controleren mislukt [${profile.status}]: ${await profile.text()}`);
-  assertInvoiceMailbox(await profile.json());
+  assertInvoiceMailbox(await profile.json(), address);
   return async (to: string, subject: string, content: string, attachments: unknown[]) => {
     if (new TextEncoder().encode(JSON.stringify(attachments)).length > 2_500_000) {
       // Large UBL keeps the original PDF: upload to an Outlook draft in chunks, then send once.
@@ -133,7 +138,7 @@ async function mailer(userId: string) {
       return;
     }
     const res = await callAsAppUser({ ...base, path: "/me/sendMail", init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: { subject, body: { contentType: "Text", content }, toRecipients: [{ emailAddress: { address: to } }], attachments } }) } });
-    if (await appUserReconnectRequired(res)) throw new Error(`Koppel de mailbox ${INVOICE_MAILBOX_ADDRESS} opnieuw`);
+    if (await appUserReconnectRequired(res)) throw new Error(`Koppel de mailbox ${address} opnieuw`);
     if (!res.ok) throw new Error(`Mail "${subject}" versturen mislukt [${res.status}]: ${await res.text()}`);
   };
 }
@@ -149,6 +154,7 @@ export const sendAccountantPackage = createServerFn({ method: "POST" })
     if (!mailTo) throw new Error("Vul eerst het e-mailadres van de boekhouder in");
     const { from, to, onlyNew } = data;
     const label = periodLabel(from, to);
+    const companyName = (s?.company_name?.trim() || "Riory BV");
     const d = await loadPeriod(context, from, to, onlyNew);
     const send = await mailer(context.userId);
 
@@ -173,7 +179,7 @@ export const sendAccountantPackage = createServerFn({ method: "POST" })
     const batches = attachmentBatches(documents.map(x => x.attachment));
     for (const [index, batch] of batches.entries()) {
       const included = documents.filter(x => batch.includes(x.attachment));
-      await send(mailTo, `Aankoop- en verkoopfacturen ${label} in UBL — Riory (${index + 1}/${batches.length})`, `Dit deel bevat ${included.length} facturen en creditnota's in UBL, met de echte documenten ingesloten${scopeText}.${warnText}`, batch);
+      await send(mailTo, `Aankoop- en verkoopfacturen ${label} in UBL — ${companyName} (${index + 1}/${batches.length})`, `Dit deel bevat ${included.length} facturen en creditnota's in UBL, met de echte documenten ingesloten${scopeText}.${warnText}`, batch);
       for (const table of ['invoices', 'purchase_invoices'] as const) {
         const ids = included.filter(x => x.table === table).map(x => x.id);
         if (!ids.length) continue;
@@ -181,6 +187,8 @@ export const sendAccountantPackage = createServerFn({ method: "POST" })
         if (error) throw new Error('Mail aanvaard, maar verzendmarkering mislukt. Controleer Outlook vóór opnieuw versturen.');
       }
     }
+
+    if (!d.bookkeeping) return { to: mailTo, period: label, ubl: ubl.length, mails: batches.length, warnings: d.warnings, bookkeeping: false };
 
     // ---- Mail 2: comparison pack (Excel) ----
     const XLSX = await import("xlsx");
@@ -213,10 +221,10 @@ export const sendAccountantPackage = createServerFn({ method: "POST" })
     add("Aankoopfacturen", [["Leverancier", "Nummer", "Soort", "Datum", "Vervaldag", "Netto", "Btw", "Totaal", "Status", "Bron"], ...d.purchases.map((p: any) => [p.supplier_name, p.invoice_number ?? "", p.kind, p.invoice_date, p.due_date, Number(p.net), Number(p.vat), Number(p.total), p.status, p.source])]);
     add("Bank", [["Datum", "Bedrag", "Tegenpartij", "Omschrijving", "Rekening", "Geboekt"], ...d.bank.map((t: any) => [t.tx_date, Number(t.amount), t.counterparty ?? "", t.description ?? "", t.bank_account ?? "", t.entry_id ? "ja" : "nee"])]);
     const xlsx = XLSX.write(wb, { type: "base64", bookType: "xlsx" }) as string;
-    await send(mailTo, `Boekhouding ${label} ter vergelijking — balans, afschrijvingen en stukken — Riory`,
+    await send(mailTo, `Boekhouding ${label} ter vergelijking — balans, afschrijvingen en stukken — ${companyName}`,
       `In de bijlage vindt u de balans, proef- en saldibalans, afschrijvingstabellen, dagboeken, facturenlijsten en banktransacties van ${label} uit onze opvolgboekhouding, ter vergelijking met uw boekhouding.${warnText}`,
-      [file(`Boekhouding-Riory-${periodSlug(from, to)}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx)]);
-    return { to: mailTo, period: label, ubl: ubl.length, mails: batches.length + 1, warnings: d.warnings };
+      [file(`Boekhouding-${companyName.replace(/[^\w.-]+/g, "_")}-${periodSlug(from, to)}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsx)]);
+    return { to: mailTo, period: label, ubl: ubl.length, mails: batches.length + 1, warnings: d.warnings, bookkeeping: true };
   });
 
 /** Send one single sales or purchase document to the accountant as UBL with the real document embedded, and mark it as sent. */
@@ -251,7 +259,7 @@ export const sendInvoiceToAccountant = createServerFn({ method: "POST" })
       name = `Aankoopfactuur ${p.invoice_number ?? ""} van ${p.supplier_name}`;
       attachment = file(`Aankoop-${p.kind === "creditnota" ? "Creditnota" : "Factuur"}-${safe}.xml`, "application/xml", b64(await accountantPurchaseUbl(supabase, p, buyer)));
     }
-    await send(mailTo, `${name} in UBL — Riory`, `In de bijlage vindt u ${name} in UBL, met het echte document ingesloten.`, [attachment]);
+    await send(mailTo, `${name} in UBL — ${(s?.company_name?.trim() || "Riory BV")}`, `In de bijlage vindt u ${name} in UBL, met het echte document ingesloten.`, [attachment]);
     const { error } = await supabase.from(data.kind === "sales" ? "invoices" : "purchase_invoices").update({ accountant_sent_at: new Date().toISOString() }).eq("id", data.id);
     if (error) throw new Error("Mail aanvaard, maar verzendmarkering mislukt. Controleer Outlook vóór opnieuw versturen.");
     return { to: mailTo, name };

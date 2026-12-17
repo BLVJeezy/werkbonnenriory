@@ -14,7 +14,7 @@ const yearEnd = (y: number) => `${y}-12-31`;
 const monthStartAgo = (n: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - n); return iso(d); };
 const nl = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
 
-type Chk = { from: string; to: string; onlyNew: boolean; sales: number; purchases: number; alreadySent: number; warnings: string[] };
+type Chk = { from: string; to: string; onlyNew: boolean; sales: number; purchases: number; alreadySent: number; warnings: string[]; bookkeeping: boolean };
 
 /** Two mails to the accountant for one chosen period: UBL documents + Excel comparison pack. */
 export function AccountantPackage({ accountantEmail }: { accountantEmail: string | null }) {
@@ -48,7 +48,7 @@ export function AccountantPackage({ accountantEmail }: { accountantEmail: string
     try {
       const r = await sendPack({ data: { from, to, onlyNew } });
       if (r.warnings.length) toast.warning(`${r.mails} mails verzonden naar ${r.to}, maar de boekhouding is niet volledig (${r.warnings.length} punten).`);
-      else toast.success(`${r.mails} mails verzonden naar ${r.to} (${r.ubl} UBL-bestanden + boekhoudpakket).`);
+      else toast.success(`${r.mails} mails verzonden naar ${r.to} (${r.ubl} UBL-bestanden${r.bookkeeping ? " + boekhoudpakket" : ""}).`);
       setOpen(false);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Verzenden mislukt"); }
     finally { setBusy(false); }
@@ -60,7 +60,7 @@ export function AccountantPackage({ accountantEmail }: { accountantEmail: string
       <DialogContent className="max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Alles naar de boekhouder</DialogTitle>
-          <DialogDescription>Facturen en creditnota’s in UBL met de echte factuur als bijlage, naar {accountantEmail || "het e-mailadres van de boekhouder"}. Grote pakketten worden verdeeld over meerdere mails. De balans, afschrijvingstabellen en boekhoudstukken volgen apart in Excel.</DialogDescription>
+          <DialogDescription>Facturen en creditnota’s in UBL met de echte factuur als bijlage, naar {accountantEmail || "het e-mailadres van de boekhouder"}. Grote pakketten worden verdeeld over meerdere mails.{chk?.bookkeeping && " De balans, afschrijvingstabellen en boekhoudstukken volgen apart in Excel."}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-end gap-3">
           <label className="space-y-1 text-xs"><span className="font-semibold">Van</span><Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
@@ -82,12 +82,12 @@ export function AccountantPackage({ accountantEmail }: { accountantEmail: string
           {checking && <p className="text-muted-foreground">Controleren…</p>}
           {!checking && chk && <p>{chk.sales} verkoop- en {chk.purchases} aankoopdocumenten {onlyNew ? "nog niet doorgestuurd" : "in deze periode"}{onlyNew && chk.alreadySent > 0 ? ` (${chk.alreadySent} al eerder doorgestuurd)` : ""}.</p>}
           {!checking && !chk && <p className="text-destructive">Deze periode kon niet gecontroleerd worden. Pas de data aan.</p>}
-          {!checking && chk && (chk.warnings.length ? (
+          {!checking && chk && (chk.bookkeeping ? (chk.warnings.length ? (
             <div className="space-y-1">
               <p className="font-bold text-destructive">De boekhouding is nog niet volledig:</p>
               <ul className="list-disc space-y-0.5 pl-5 text-muted-foreground">{chk.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
             </div>
-          ) : <p className="font-semibold text-primary">De boekhouding van deze periode is volledig.</p>)}
+          ) : <p className="font-semibold text-primary">De boekhouding van deze periode is volledig.</p>) : <p className="text-muted-foreground">Boekhouding staat uit. Alleen de facturen en creditnota’s worden doorgestuurd, zonder boekhoudcontrole of Excel-vergelijkingspakket.</p>)}
         </div>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => setOpen(false)}>Sluiten</Button>
