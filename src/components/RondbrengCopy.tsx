@@ -34,8 +34,18 @@ export function RondbrengCopy({ round }: { round: { id: string; name: string } }
       toast.error(error instanceof Error ? error.message : "De lijst kon niet gekopieerd worden.");
     } finally { setBusy(false); }
   };
-  if (!targets.data?.length) return null;
   if (!open) return <Button variant="outline" onClick={() => setOpen(true)}>Naar ander bedrijf kopiëren</Button>;
+  if (targets.isPending || targets.isError || !targets.data?.length) return (
+    <div className="w-full space-y-3 rounded-lg border bg-background p-3" role="group" aria-label="Rondbrenglijst kopiëren">
+      <p role={targets.isError ? "alert" : "status"} className="text-sm text-muted-foreground">
+        {targets.isPending ? "Beschikbare bedrijven ophalen…" : targets.isError
+          ? "De bedrijven konden niet opgehaald worden. Probeer opnieuw."
+          : "Kopiëren naar een ander bedrijf kan alleen met een globale beheerlogin, niet met een bedrijfslogin. Meld je aan met die globale beheerlogin en open het bedrijf met de bronlijst. Er moet ook een ander bedrijf beschikbaar zijn."}
+      </p>
+      {targets.isError && <Button variant="outline" onClick={() => targets.refetch()}>Opnieuw proberen</Button>}
+      <Button variant="outline" onClick={() => setOpen(false)}>Sluiten</Button>
+    </div>
+  );
   return (
     <div className="w-full space-y-3 rounded-lg border bg-background p-3" role="group" aria-label="Rondbrenglijst kopiëren">
       <p className="text-sm text-muted-foreground">Alleen namen en adressen worden gekopieerd. De nieuwe lijst begint bij Nog te doen, zonder opmerkingen of koppelingen met de oorspronkelijke klantenfiches.</p>
