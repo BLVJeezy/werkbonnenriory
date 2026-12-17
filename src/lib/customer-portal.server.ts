@@ -37,7 +37,32 @@ function check<T>(res: { data: T | null; error: unknown }, what: string): T {
 const invoiceEmail = (row: { customer?: { email?: string | null } | null }) =>
   row.customer?.email ?? null;
 
-/** Every customer record that belongs to this e-mail address: customer file, work orders and sent invoices. */
+/**
+ * Customer files this e-mail address owns: it is the file's own e-mail or billing e-mail.
+ * Only these give access to the whole file (all work orders, invoices, quotes and profile).
+ */
+export async function findPortalOwnCustomerIds(db: Db, rawEmail: string): Promise<string[]> {
+  const target = normalizePortalEmail(rawEmail);
+  if (!target || !portalEmailAllowed(target)) return [];
+  const pattern = escapeIlike(target);
+  const [c1, c2] = await Promise.all([
+    db.from("customers").select("id, email").ilike("email", pattern).limit(SCOPE_LIMIT),
+    db.from("customers").select("id, billing_email").ilike("billing_email", pattern).limit(SCOPE_LIMIT),
+  ]);
+  const ids = new Set<string>();
+  for (const r of check<{ id: string; email: string | null }[]>(c1, "customers"))
+    if (sameEmail(r.email, target)) ids.add(r.id);
+  for (const r of check<{ id: string; billing_email: string | null }[]>(c2, "customers"))
+    if (sameEmail(r.billing_email, target)) ids.add(r.id);
+  return [...ids];
+}
+
+/**
+ * Every customer record this e-mail address appears on: customer file, work orders and sent invoices.
+ * Only used to decide whether the address may get a portal account at all. A work order or invoice
+ * that was sent to this address (a tenant, an estate agent, family) does NOT open the customer's
+ * whole file: those people only see the documents addressed to them.
+ */
 export async function findPortalCustomerIds(db: Db, rawEmail: string): Promise<string[]> {
   const target = normalizePortalEmail(rawEmail);
   if (!target || !portalEmailAllowed(target)) return [];
@@ -212,10 +237,12 @@ export async function resolvePortalAccess(db: Db, userId: string, claimsEmail: u
       accountIds: [] as string[],
     };
   }
-  const accounts = check<{ id: string; customer_id: string; email: string; active: boolean }[]>(
+  const accounts = check<
+    { id: string; customer_id: string; email: string; active: boolean; created_by: string | null }[]
+  >(
     await db
       .from("customer_portal_accounts")
-      .select("id, customer_id, email, active")
+      .select("id, customer_id, email, active, created_by")
       .eq("user_id", userId),
     "accounts",
   );
@@ -243,8 +270,11 @@ export async function resolvePortalAccess(db: Db, userId: string, claimsEmail: u
       .maybeSingle();
     scopeEmail = c?.email ? normalizePortalEmail(c.email) : "";
   } else {
-    const linked = await findPortalCustomerIds(db, email);
-    customerIds = uniq([...active.map((a) => a.customer_id), ...linked]);
+    // Whole customer files: the files this address owns, plus files an admin granted explicitly.
+    // An account row that was created automatically from a work order or invoice does not count.
+    const own = await findPortalOwnCustomerIds(db, email);
+    const granted = active.filter((a) => a.created_by).map((a) => a.customer_id);
+    customerIds = uniq([...own, ...granted]);
   }
   await db
     .from("customer_portal_accounts")
@@ -259,7 +289,8 @@ export async function resolvePortalAccess(db: Db, userId: string, claimsEmail: u
     preview,
     demoOnly: false,
     customerIds,
-    primaryCustomerId: active[0]!.customer_id,
+    // Without an own customer file the account's linked record is only used to file new requests.
+    primaryCustomerId: customerIds[0] ?? active[0]!.customer_id,
     accountIds: active.map((a) => a.id),
   };
 }
@@ -367,6 +398,7 @@ export async function requestPortalLoginLink(
   db: Db,
   rawEmail: string,
   kind: "login" | "reset" = "login",
+  ip: string | null = null,
 ): Promise<void> {
   const { PORTAL_DEMO_ONLY_EMAILS, buildPortalResetUrl, portalResetMailText } = await import(
     "./customer-portal"
@@ -467,6 +499,11 @@ export async function requestPortalLoginLink(
     }
   }
 
+  const { loginMailAllowed, logPortalEvent } = await import("./customer-portal-extras.server");
+  if (!(await loginMailAllowed(db, ip))) {
+    console.error("portal login mail: limit reached", ip ?? "no ip");
+    return;
+  }
   const sent = await sendViaRioryMailbox(
     db,
     email,
@@ -478,6 +515,7 @@ export async function requestPortalLoginLink(
       : portalLoginMailText(buildPortalLoginUrl(link.properties.hashed_token)),
   );
   if (sent) {
+    await logPortalEvent(db, { kind: "login_mail", email, userId, meta: { ip, kind } });
     await db.auth.admin.updateUserById(userId, {
       app_metadata: {
         ...(link.user.app_metadata ?? {}),
@@ -798,6 +836,15 @@ export async function createPortalAppointment(
   const access = await resolvePortalAccess(db, userId, claimsEmail);
   if (access.demoOnly) return { ok: true } as any; // test account: simulated, nothing is stored
   if (access.preview) throw new Error(PREVIEW_READ_ONLY);
+  {
+    const { portalAppointmentsToday, PORTAL_APPOINTMENTS_PER_DAY } = await import(
+      "./customer-portal-extras.server"
+    );
+    if ((await portalAppointmentsToday(db, userId)) >= PORTAL_APPOINTMENTS_PER_DAY)
+      throw new Error(
+        "U stuurde vandaag al meerdere aanvragen. Dringend? Bel Riory op 0472 50 28 14.",
+      );
+  }
   const { portalService } = await import("./customer-portal");
   const service = portalService(data.service);
   let activityId: string | null = null;
@@ -843,14 +890,18 @@ export async function createPortalAppointment(
     .eq("id", customerId)
     .single();
   if (custErr || !customer) throw new Error("Klantgegevens niet gevonden.");
+  const ownsCustomer = access.customerIds.includes(customer.id);
   const { data: created, error: insErr } = await db
     .from("work_orders")
     .insert({
       customer_id: customer.id,
       customer_name: customer.name,
-      email: customer.email ?? access.email,
-      billing_email: customer.billing_email ?? customer.email ?? access.email,
-      phone: data.contactPhone?.trim() || customer.phone,
+      // Someone without an own customer file (tenant, agent) is the contact for this request only.
+      email: ownsCustomer ? (customer.email ?? access.email) : access.email,
+      billing_email: ownsCustomer
+        ? (customer.billing_email ?? customer.email ?? access.email)
+        : access.email,
+      phone: data.contactPhone?.trim() || (ownsCustomer ? customer.phone : null),
       street: customer.street,
       house_number: customer.house_number,
       postal_code: customer.postal_code,
@@ -918,6 +969,43 @@ export async function createPortalAppointment(
     workOrderId: woId,
     meta: { service: data.service ?? null, urgent: !!data.urgent, photos: photosSaved },
   });
+  // Riory hears about every new request from the server itself, so it never depends on the
+  // customer's browser. Not to afspraak@: every mail there becomes a task, and this one already is.
+  const site = data.worksiteDifferent
+    ? [data.worksiteStreet, data.worksiteHouseNumber, data.worksitePostalCode, data.worksiteCity]
+    : projectSite
+      ? [project!.street, project!.house_number, project!.postal_code, project!.city]
+      : [customer.street, customer.house_number, customer.postal_code, customer.city];
+  const notice = [
+    data.urgent
+      ? "DRINGEND — klant koos voorrang (binnen 24 uur ter plaatse, toeslag 50%)."
+      : "Nieuwe aanvraag via het klantenportaal.",
+    "",
+    `Klant: ${customer.name}${ownsCustomer ? "" : ` (aangevraagd door ${access.email})`}`,
+    `E-mail: ${access.email}`,
+    `Telefoon: ${data.contactPhone?.trim() || (ownsCustomer ? customer.phone : null) || "—"}`,
+    `Werkadres: ${site.filter(Boolean).join(" ") || "—"}`,
+    project?.name || data.projectName?.trim() ? `Werf / gebouw: ${project?.name ?? data.projectName?.trim()}` : "",
+    service ? `Dienst: ${service.label}` : "",
+    data.preferredWindow ? `Voorkeur: ${data.preferredWindow}` : "",
+    photosSaved ? `Foto's: ${photosSaved}` : "",
+    "",
+    data.description,
+    "",
+    "De aanvraag staat als nieuwe taak bij 'Nog in te plannen' in de werkbonnen-app.",
+  ]
+    .filter((l, i, all) => l !== "" || (all[i - 1] ?? "") !== "")
+    .join("\n");
+  const noticeSent = await sendViaRioryMailbox(
+    db,
+    RIORY_INBOX,
+    `${data.urgent ? "DRINGEND — " : ""}Klantenportaal: ${service?.label ?? "nieuwe aanvraag"} — ${customer.name}`,
+    notice,
+  ).catch((e) => {
+    console.error("portal appointment notice", e instanceof Error ? e.message : e);
+    return false;
+  });
+  if (!noticeSent) console.error("portal appointment notice not sent", woId);
   return { id: woId, createdAt: created.created_at as string, photos: photosSaved };
 }
 

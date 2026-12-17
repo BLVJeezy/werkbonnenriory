@@ -144,16 +144,22 @@ export const Route = createFileRoute("/api/public/portal/$action")({
           if (!parsed.success) return reply({ error: "Vul een geldig e-mailadres in." }, 400);
           const started = Date.now();
           try {
+            const ip =
+              request.headers.get("cf-connecting-ip") ??
+              request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+              null;
             await portal.requestPortalLoginLink(
               supabaseAdmin,
               parsed.data.email,
               parsed.data.kind ?? "login",
+              ip,
             );
           } catch (e) {
             console.error("portal login request", e instanceof Error ? e.message : e);
           }
           // Equal response time for known and unknown addresses, so timing reveals nothing.
-          const wait = 1500 - (Date.now() - started);
+          // Long enough to cover creating an account and sending the mail.
+          const wait = 4000 - (Date.now() - started);
           if (wait > 0) await new Promise((r) => setTimeout(r, wait));
           return reply({ ok: true });
         }

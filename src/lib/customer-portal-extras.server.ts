@@ -11,6 +11,7 @@ type Db = any;
 
 export type PortalEventKind =
   | "login"
+  | "login_mail"
   | "appointment"
   | "appointment_cancel"
   | "quote_approved"
@@ -53,6 +54,58 @@ export async function logPortalEvent(
     return false;
   }
   return true;
+}
+
+/**
+ * Abuse guard for mails anyone can trigger without being logged in (login link, password reset).
+ * Caps per sender IP and in total, on top of the per-address limit, so nobody can use the
+ * Riory mailbox to flood customers.
+ */
+export const LOGIN_MAIL_LIMITS = { perIpHour: 8, totalHour: 60, totalDay: 300 } as const;
+
+export async function loginMailAllowed(db: Db, ip: string | null): Promise<boolean> {
+  const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+  const dayAgo = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const count = async (since: string, byIp: boolean) => {
+    let q = db
+      .from("portal_events")
+      .select("id", { count: "exact", head: true })
+      .eq("kind", "login_mail")
+      .gte("created_at", since);
+    if (byIp) q = q.eq("meta->>ip", ip);
+    const { count: n, error } = await q;
+    if (error) throw new Error(error.message);
+    return n ?? 0;
+  };
+  try {
+    const [hour, day, mine] = await Promise.all([
+      count(hourAgo, false),
+      count(dayAgo, false),
+      ip ? count(hourAgo, true) : Promise.resolve(0),
+    ]);
+    return (
+      hour < LOGIN_MAIL_LIMITS.totalHour &&
+      day < LOGIN_MAIL_LIMITS.totalDay &&
+      mine < LOGIN_MAIL_LIMITS.perIpHour
+    );
+  } catch (e) {
+    console.error("login mail budget", e instanceof Error ? e.message : e);
+    return false; // fail closed: better one missed login mail than an open mail cannon
+  }
+}
+
+/** Maximum new requests (appointments) one portal account can send per 24 hours. */
+export const PORTAL_APPOINTMENTS_PER_DAY = 5;
+
+export async function portalAppointmentsToday(db: Db, userId: string): Promise<number> {
+  const { count, error } = await db
+    .from("portal_events")
+    .select("id", { count: "exact", head: true })
+    .eq("kind", "appointment")
+    .eq("user_id", userId)
+    .gte("created_at", new Date(Date.now() - 24 * 3600_000).toISOString());
+  if (error) throw new Error(error.message);
+  return count ?? 0;
 }
 
 // ---------------------------------------------------------------- dates
