@@ -3,6 +3,12 @@ import { formatAddress, type AddressParts } from "./address";
 /** Rondbrenglijsten (bv. relatiegeschenken): één medewerker werkt een lijst klanten af. */
 export type DeliveryStatus = "open" | "geleverd" | "mislukt";
 
+export type DeliveryAssignee = { id: string; name: string; kind: "employee" | "admin" };
+
+export function deliveryAssignment(person: DeliveryAssignee) {
+  return { employee_id: person.kind === "employee" ? person.id : null, admin_user_id: person.kind === "admin" ? person.id : null };
+}
+
 export type DeliveryStop = AddressParts & {
   id: string;
   customer_name: string;

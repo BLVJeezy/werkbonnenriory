@@ -9,13 +9,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatAddress } from "@/lib/address";
 import {
   DELIVERY_STATUS_LABEL, deliveryProgress, deliveryReportError, deliveryRouteUrl, deliveryStatus, sortDeliveryStops,
-  type DeliveryStatus, type DeliveryStop,
+  deliveryAssignment, type DeliveryAssignee, type DeliveryStatus, type DeliveryStop,
 } from "@/lib/delivery-rounds";
 import { useRole } from "@/lib/use-role";
 import { RondbrengCopy } from "./RondbrengCopy";
 
-type Round = { id: string; name: string; employee_id: string | null; created_at: string };
-type Employee = { id: string; name: string };
+type Round = { id: string; name: string; employee_id: string | null; admin_user_id: string | null; created_at: string };
+type Employee = DeliveryAssignee;
 type Filter = DeliveryStatus | "alles";
 
 const stopsKey = (roundId: string) => ["delivery", "stops", roundId] as const;
@@ -125,12 +125,14 @@ function RoundCard({ round, isAdmin, employees, startOpen }: { round: Round; isA
   const stops = useQuery({ queryKey: stopsKey(round.id), queryFn: () => loadStops(round.id), refetchInterval: isAdmin ? 30_000 : false });
   const progress = deliveryProgress(stops.data ?? []);
   const shown = sortDeliveryStops(stops.data ?? []).filter((s) => filter === "alles" || deliveryStatus(s.status) === filter);
-  const employee = employees.find((e) => e.id === round.employee_id);
+  const employee = employees.find((e) => e.id === (round.employee_id ?? round.admin_user_id));
 
   const reassign = async (employeeId: string) => {
     if (!employeeId || busy) return;
+    const person = employees.find((e) => e.id === employeeId);
+    if (!person) return;
     setBusy(true);
-    const { data, error } = await supabase.from("delivery_rounds").update({ employee_id: employeeId }).eq("id", round.id).select("id");
+    const { data, error } = await supabase.from("delivery_rounds").update(deliveryAssignment(person)).eq("id", round.id).select("id");
     setBusy(false);
     if (error || !data?.length) { toast.error("De lijst kon niet aan deze medewerker toegewezen worden."); return; }
     toast.success("Lijst toegewezen");
@@ -159,7 +161,7 @@ function RoundCard({ round, isAdmin, employees, startOpen }: { round: Round; isA
         <div className="min-w-0">
           <h2 className="text-lg font-black tracking-tight">{round.name}</h2>
           <p className="text-sm text-muted-foreground">
-            {isAdmin && <>{employee ? employee.name : "Geen medewerker toegewezen"} · </>}
+            {isAdmin && <>{employee ? employee.name : "Geen uitvoerder toegewezen"} · </>}
             {stops.isPending ? "Laden…" : `${progress.geleverd} van ${progress.total} afgevinkt${progress.mislukt ? `, ${progress.mislukt} niet gelukt` : ""}`}
           </p>
         </div>
@@ -176,8 +178,8 @@ function RoundCard({ round, isAdmin, employees, startOpen }: { round: Round; isA
             <div className="flex flex-wrap items-end gap-2 border-t pt-3">
               <label className="min-w-48 space-y-1">
                 <span className="block text-xs font-bold uppercase text-muted-foreground">Toegewezen aan</span>
-                <select className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" value={round.employee_id ?? ""} disabled={busy} onChange={(e) => reassign(e.target.value)}>
-                  {!round.employee_id && <option value="">— kies een medewerker —</option>}
+                <select className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground" value={round.employee_id ?? round.admin_user_id ?? ""} disabled={busy} onChange={(e) => reassign(e.target.value)}>
+                  {!round.employee_id && !round.admin_user_id && <option value="">— kies een medewerker of beheerder —</option>}
                   {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                 </select>
               </label>
@@ -222,7 +224,7 @@ export function Rondbrengen() {
   const rounds = useQuery({
     queryKey: ["delivery", "rounds"],
     queryFn: async (): Promise<Round[]> => {
-      const { data, error } = await supabase.from("delivery_rounds").select("id, name, employee_id, created_at").order("created_at", { ascending: false }).order("id");
+      const { data, error } = await supabase.from("delivery_rounds").select("id, name, employee_id, admin_user_id, created_at").order("created_at", { ascending: false }).order("id");
       if (error) throw error;
       return data;
     },
@@ -230,9 +232,9 @@ export function Rondbrengen() {
   const employees = useQuery({
     queryKey: ["delivery", "employees"], enabled: isAdmin,
     queryFn: async () => {
-      const { data, error } = await supabase.from("tk_employees").select("id, name, user_id").eq("active", true).order("name");
+      const { data, error } = await supabase.rpc("delivery_assignees");
       if (error) throw error;
-      return data;
+      return data as DeliveryAssignee[];
     },
   });
 

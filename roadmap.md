@@ -123,3 +123,7 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 ## Rondbrenglijst naar ander bedrijf
 - [x] Kopieerknop met bedrijf- en medewerkerkeuze, alleen globale beheerder.
 - [x] Tests voor toegang, adreskopie en terugzetten van afleverstatus; schermcontrole met nagebootste bedrijven, geen echte kopie gemaakt.
+
+## Rondbrenglijst aan bedrijfsbeheerder
+- [x] Beheerder kiesbaar bij maken, hertoewijzen en kopiëren; geen loonmedewerker aanmaken.
+- [x] 21 tests geslaagd; echte Zinspiratie-beheerder gekozen in het formulier, niets gekopieerd of hertoegewezen.

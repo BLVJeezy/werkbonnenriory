@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { deliveryProgress, deliveryReportError, deliveryRouteUrl, sortDeliveryStops, type DeliveryStop } from "./delivery-rounds";
+import { deliveryAssignment, deliveryProgress, deliveryReportError, deliveryRouteUrl, sortDeliveryStops, type DeliveryStop } from "./delivery-rounds";
 
 const stop = (id: string, patch: Partial<DeliveryStop> = {}): DeliveryStop => ({
   id, customer_name: id, street: "Dorpsstraat", house_number: "1", postal_code: "3740", city: "Bilzen", status: "open", note: null, done_at: null, ...patch,
 });
 
 describe("rondbrenglijst", () => {
+  it("wijst een lijst aan precies één medewerker of beheerder toe", () => {
+    expect(deliveryAssignment({id:"medewerker",name:"Ann",kind:"employee"})).toEqual({employee_id:"medewerker",admin_user_id:null});
+    expect(deliveryAssignment({id:"beheerder",name:"Beheerder",kind:"admin"})).toEqual({employee_id:null,admin_user_id:"beheerder"});
+  });
   it("vraagt een opmerking wanneer de aflevering niet gelukt is, niet bij afvinken", () => {
     expect(deliveryReportError("mislukt", "  ")).toBe("Geef een opmerking waarom de aflevering niet gelukt is.");
     expect(deliveryReportError("mislukt", "Niemand thuis")).toBeNull();

@@ -1527,6 +1527,13 @@
       "when": 1797506100295,
       "tag": "0217_settings_admin_only_lock",
       "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1797507306002,
+      "tag": "0218_delivery_admin_recipient",
+      "breakpoints": true
     }
   ]
 }

@@ -1522,6 +1522,7 @@ export type Database = {
       }
       delivery_rounds: {
         Row: {
+          admin_user_id: string | null
           created_at: string
           created_by: string | null
           employee_id: string | null
@@ -1531,6 +1532,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          admin_user_id?: string | null
           created_at?: string
           created_by?: string | null
           employee_id?: string | null
@@ -1539,6 +1541,7 @@ export type Database = {
           tenant_id: string
         }
         Update: {
+          admin_user_id?: string | null
           created_at?: string
           created_by?: string | null
           employee_id?: string | null
@@ -7701,7 +7704,9 @@ export type Database = {
         Args: { _invoice_id: string }
         Returns: undefined
       }
+      delivery_assignees: { Args: Record<PropertyKey, never>; Returns: Json }
       delivery_copy_targets: { Args: Record<PropertyKey, never>; Returns: Json }
+      delivery_recipients: { Args: { _tenant: string }; Returns: Json }
       delivery_round_copy: {
         Args: {
           _employee: string

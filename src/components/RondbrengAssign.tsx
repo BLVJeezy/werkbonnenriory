@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { DeliveryAssignee } from "@/lib/delivery-rounds";
 
 /** Geselecteerde klanten op een rondbrenglijst zetten: een nieuwe lijst voor één medewerker, of een bestaande aanvullen. */
 export function RondbrengAssign({ customerIds, onDone }: { customerIds: string[]; onDone: () => void }) {
@@ -17,9 +18,9 @@ export function RondbrengAssign({ customerIds, onDone }: { customerIds: string[]
   const employees = useQuery({
     queryKey: ["delivery", "employees"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("tk_employees").select("id, name, user_id").eq("active", true).order("name");
+      const { data, error } = await supabase.rpc("delivery_assignees");
       if (error) throw error;
-      return data;
+      return data as DeliveryAssignee[];
     },
   });
   const rounds = useQuery({
@@ -34,7 +35,7 @@ export function RondbrengAssign({ customerIds, onDone }: { customerIds: string[]
   const save = async () => {
     if (busy) return;
     if (!roundId && !name.trim()) { toast.error("Geef de lijst een naam."); return; }
-    if (!roundId && !employeeId) { toast.error("Kies de medewerker die de lijst rondbrengt."); return; }
+    if (!roundId && !employeeId) { toast.error("Kies de medewerker of beheerder die de lijst rondbrengt."); return; }
     setBusy(true);
     // Zonder gekozen lijst maakt de database een nieuwe aan; de gegenereerde types kennen die lege waarde niet.
     const { error } = await supabase.rpc("delivery_round_save", {
@@ -69,11 +70,11 @@ export function RondbrengAssign({ customerIds, onDone }: { customerIds: string[]
               <Input className="h-10" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="space-y-1">
-              <span className="block text-xs font-bold uppercase text-muted-foreground">Medewerker</span>
+              <span className="block text-xs font-bold uppercase text-muted-foreground">Medewerker of beheerder</span>
               <select className={field} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
-                <option value="">— kies een medewerker —</option>
+                <option value="">— kies een medewerker of beheerder —</option>
                 {(employees.data ?? []).map((e) => (
-                  <option key={e.id} value={e.id}>{e.name}{e.user_id ? "" : " (nog geen eigen login)"}</option>
+                  <option key={e.id} value={e.id}>{e.name}</option>
                 ))}
               </select>
             </label>
@@ -81,7 +82,7 @@ export function RondbrengAssign({ customerIds, onDone }: { customerIds: string[]
         )}
       </div>
       {employees.isError && <p role="alert" className="text-sm text-destructive">De medewerkers konden niet geladen worden.</p>}
-      {employees.data?.length === 0 && <p className="text-sm text-muted-foreground">Er zijn nog geen actieve medewerkers. Maak er eerst een aan bij Medewerkers.</p>}
+      {employees.data?.length === 0 && <p className="text-sm text-muted-foreground">Er zijn nog geen medewerkers of bedrijfsbeheerders beschikbaar.</p>}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={busy} onClick={save}>{busy ? "Bezig…" : roundId ? "Toevoegen aan lijst" : "Lijst aanmaken"}</Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={onDone}>Annuleren</Button>

@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import migration from "../../drizzle/migrations/0213_delivery_rounds.sql?raw";
 import readFix from "../../drizzle/migrations/0214_delivery_rounds_employee_read.sql?raw";
 import copyMigration from "../../drizzle/migrations/0216_delivery_round_copy.sql?raw";
+import adminRecipient from "../../drizzle/migrations/0218_delivery_admin_recipient.sql?raw";
 
 /** De echte migratie: de beheerder stelt een rondbrenglijst samen, alleen de toegewezen medewerker vinkt af. */
 const HOME = "00000000-0000-4000-8000-000000000001", OTHER = "00000000-0000-4000-8000-000000000002";
@@ -29,7 +30,7 @@ beforeAll(async () => {
     CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth; GRANT USAGE ON SCHEMA auth TO authenticated;
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid', true), '')::uuid $$;
     CREATE FUNCTION public.has_role(u uuid, r text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT u IS NOT NULL AND current_setting('test.role', true) = r $$;
-    CREATE FUNCTION public.current_tenant_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '${HOME}'::uuid $$;
+    CREATE FUNCTION public.current_tenant_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT coalesce(nullif(current_setting('test.tenant',true),'')::uuid,'${HOME}'::uuid) $$;
     CREATE FUNCTION public.default_tenant_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '${HOME}'::uuid $$;
     CREATE TABLE public.tenants (id uuid PRIMARY KEY);
     CREATE TABLE public.tk_employees (id uuid PRIMARY KEY, tenant_id uuid, name text, active boolean DEFAULT true, user_id uuid);
@@ -58,6 +59,12 @@ beforeAll(async () => {
   await db.exec(`ALTER TABLE public.tenants ADD COLUMN name text DEFAULT 'Bedrijf';
     CREATE FUNCTION public.is_global_admin(u uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT u = '${ADMIN}'::uuid AND current_setting('test.global', true) = 'yes' $$;`);
   await db.exec(copyMigration);
+  await db.exec(`CREATE TABLE auth.users(id uuid PRIMARY KEY,email text);
+    CREATE TABLE public.user_roles(user_id uuid,tenant_id uuid,role text);
+    CREATE TABLE public.platform_admins(user_id uuid,company_login boolean);
+    INSERT INTO auth.users VALUES ('${ADMIN}','beheerder@home.test'),('${BOB}','beheerder@other.test');
+    INSERT INTO user_roles VALUES ('${ADMIN}','${HOME}','admin'),('${BOB}','${OTHER}','admin');`);
+  await db.exec(adminRecipient);
 });
 
 describe("rondbrenglijsten", () => {
@@ -137,4 +144,43 @@ describe("rondbrenglijsten", () => {
     await expect(db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${targetRound}','${HOME}','${E_ANN}','Kopie')`)).rejects.toThrow(/Bronlijst niet gevonden/);
     await expect(db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${round}','${HOME}','${E_ANN}','Kopie')`)).rejects.toThrow(/ander bedrijf/);
   });
+  it("biedt de eigen bedrijfsbeheerder aan zonder een medewerkersfiche aan te maken", async () => {
+    const before = await rows(`RESET ROLE; SELECT id FROM tk_employees`);
+    const result = await rows<{ people: { id: string; kind: string }[] }>(`${as(ADMIN, "admin")} SELECT delivery_assignees() AS people`);
+    expect(result[0]!.people).toContainEqual({ id: ADMIN, name: "Beheerder · beheerder@home.test", kind: "admin" });
+    expect(result[0]!.people.some(p => p.id === BOB)).toBe(false);
+    expect(await rows(`RESET ROLE; SELECT id FROM tk_employees`)).toEqual(before);
+  });
+  it("maakt een lijst voor de bedrijfsbeheerder en laat hertoewijzen zonder dubbele ontvanger", async () => {
+    const result = await rows<{ id: string }>(`${as(ADMIN, "admin")} SELECT delivery_round_save(NULL,'Beheerderlijst','${ADMIN}',ARRAY['${C1}']::uuid[]) AS id`);
+    const id = result[0]!.id;
+    expect(await rows(`RESET ROLE; SELECT employee_id,admin_user_id FROM delivery_rounds WHERE id='${id}'`)).toEqual([{ employee_id:null,admin_user_id:ADMIN }]);
+    await db.exec(`${as(ADMIN,"admin")} UPDATE delivery_rounds SET employee_id='${E_ANN}',admin_user_id=NULL WHERE id='${id}'; UPDATE delivery_rounds SET employee_id=NULL,admin_user_id='${ADMIN}' WHERE id='${id}'`);
+    await expect(db.exec(`${as(ADMIN,"admin")} UPDATE delivery_rounds SET admin_user_id='${BOB}' WHERE id='${id}'`)).rejects.toThrow(/beheerder van dit bedrijf/);
+    await expect(db.exec(`${as(ADMIN,"admin")} UPDATE delivery_rounds SET employee_id='${E_ANN}' WHERE id='${id}'`)).rejects.toThrow(/delivery_one_recipient/);
+  });
+  it("kopieert naar de beheerder van het ontvangende bedrijf en laat die afvinken", async () => {
+    await db.exec(`RESET ROLE; SELECT set_config('test.global','yes',false)`);
+    const options = await rows<{ targets: { id: string; employees: { id:string; kind:string }[] }[] }>(`${as(ADMIN,"admin")} SELECT delivery_copy_targets() AS targets`);
+    expect(options[0]!.targets.find(t => t.id===OTHER)!.employees.some(p => p.id===BOB && p.kind==='admin')).toBe(true);
+    const result = await rows<{ id: string }>(`${as(ADMIN,"admin")} SELECT delivery_round_copy('${round}','${OTHER}','${BOB}','Beheerderkopie') AS id`);
+    const id = result[0]!.id;
+    expect(await rows(`RESET ROLE; SELECT employee_id,admin_user_id FROM delivery_rounds WHERE id='${id}'`)).toEqual([{ employee_id:null,admin_user_id:BOB }]);
+    const stop = (await rows<{id:string}>(`RESET ROLE; SELECT id FROM delivery_stops WHERE round_id='${id}' ORDER BY id`))[0]!.id;
+    await db.exec(`RESET ROLE; SELECT set_config('test.tenant','${OTHER}',false)`);
+    expect(await rows(`${as(BOB,"admin")} SELECT id FROM delivery_rounds WHERE id='${id}'`)).toHaveLength(1);
+    await expect(db.exec(`${as(BOB,"admin")} SELECT delivery_stop_report('${stop}','mislukt','')`)).rejects.toThrow(/Geef een opmerking/);
+    await db.exec(`${as(BOB,"admin")} SELECT delivery_stop_report('${stop}','geleverd','')`);
+    expect(await rows(`RESET ROLE; SELECT status,done_by FROM delivery_stops WHERE id='${stop}'`)).toEqual([{status:'geleverd',done_by:BOB}]);
+    await db.exec(`RESET ROLE; SELECT set_config('test.tenant','',false)`);
+    expect(await rows(`${as(ADMIN,"admin")} SELECT id FROM delivery_rounds WHERE id='${id}'`)).toHaveLength(0);
+  });
+  it("weigert een beheerder van het verkeerde bedrijf en sluit tijdelijke globale beheerders uit", async () => {
+    await expect(db.exec(`${as(ADMIN,"admin")} SELECT delivery_round_copy('${round}','${OTHER}','${ADMIN}','Verkeerd')`)).rejects.toThrow(/ontvangende bedrijf/);
+    await db.exec(`RESET ROLE; INSERT INTO platform_admins VALUES ('${ADMIN}',false)`);
+    const result = await rows<{ people: { id:string }[] }>(`${as(ADMIN,"admin")} SELECT delivery_assignees() AS people`);
+    expect(result[0]!.people.some(p => p.id===ADMIN)).toBe(false);
+    await db.exec(`RESET ROLE; DELETE FROM platform_admins WHERE user_id='${ADMIN}'`);
+  });
+
 });

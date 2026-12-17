@@ -54,12 +54,12 @@ export function RondbrengCopy({ round }: { round: { id: string; name: string } }
           <option value="">Kies een bedrijf</option>{targets.data.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       </label>
-      <label className="block space-y-1"><span className="text-sm font-semibold">Medewerker bij ontvangend bedrijf</span>
+      <label className="block space-y-1"><span className="text-sm font-semibold">Medewerker of beheerder bij ontvangend bedrijf</span>
         <select className="h-10 w-full rounded-md border bg-background px-2" value={employee} disabled={busy || !company} onChange={(e) => setEmployee(e.target.value)}>
-          <option value="">Kies een medewerker</option>{company?.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+          <option value="">Kies een medewerker of beheerder</option>{company?.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
         </select>
       </label>
-      {company && !company.employees.length && <p className="text-sm text-destructive">Dit bedrijf heeft nog geen actieve medewerker. Voeg die eerst bij dat bedrijf toe.</p>}
+      {company && !company.employees.length && <p className="text-sm text-destructive">Dit bedrijf heeft nog geen medewerker of bedrijfsbeheerder. Maak eerst een bedrijfsbeheerlogin aan in het Beheerportaal.</p>}
       <label className="block space-y-1"><span className="text-sm font-semibold">Naam van de kopie</span><Input value={name} maxLength={120} disabled={busy} onChange={(e) => setName(e.target.value)} /></label>
       <div className="flex flex-wrap gap-2"><Button disabled={busy || !company || !employee || !name.trim()} onClick={copy}>{busy ? "Kopiëren…" : "Kopie bevestigen"}</Button><Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Annuleren</Button></div>
     </div>
