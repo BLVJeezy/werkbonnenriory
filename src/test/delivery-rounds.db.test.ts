@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import migration from "../../drizzle/migrations/0213_delivery_rounds.sql?raw";
 import readFix from "../../drizzle/migrations/0214_delivery_rounds_employee_read.sql?raw";
+import copyMigration from "../../drizzle/migrations/0216_delivery_round_copy.sql?raw";
 
 /** De echte migratie: de beheerder stelt een rondbrenglijst samen, alleen de toegewezen medewerker vinkt af. */
 const HOME = "00000000-0000-4000-8000-000000000001", OTHER = "00000000-0000-4000-8000-000000000002";
@@ -54,6 +55,9 @@ beforeAll(async () => {
     ALTER TABLE public.tk_employees ENABLE ROW LEVEL SECURITY; CREATE POLICY own ON public.tk_employees FOR SELECT TO authenticated USING (user_id = auth.uid());`);
   await db.exec(migration);
   await db.exec(readFix);
+  await db.exec(`ALTER TABLE public.tenants ADD COLUMN name text DEFAULT 'Bedrijf';
+    CREATE FUNCTION public.is_global_admin(u uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT u = '${ADMIN}'::uuid AND current_setting('test.global', true) = 'yes' $$;`);
+  await db.exec(copyMigration);
 });
 
 describe("rondbrenglijsten", () => {
@@ -105,5 +109,32 @@ describe("rondbrenglijsten", () => {
     await db.exec(`${as(ADMIN, "admin")} UPDATE public.delivery_rounds SET employee_id = '${E_BOB}' WHERE id = '${round}'`);
     expect(await rows(`${as(BOB, "technician")} SELECT 1 FROM public.delivery_stops`)).toHaveLength(2);
     expect(await rows(`${as(ANN, "technician")} SELECT 1 FROM public.delivery_stops`)).toHaveLength(0);
+  });
+  it("weigert kopiëren door bedrijfsbeheerders en medewerkers", async () => {
+    await db.exec(`SELECT set_config('test.global','no',false)`);
+    await expect(db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${round}', '${OTHER}', '${E_BOB}', 'Kopie')`)).rejects.toThrow(/globale beheerder/);
+    expect(await rows(`${as(ANN, "technician")} SELECT public.delivery_copy_targets() AS targets`)).toEqual([{ targets: [] }]);
+  });
+  it("weigert een medewerker van het verkeerde bedrijf zonder een kopie aan te maken", async () => {
+    await db.exec(`RESET ROLE; SELECT set_config('test.global','yes',false)`);
+    await expect(db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${round}', '${OTHER}', '${E_BOB}', 'Kopie')`)).rejects.toThrow(/ontvangende bedrijf/);
+    expect(await rows(`RESET ROLE; SELECT 1 FROM delivery_rounds WHERE tenant_id='${OTHER}'`)).toHaveLength(0);
+  });
+  it("kopieert adressen zonder klantkoppeling, afvinkingen of opmerkingen en bewaart de bron", async () => {
+    const targetEmployee = "00000000-0000-4000-8000-0000000000e9";
+    await db.exec(`RESET ROLE; INSERT INTO tk_employees VALUES ('${targetEmployee}','${OTHER}','Andere medewerker',true,NULL)`);
+    const result = await rows<{ id: string }>(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${round}','${OTHER}','${targetEmployee}','Kopie') AS id`);
+    const copied = await rows(`RESET ROLE; SELECT customer_name,street,house_number,status,note,done_at,done_by,customer_id,tenant_id FROM delivery_stops WHERE round_id='${result[0]!.id}' ORDER BY customer_name`);
+    expect(copied).toEqual([
+      { customer_name: "Klant Een", street: "Dorpsstraat", house_number: "1", status: "open", note: null, done_at: null, done_by: null, customer_id: null, tenant_id: OTHER },
+      { customer_name: "Klant Twee", street: "Kerkstraat", house_number: "2", status: "open", note: null, done_at: null, done_by: null, customer_id: null, tenant_id: OTHER },
+    ]);
+    expect((await stopOf(C1)).status).toBe("geleverd");
+    expect(await rows(`${as(BOB, "technician")} SELECT 1 FROM delivery_stops`)).toHaveLength(2);
+  });
+  it("weigert een bronlijst buiten het huidige bedrijf en het huidige bedrijf als bestemming", async () => {
+    const targetRound = (await rows<{ id: string }>(`RESET ROLE; SELECT id FROM delivery_rounds WHERE tenant_id='${OTHER}'`))[0]!.id;
+    await expect(db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${targetRound}','${HOME}','${E_ANN}','Kopie')`)).rejects.toThrow(/Bronlijst niet gevonden/);
+    await expect(db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${round}','${HOME}','${E_ANN}','Kopie')`)).rejects.toThrow(/ander bedrijf/);
   });
 });

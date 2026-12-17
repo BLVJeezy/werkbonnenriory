@@ -7701,6 +7701,16 @@ export type Database = {
         Args: { _invoice_id: string }
         Returns: undefined
       }
+      delivery_copy_targets: { Args: Record<PropertyKey, never>; Returns: Json }
+      delivery_round_copy: {
+        Args: {
+          _employee: string
+          _name: string
+          _source: string
+          _target: string
+        }
+        Returns: string
+      }
       delivery_round_save: {
         Args: {
           _customers: string[]

@@ -119,3 +119,7 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 ## Versturen naar boekhouder zonder Boekhouding
 - [x] Documentpakket losgemaakt van boekhoudcontrole en Excel; eigen mailbox voor alle verzendwegen.
 - [x] Gerichte verzendtests en schermcontrole: knop beschikbaar zonder Boekhouding (nagebootst antwoord); geen echte mail verstuurd.
+
+## Rondbrenglijst naar ander bedrijf
+- [x] Kopieerknop met bedrijf- en medewerkerkeuze, alleen globale beheerder.
+- [x] Tests voor toegang, adreskopie en terugzetten van afleverstatus; schermcontrole met nagebootste bedrijven, geen echte kopie gemaakt.

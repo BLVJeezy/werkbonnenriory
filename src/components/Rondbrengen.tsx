@@ -12,6 +12,7 @@ import {
   type DeliveryStatus, type DeliveryStop,
 } from "@/lib/delivery-rounds";
 import { useRole } from "@/lib/use-role";
+import { RondbrengCopy } from "./RondbrengCopy";
 
 type Round = { id: string; name: string; employee_id: string | null; created_at: string };
 type Employee = { id: string; name: string };
@@ -188,6 +189,7 @@ function RoundCard({ round, isAdmin, employees, startOpen }: { round: Round; isA
               ) : (
                 <Button variant="outline" className="min-h-10" onClick={() => setConfirmDelete(true)}>Lijst verwijderen</Button>
               )}
+              <RondbrengCopy round={round} />
             </div>
           )}
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Toon">
