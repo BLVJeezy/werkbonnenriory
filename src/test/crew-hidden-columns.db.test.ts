@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import step1 from "../../drizzle/migrations/0209_crew_hidden_columns_step1.sql?raw";
-import lock from "../../drizzle/pending/crew_hidden_columns_lock.sql?raw";
+import lock from "../../drizzle/migrations/0215_crew_hidden_columns_lock.sql?raw";
 
 /**
  * De echte migratie op een minimale testdatabase met dezelfde toegangsregels als de app.
