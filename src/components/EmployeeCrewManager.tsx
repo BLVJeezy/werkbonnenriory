@@ -52,7 +52,7 @@ export function EmployeeCrewManager() {
   });
 
   const { data: crews = [] } = useQuery({
-    queryKey: ["technicians"],
+    queryKey: ["technicians", "employee-choices"],
     queryFn: async () => (await supabase.from("technicians").select("id, name, color, external_planning").order("name")).data ?? [],
   });
 
