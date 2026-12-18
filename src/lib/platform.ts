@@ -19,7 +19,7 @@ export type NewTenantInput = z.infer<typeof newTenantSchema>;
 export const HOME_ONLY_MODULES: ModuleKey[] = ["loon", "medewerkers", "interventiekaart"];
 
 export type PlatformTenant = {
-  id: string; name: string; contact_email: string; status: string; is_home: boolean; locked_modules: string[]; options_off: string[]; created_at: string; logins: number;
+  id: string; name: string; contact_email: string; status: string; is_home: boolean; locked_modules: string[]; options_off: string[]; document_mode: import("./company-documents").DocumentMode; created_at: string; logins: number;
 };
 
 export const newPlatformAdminSchema = z.object({

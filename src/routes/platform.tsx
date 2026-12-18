@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { MODULES, OPTIONS, disabledModules, disabledOptions, optionPatch, type ModuleKey } from "@/lib/modules";
 import { createPlatformAdmin, createTenant, createTenantLogin, importTenantTrial, listPlatformAdmins, listTenantLogins } from "@/lib/platform.functions";
+import { DOCUMENT_MODES, documentMode, type DocumentMode } from "@/lib/company-documents";
 import { HOME_ONLY_MODULES, ROLE_LABELS, type PlatformTenant } from "@/lib/platform";
 
 // Het beheerportaal staat buiten de bedrijfsapp: alleen een beheerder van het platform komt erin, een login van een bedrijf nooit.
@@ -39,11 +40,13 @@ function PlatformPage() {
     queryKey: KEY,
     enabled: admin.data === true,
     queryFn: async () => { 
-      const [list, opts] = await Promise.all([supabase.rpc("platform_tenants"), supabase.rpc("platform_tenant_options")]);
+      const [list, opts, modes] = await Promise.all([supabase.rpc("platform_tenants"), supabase.rpc("platform_tenant_options"), supabase.rpc("platform_document_modes")]);
       if (list.error) throw list.error;
       if (opts.error) throw opts.error;
+      if (modes.error) throw modes.error;
+      const documents = new Map((modes.data ?? []).map(m => [m.id, documentMode(m.document_mode)]));
       const off = new Map((opts.data ?? []).map((o) => [o.id, o.options_off]));
-      return (list.data ?? []).map((t) => ({ ...t, options_off: off.get(t.id) ?? [] })) as PlatformTenant[];
+      return (list.data ?? []).map((t) => ({ ...t, options_off: off.get(t.id) ?? [], document_mode: documents.get(t.id) ?? "werkbon" })) as PlatformTenant[];
     },
   });
   const me = useQuery({
@@ -83,6 +86,14 @@ function PlatformPage() {
     onSuccess: () => { toast.success("Opgeslagen"); return qc.invalidateQueries({ queryKey: KEY }); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Opslaan mislukt"),
   });
+  const documents = useMutation({
+    mutationFn: async (t: { id: string; mode: DocumentMode }) => {
+      const { error } = await supabase.rpc("platform_set_document_mode", { p_id: t.id, p_mode: t.mode });
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Documentkeuze opgeslagen"); return qc.invalidateQueries({ queryKey: KEY }); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Opslaan mislukt"),
+  });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = (tenants.data ?? []).find((t) => t.id === selectedId) ?? null;
 
@@ -120,9 +131,10 @@ function PlatformPage() {
       )}
 
       {selected ? (
-        <TenantDetail tenant={selected} companyLogin={companyLogin} busy={update.isPending || options.isPending} entering={enter.isPending}
+        <TenantDetail tenant={selected} companyLogin={companyLogin} busy={update.isPending || options.isPending || documents.isPending} entering={enter.isPending}
           onBack={() => setSelectedId(null)} onEnter={() => enter.mutate(selected.id)}
           onUpdate={(status, locked) => update.mutate({ id: selected.id, status, locked })}
+          onDocuments={(mode) => documents.mutate({ id: selected.id, mode })}
           onOptions={(off) => options.mutate({ id: selected.id, off })} />
       ) : (<>
       <NewTenantForm onCreated={() => qc.invalidateQueries({ queryKey: KEY })} />
@@ -162,9 +174,9 @@ function PlatformPage() {
 }
 
 /** Alle keuzes van één bedrijf: open of gesloten, per onderdeel aan of uit, en per onderdeel de keuzes die erbij horen. */
-function TenantDetail({ tenant: t, companyLogin, busy, entering, onBack, onEnter, onUpdate, onOptions }: {
+function TenantDetail({ tenant: t, companyLogin, busy, entering, onBack, onEnter, onUpdate, onOptions, onDocuments }: {
   tenant: PlatformTenant; companyLogin: boolean; busy: boolean; entering: boolean;
-  onBack: () => void; onEnter: () => void; onUpdate: (status: string, locked: string[]) => void; onOptions: (off: string[]) => void;
+  onBack: () => void; onEnter: () => void; onUpdate: (status: string, locked: string[]) => void; onOptions: (off: string[]) => void; onDocuments: (mode: DocumentMode) => void;
 }) {
   const [confirmOff, setConfirmOff] = useState<ModuleKey | null>(null);
   const locked = disabledModules(t.locked_modules);
@@ -185,6 +197,16 @@ function TenantDetail({ tenant: t, companyLogin, busy, entering, onBack, onEnter
           <Switch id="bedrijf-open" checked={t.status === "open"} disabled={t.is_home || busy} onCheckedChange={(on) => onUpdate(on ? "open" : "voorbereiding", t.locked_modules)} />
         </div>
         {!companyLogin && <Button size="sm" className="col-span-2 justify-self-start" disabled={t.status !== "open" || entering} onClick={onEnter}>In dit bedrijf werken</Button>}
+      </div>
+
+      <div className="space-y-3 rounded-md border bg-card p-4">
+        <h3 className="text-lg font-bold">Documenten voor dit bedrijf</h3>
+        <p className="text-sm text-muted-foreground">Een bestelbon registreert producten die een klant bestelt, zonder interventie. Bestaande documenten blijven bewaard.</p>
+        <Label htmlFor="bedrijf-documenten">Documentkeuze</Label>
+        <select id="bedrijf-documenten" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={t.document_mode} disabled={companyLogin || busy} onChange={e => onDocuments(documentMode(e.target.value))}>
+          {DOCUMENT_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+        </select>
+        {companyLogin && <p className="text-sm text-muted-foreground">Alleen de globale beheerder kan deze keuze wijzigen.</p>}
       </div>
 
       {!companyLogin && <TenantLogins tenantId={t.id} tenantName={t.name} />}
@@ -225,7 +247,7 @@ function TenantDetail({ tenant: t, companyLogin, busy, entering, onBack, onEnter
           );
         })}
       </ul>
-      <p className="text-sm text-muted-foreground">Dashboard, Kalender, werkbonnen, Klanten, Instellingen en Handleiding blijven voor elk bedrijf aan.</p>
+      <p className="text-sm text-muted-foreground">Dashboard, Klanten, Instellingen en Handleiding blijven aan. Kalender en werkbonnen volgen de documentkeuze hierboven.</p>
 
       <AlertDialog open={!!confirming} onOpenChange={(open) => { if (!open) setConfirmOff(null); }}>
         <AlertDialogContent>

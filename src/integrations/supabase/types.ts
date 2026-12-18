@@ -4325,6 +4325,73 @@ export type Database = {
           },
         ]
       }
+      sales_orders: {
+        Row: {
+          created_at: string
+          customer: NonNullable<Json>
+          customer_id: string
+          id: string
+          lines: NonNullable<Json>
+          net: number
+          note: string
+          number: string
+          order_date: string
+          status: string
+          tenant_id: string
+          total: number
+          updated_at: string
+          vat: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          customer: NonNullable<Json>
+          customer_id: string
+          id?: string
+          lines?: NonNullable<Json>
+          net?: number
+          note?: string
+          number: string
+          order_date?: string
+          status?: string
+          tenant_id: string
+          total?: number
+          updated_at?: string
+          vat?: number
+        }
+        Update: {
+          created_at?: string
+          customer?: NonNullable<Json>
+          customer_id?: string
+          id?: string
+          lines?: NonNullable<Json>
+          net?: number
+          note?: string
+          number?: string
+          order_date?: string
+          status?: string
+          tenant_id?: string
+          total?: number
+          updated_at?: string
+          vat?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sales_orders_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sales_orders_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       settings: {
         Row: {
           accountant_email: string
@@ -4865,6 +4932,7 @@ export type Database = {
         Row: {
           contact_email: string
           created_at: string
+          document_mode: string
           id: string
           is_home: boolean
           locked_modules: string[]
@@ -4877,6 +4945,7 @@ export type Database = {
         Insert: {
           contact_email?: string
           created_at?: string
+          document_mode?: string
           id?: string
           is_home?: boolean
           locked_modules?: string[]
@@ -4888,6 +4957,7 @@ export type Database = {
         Update: {
           contact_email?: string
           created_at?: string
+          document_mode?: string
           id?: string
           is_home?: boolean
           locked_modules?: string[]
@@ -7903,6 +7973,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      my_document_mode: { Args: Record<PropertyKey, never>; Returns: string }
       my_portal_customer_id: {
         Args: Record<PropertyKey, never>
         Returns: string
@@ -7955,6 +8026,13 @@ export type Database = {
         Args: { p_contact_email: string; p_name: string }
         Returns: string
       }
+      platform_document_modes: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          document_mode: string
+          id: string
+        }[]
+      }
       platform_enter_tenant: { Args: { p_id: string }; Returns: undefined }
       platform_import_trial: {
         Args: { p_hash: string; p_payload: Json }
@@ -7974,6 +8052,10 @@ export type Database = {
         }[]
       }
       platform_remove_admin: { Args: { p_user: string }; Returns: undefined }
+      platform_set_document_mode: {
+        Args: { p_id: string; p_mode: string }
+        Returns: undefined
+      }
       platform_set_tenant_options: {
         Args: { p_id: string; p_options_off: string[] }
         Returns: undefined
@@ -8075,6 +8157,16 @@ export type Database = {
         }[]
       }
       same_invoice_customer: { Args: { a: Json; b: Json }; Returns: boolean }
+      save_sales_order: {
+        Args: {
+          p_customer_id: string
+          p_id: string
+          p_lines: Json
+          p_note: string
+          p_status: string
+        }
+        Returns: string
+      }
       settle_credit_note: {
         Args: {
           p_amount: number

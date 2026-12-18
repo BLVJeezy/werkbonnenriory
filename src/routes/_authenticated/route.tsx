@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { useRole, useRoleError, useLargeText, usePerms, useEmployeeCrews, usePortalSections } from "@/lib/use-role";
 import { employeePathAllowed } from "@/lib/employee-portal";
 import { moduleForPath, pathEnabled } from "@/lib/modules";
+import { useCompanyDocuments } from "@/lib/use-company-documents";
+import { documentPathEnabled } from "@/lib/company-documents";
 import { useDisabledModules } from "@/lib/use-modules";
 import { switchMyActiveCrew } from "@/lib/employee-crew.functions";
 import { largeTextOn, textSizeStatus, readDeviceChoice, writeDeviceChoice, type DeviceChoice } from "@/lib/text-size";
@@ -99,6 +101,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/niet-meer-nodig", group: "Overzicht", label: "Niet meer nodig" },
   { prefix: "/werkbonnen", group: "Overzicht", label: "Werkbon" },
   { prefix: "/interventiekaart", group: "Overzicht", label: "Interventiekaart" },
+  { prefix: "/bestelbonnen", group: "Verkoop & Klanten", label: "Bestelbonnen" },
   { prefix: "/offertes", group: "Verkoop & Klanten", label: "Offertes" },
   { prefix: "/contracten", group: "Verkoop & Klanten", label: "Contracten" },
   { prefix: "/klanten", group: "Verkoop & Klanten", label: "Klanten" },
@@ -129,7 +132,8 @@ function Layout() {
   const sections = usePortalSections();
   const { disabled, ready: modulesReady } = useDisabledModules();
   // A switch only ever hides: every menu entry keeps its own role condition and gets this one on top.
-  const shown = (path: string) => modulesReady && pathEnabled(path, disabled);
+  const documents = useCompanyDocuments();
+  const shown = (path: string) => modulesReady && documents.ready && pathEnabled(path, disabled) && documentPathEnabled(path, documents.mode);
   const platformAdmin = useQuery({
     queryKey: ["platform", "beheerder"], enabled: role === "admin", staleTime: 300_000,
     queryFn: async () => { const { data, error } = await supabase.rpc("is_platform_admin"); if (error) throw error; return data === true; },
@@ -262,13 +266,13 @@ function Layout() {
               {navLabel("Dashboard", isMobile)}
             </Link>
           )}
-          {(role === "admin" || (role === "technician" && sections.tasks)) && (
+          {shown("/kalender") && (role === "admin" || (role === "technician" && sections.tasks)) && (
             <Link to="/kalender" className={navCls} activeProps={active} title={sections.personal ? "Mijn taken" : "Kalender"}>
               <CalendarDays className="h-4 w-4 shrink-0" />
               {navLabel(sections.personal ? "Mijn taken" : "Kalender", isMobile)}
             </Link>
           )}
-          {(role === "admin" || (role === "technician" && sections.tasks && perms?.showSigned)) && (
+          {shown("/afgewerkte-werkbonnen") && (role === "admin" || (role === "technician" && sections.tasks && perms?.showSigned)) && (
             <Link to="/afgewerkte-werkbonnen" className={navCls} activeProps={active} title="Afgewerkte werkbonnen">
               <ClipboardCheck className="h-4 w-4 shrink-0" />
               {navLabel("Afgewerkte werkbonnen", isMobile)}
@@ -284,6 +288,11 @@ function Layout() {
           {role === "admin" && (
             <>
               {groupTitle("Verkoop & Klanten", isMobile)}
+              {shown("/bestelbonnen") && (
+                <Link to="/bestelbonnen" className={navCls} activeProps={active} title="Bestelbonnen">
+                  <PackageCheck className="h-4 w-4 shrink-0" />{navLabel("Bestelbonnen", isMobile)}
+                </Link>
+              )}
               {shown("/offertes") && (
                 <Link to="/offertes" className={navCls} activeProps={active} title="Offertes">
                   <FileText className="h-4 w-4 shrink-0" />
@@ -656,9 +665,9 @@ function Layout() {
               <Button asChild variant="outline"><Link to="/fotos">Foto's</Link></Button>
             </div>
           </main>
-        ) : !modulesReady && moduleForPath(pathname) ? (
+        ) : (!modulesReady && moduleForPath(pathname)) || !documents.ready ? (
           <main className="mx-auto max-w-xl px-4 py-12 text-center text-sm text-muted-foreground">Laden…</main>
-        ) : !pathEnabled(pathname, disabled) ? (
+        ) : !pathEnabled(pathname, disabled) || !documentPathEnabled(pathname, documents.mode) ? (
           <main className="mx-auto max-w-xl px-4 py-12 text-center">
             <p role="alert" className="font-semibold">Dit onderdeel is uitgeschakeld.</p>
             <p className="mt-1 text-sm text-muted-foreground">De gegevens blijven bewaard. Het onderdeel kan weer aangezet worden in het Beheerportaal.</p>

@@ -1,0 +1,1 @@
+CREATE TRIGGER a1_tenant_write_guard BEFORE UPDATE OR DELETE ON public.sales_orders FOR EACH ROW EXECUTE FUNCTION public.tg_tenant_write_guard();

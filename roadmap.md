@@ -137,3 +137,9 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] Mailuitnodigingen voor medewerkers en interne ploegen vanuit de eigen bedrijfsmailbox, met bestaande persoonlijke wachtwoordlink.
 - [x] 43 gerichte tests groen, inclusief formulieren, bedrijfsmailboxcontrole en rollen; beide accountuitnodigingspagina’s in de browser gecontroleerd. Geen echte mail verstuurd; aflevering in een inbox niet getest.
 - [x] Ook beheerders en losse marketinggebruikers kunnen per mail uitgenodigd worden; beheerderlink uitsluitend naar het geregistreerde adres, marketing behoudt beperkte rechten.
+
+## Documentkeuze en bestelbonnen per bedrijf
+- [x] Beheerportaal: alleen bestelbonnen, alleen werkbonnen of beide; bestaande bedrijven blijven op werkbonnen.
+- [x] Aparte bestelbon met klant, producten, status, PDF en eigen nummering, zonder interventie.
+- [x] 17 tests voor berekeningen, nummering, PDF en bedrijfsafscherming; aangemelde schermcontrole op desktop en mobiel. Geen echte bestelbon opgeslagen of bedrijfskeuze veranderd. De PDF-download is niet in de browser uitgevoerd.
+- [ ] Omzetten naar factuur — wacht op antwoord van eigenaar.

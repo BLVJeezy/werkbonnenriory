@@ -1534,6 +1534,20 @@
       "when": 1797507306002,
       "tag": "0218_delivery_admin_recipient",
       "breakpoints": true
+    },
+    {
+      "idx": 219,
+      "version": "7",
+      "when": 1797606703010,
+      "tag": "0219_company_document_mode_and_sales_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 220,
+      "version": "7",
+      "when": 1797606870116,
+      "tag": "0220_sales_orders_write_guard",
+      "breakpoints": true
     }
   ]
 }
