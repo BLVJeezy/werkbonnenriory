@@ -129,6 +129,6 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] 21 tests geslaagd; echte Zinspiratie-beheerder gekozen in het formulier, niets gekopieerd of hertoegewezen.
 
 ## Ploeglogin herstellen (18 dec 2026)
-- [ ] M&M agro: account bevestigd, niet geblokkeerd en loginnaam correct; precieze inlogfout wacht op antwoord van de eigenaar. Geen echt wachtwoord gewijzigd.
+- [x] M&M agro: account bevestigd, niet geblokkeerd en loginnaam correct; eigenaar bevestigt melding ‘Verkeerd wachtwoord’. Nieuwe wachtwoordbediening beschikbaar; geen echt wachtwoord gewijzigd.
 - [x] Instellingen → Ploegen: bestaande login tonen en nieuw wachtwoord instellen, met bedrijfs- en rolcontrole; bestaande taken en rechten blijven behouden.
 - [x] 20 gerichte tests en aangemelde schermcontrole met tijdelijke testbeheerder; geen echt ploegwachtwoord gewijzigd. Gedeelde cache van ploegkeuzes gecorrigeerd zodat bestaande logins niet als ontbrekend verschijnen.
