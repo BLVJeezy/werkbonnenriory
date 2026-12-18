@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { createAdminAccount, inviteExistingAdmin, listAdminUsers } from "@/lib/admin-users.functions";
+import { LoginEmailInvite } from "@/components/LoginEmailInvite";
 
 export function AdminUsers() {
   const identity = useCompanyIdentity();
@@ -56,6 +57,7 @@ export function AdminUsers() {
     <ul className="divide-y">
       {users.map((user) => <li key={user.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
         <div className="min-w-0"><p className="break-all font-semibold">{user.email}{user.self ? " (jij)" : ""}</p><p className="text-sm text-muted-foreground">{user.active ? "Al aangemeld" : "Nog niet aangemeld"}</p></div>
+        <LoginEmailInvite id={user.id} name={user.email} kind="admin" initialEmail={user.email} />
         {!user.self && !user.active && <Button variant="outline" size="sm" disabled={busy} onClick={async () => {
           if (!window.confirm(`Een nieuwe wachtwoordlink voor ${user.email} maken?`)) return;
           setBusy(true);

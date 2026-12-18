@@ -19,11 +19,12 @@ export async function tenantSender(tenantId: string, purpose: MailboxPurpose = "
  * The connection of one of this company's own admins, checked against the mailbox the company must send from,
  * so a company can never send through another company's mailbox or a private account.
  */
-export async function verifiedTenantMailKey(tenantId: string): Promise<{ key: string; address: string; home: boolean }> {
+export async function verifiedTenantMailKey(tenantId: string, purpose: MailboxPurpose = "invoice"): Promise<{ key: string; address: string; home: boolean }> {
   const { tenantAdmins } = await import("./tenant.server");
-  const { home, address } = await tenantSender(tenantId);
+  const { home, address } = await tenantSender(tenantId, purpose);
+  const connectionName = purpose === "general" ? "microsoft_outlook_werkbon" : INVOICE_MAILBOX_KEY;
   let key: string | null = null;
-  for (const a of await tenantAdmins({ tenantId })) { key = await getConnectionKeyForUser(a.user_id, INVOICE_MAILBOX_KEY); if (key) break; }
+  for (const a of await tenantAdmins({ tenantId })) { key = await getConnectionKeyForUser(a.user_id, connectionName); if (key) break; }
   if (!key) throw new Error(`Koppel eerst de mailbox ${address}`);
   const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
   const profile = await callAsAppUser({ gatewayBaseUrl: GATEWAY, connectionAPIKey: key, connectorId: "microsoft_outlook", path: "/me?$select=mail,userPrincipalName", requiredScopes: WERKBON_MAIL_SCOPES });

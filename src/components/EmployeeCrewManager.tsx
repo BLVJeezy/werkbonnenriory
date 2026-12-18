@@ -19,6 +19,7 @@ import { EmployeeSharing } from "@/components/employee-portal/EmployeeSharing";
 import { RoleGrants } from "@/components/employee-portal/RoleGrants";
 import { ClockAccess, ClockCutover } from "@/components/employee-portal/ClockAccess";
 import { getMarketingEmployees, setEmployeeMarketingAccess } from "@/lib/employee-portal.functions";
+import { LoginEmailInvite } from "@/components/LoginEmailInvite";
 
 function formatDateTime(iso: string) {
   return new Date(iso).toLocaleString("nl-BE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -214,6 +215,7 @@ export function EmployeeCrewManager() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <EmployeeSharing employeeId={emp.id} employeeName={emp.name} />
+                {emp.user_id && <LoginEmailInvite id={emp.id} name={emp.name} kind="employee" />}
                 <ClockAccess employeeId={emp.id} employeeName={emp.name} active={emp.active !== false} />
                 <RoleGrants employeeId={emp.id} employeeName={emp.name} hasLogin={!!emp.user_id} active={emp.active !== false} />
                 {!emp.user_id ? (

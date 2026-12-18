@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createMarketingLogin, deleteMarketingLogin, listMarketingUsers } from "@/lib/marketing-users.functions";
+import { LoginEmailInvite } from "@/components/LoginEmailInvite";
 
 export function MarketingUsers() {
   const qc = useQueryClient();
@@ -31,6 +32,7 @@ export function MarketingUsers() {
         {data.map((u) => (
           <li key={u.id} className="flex items-center justify-between py-2">
             <span className="font-bold">{u.login}</span>
+            <LoginEmailInvite id={u.id} name={u.login} kind="marketing" initialEmail={u.login.includes("@") ? u.login : ""} />
             <Button variant="ghost" size="sm" onClick={async () => {
               if (!confirm(`Marketinglogin ${u.login} verwijderen?`)) return;
               try { await remove({ data: { id: u.id } }); } catch (err) { toast.error(err instanceof Error ? err.message : "Mislukt"); }

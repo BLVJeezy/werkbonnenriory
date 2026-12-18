@@ -132,3 +132,8 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] M&M agro: account bevestigd, niet geblokkeerd en loginnaam correct; eigenaar bevestigt melding ‘Verkeerd wachtwoord’. Nieuwe wachtwoordbediening beschikbaar; geen echt wachtwoord gewijzigd.
 - [x] Instellingen → Ploegen: bestaande login tonen en nieuw wachtwoord instellen, met bedrijfs- en rolcontrole; bestaande taken en rechten blijven behouden.
 - [x] 20 gerichte tests en aangemelde schermcontrole met tijdelijke testbeheerder; geen echt ploegwachtwoord gewijzigd. Gedeelde cache van ploegkeuzes gecorrigeerd zodat bestaande logins niet als ontbrekend verschijnen.
+
+## Personen en ploegen per mail uitnodigen
+- [x] Mailuitnodigingen voor medewerkers en interne ploegen vanuit de eigen bedrijfsmailbox, met bestaande persoonlijke wachtwoordlink.
+- [x] 43 gerichte tests groen, inclusief formulieren, bedrijfsmailboxcontrole en rollen; beide accountuitnodigingspagina’s in de browser gecontroleerd. Geen echte mail verstuurd; aflevering in een inbox niet getest.
+- [x] Ook beheerders en losse marketinggebruikers kunnen per mail uitgenodigd worden; beheerderlink uitsluitend naar het geregistreerde adres, marketing behoudt beperkte rechten.

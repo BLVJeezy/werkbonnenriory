@@ -15,6 +15,7 @@ import { Copy, MessageCircle, Share2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { crewInvitationText, crewWhatsAppLink } from "@/lib/crew-whatsapp";
 import { inviteCrewPassword } from "@/lib/crew-invitation.functions";
+import { LoginEmailInvite } from "@/components/LoginEmailInvite";
 
 const empty = { name: "", phone: "" };
 
@@ -139,6 +140,7 @@ export function PloegenBeheer() {
                 {!t.external_planning && t.user_id && <Button size="sm" variant="outline" type="button" onClick={() => {
                   setNewPassword(""); setConfirmPassword(""); setLoginError(""); setLoginEdit({ id: t.id, name: t.name });
                 }}>Login aanpassen</Button>}
+                {!t.external_planning && t.user_id && <LoginEmailInvite id={t.id} name={t.name} kind="crew" initialEmail={t.email ?? ""} />}
                 {!t.external_planning && t.user_id && <Button size="sm" variant="outline" type="button" disabled={busy} onClick={async () => {
                   if (!confirm(`Een persoonlijke wachtwoordlink maken voor ${t.name}? Een eerdere uitnodigingslink vervalt. Het huidige wachtwoord blijft geldig tot de ploeg een nieuw kiest.`)) return;
                   setBusy(true);
