@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deliveryAssignment, deliveryContactError, deliveryProgress, deliveryReportError, deliveryRouteUrl, sortDeliveryStops, type DeliveryStop } from "./delivery-rounds";
 
 const stop = (id: string, patch: Partial<DeliveryStop> = {}): DeliveryStop => ({
-  id, customer_name: id, contact_person: null, street: "Dorpsstraat", house_number: "1", postal_code: "3740", city: "Bilzen", status: "open", note: null, done_at: null, ...patch,
+  id, customer_name: id, contact_person: null, street: "Dorpsstraat", house_number: "1", postal_code: "3740", city: "Bilzen", status: "open", note: null, done_at: null, position: null, ...patch,
 });
 
 describe("rondbrenglijst", () => {

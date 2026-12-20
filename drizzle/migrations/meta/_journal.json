@@ -1562,6 +1562,13 @@
       "when": 1797769009249,
       "tag": "0222_delivery_stop_contact_person",
       "breakpoints": true
+    },
+    {
+      "idx": 223,
+      "version": "7",
+      "when": 1797780208686,
+      "tag": "0223_delivery_stop_order",
+      "breakpoints": true
     }
   ]
 }

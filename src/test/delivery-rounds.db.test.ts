@@ -5,6 +5,7 @@ import readFix from "../../drizzle/migrations/0214_delivery_rounds_employee_read
 import copyMigration from "../../drizzle/migrations/0216_delivery_round_copy.sql?raw";
 import adminRecipient from "../../drizzle/migrations/0218_delivery_admin_recipient.sql?raw";
 import contactPerson from "../../drizzle/migrations/0222_delivery_stop_contact_person.sql?raw";
+import stopOrder from "../../drizzle/migrations/0223_delivery_stop_order.sql?raw";
 
 /** De echte migratie: de beheerder stelt een rondbrenglijst samen, alleen de toegewezen medewerker vinkt af. */
 const HOME = "00000000-0000-4000-8000-000000000001", OTHER = "00000000-0000-4000-8000-000000000002";
@@ -253,5 +254,89 @@ describe("contactpersoon op een rondbrenglijst", () => {
   it("wist de naam met een lege waarde", async () => {
     await db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_stop_contact('${first}', '   ')`);
     expect(await contactOf(first)).toBeNull();
+  });
+});
+
+/** Bewaarde volgorde: alleen de beheerder van het eigen bedrijf, voor de hele lijst in één keer, zonder iets anders te wijzigen. */
+describe("volgorde van een rondbrenglijst", () => {
+  const C3 = "00000000-0000-4000-8000-0000000000c3", C4 = "00000000-0000-4000-8000-0000000000c4";
+  let list = "", other = "", s1 = "", s2 = "", s3 = "", foreign = "";
+  type Row = { id: string; position: number | null; status: string; note: string | null; contact_person: string | null; done_by: string | null };
+  const state = async (roundId = list) => rows<Row>(`RESET ROLE; SELECT id, position, status, note, contact_person, done_by FROM public.delivery_stops WHERE round_id = '${roundId}' ORDER BY position NULLS LAST, id`);
+  const order = (ids: string[], roundId = list) => `SELECT public.delivery_round_order('${roundId}', ARRAY[${ids.map((i) => `'${i}'`).join(",")}]::uuid[])`;
+  beforeAll(async () => {
+    await db.exec(stopOrder);
+    await db.exec(`RESET ROLE; SELECT set_config('test.tenant','',false), set_config('test.global','no',false);
+      INSERT INTO public.customers VALUES ('${C3}', '${HOME}', 'Klant Drie', 'Markt', '3', '3500', 'Hasselt', '0473'), ('${C4}', '${HOME}', 'Klant Vier', 'Laan', '4', '3600', 'Genk', '0474');`);
+    list = (await rows<{ id: string }>(`${as(ADMIN, "admin")} SELECT public.delivery_round_save(NULL, 'Volgordelijst', '${E_ANN}', ARRAY['${C1}', '${C2}', '${C3}']::uuid[]) AS id`))[0]!.id;
+    other = (await rows<{ id: string }>(`${as(ADMIN, "admin")} SELECT public.delivery_round_save(NULL, 'Andere lijst', '${E_BOB}', ARRAY['${C1}']::uuid[]) AS id`))[0]!.id;
+    const ids = await rows<{ id: string; customer_id: string }>(`RESET ROLE; SELECT id, customer_id FROM public.delivery_stops WHERE round_id = '${list}'`);
+    s1 = ids.find((s) => s.customer_id === C1)!.id; s2 = ids.find((s) => s.customer_id === C2)!.id; s3 = ids.find((s) => s.customer_id === C3)!.id;
+    foreign = (await rows<{ id: string }>(`RESET ROLE; SELECT id FROM public.delivery_stops WHERE round_id = '${other}'`))[0]!.id;
+    await db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_stop_contact('${s2}', 'Fien Fictief')`);
+    await db.exec(`${as(ANN, "technician")} SELECT public.delivery_stop_report('${s2}', 'mislukt', 'Niemand thuis'); SELECT public.delivery_stop_report('${s3}', 'geleverd', '')`);
+  });
+  it("laat bestaande lijsten zonder volgorde tot er een bewaard wordt", async () => {
+    expect(await rows(`RESET ROLE; SELECT 1 FROM public.delivery_stops WHERE position IS NOT NULL`)).toHaveLength(0);
+  });
+  it("bewaart de volgorde voor de hele lijst en wijzigt geen status, opmerking of contactpersoon", async () => {
+    const before = await state();
+    expect(await rows(`${as(ADMIN, "admin")} ${order([s3, s1, s2])} AS n`)).toEqual([{ n: 3 }]);
+    const after = await state();
+    expect(after.map((r) => [r.id, r.position])).toEqual([[s3, 1], [s1, 2], [s2, 3]]);
+    const strip = (r: Row[]) => r.map(({ position: _p, ...rest }) => rest).sort((a, b) => a.id.localeCompare(b.id));
+    expect(strip(after)).toEqual(strip(before));
+    expect(after.find((r) => r.id === s2)).toMatchObject({ status: "mislukt", note: "Niemand thuis", contact_person: "Fien Fictief", done_by: ANN });
+    expect(await rows(`RESET ROLE; SELECT 1 FROM public.delivery_stops WHERE round_id = '${other}' AND position IS NOT NULL`)).toHaveLength(0);
+  });
+  it("toont de toegewezen rondbrenger dezelfde volgorde en laat die nog afvinken zonder de volgorde te raken", async () => {
+    expect((await rows<{ id: string }>(`${as(ANN, "technician")} SELECT id FROM public.delivery_stops WHERE round_id = '${list}' ORDER BY position`)).map((r) => r.id)).toEqual([s3, s1, s2]);
+    expect(await rows(`${as(BOB, "technician")} SELECT id FROM public.delivery_stops WHERE round_id = '${list}'`)).toHaveLength(0);
+    await db.exec(`${as(ANN, "technician")} SELECT public.delivery_stop_report('${s1}', 'geleverd', '')`);
+    expect((await state()).map((r) => [r.id, r.position])).toEqual([[s3, 1], [s1, 2], [s2, 3]]);
+  });
+  it("weigert de rondbrenger, een collega, een rechtstreekse wijziging en een niet-aangemelde aanvraag", async () => {
+    await expect(db.exec(`${as(ANN, "technician")} ${order([s1, s2, s3])}`)).rejects.toThrow(/Alleen de beheerder/);
+    await expect(db.exec(`${as(BOB, "technician")} ${order([s1, s2, s3])}`)).rejects.toThrow(/Alleen de beheerder/);
+    await expect(db.exec(`${as(ADMIN, "admin")} UPDATE public.delivery_stops SET position = 9 WHERE id = '${s1}'`)).rejects.toThrow(/permission denied/);
+    await expect(db.exec(`${as(ANN, "technician")} UPDATE public.delivery_stops SET position = 9 WHERE id = '${s1}'`)).rejects.toThrow(/permission denied/);
+    await expect(db.exec(`RESET ROLE; SELECT set_config('test.uid','',false); SET ROLE anon; ${order([s1, s2, s3])}`)).rejects.toThrow(/permission denied/);
+    expect((await state()).map((r) => r.id)).toEqual([s3, s1, s2]);
+  });
+  it("weigert de beheerder van een ander bedrijf", async () => {
+    await db.exec(`RESET ROLE; SELECT set_config('test.tenant','${OTHER}',false)`);
+    await expect(db.exec(`${as(BOB, "admin")} ${order([s1, s2, s3])}`)).rejects.toThrow(/bestaat niet meer/);
+    await db.exec(`RESET ROLE; SELECT set_config('test.tenant','',false)`);
+    expect((await state()).map((r) => r.id)).toEqual([s3, s1, s2]);
+  });
+  it("weigert adressen van een andere lijst, ontbrekende, dubbele en lege volgordes zonder iets te bewaren", async () => {
+    await expect(db.exec(`${as(ADMIN, "admin")} ${order([s1, s2, foreign])}`)).rejects.toThrow(/intussen gewijzigd/);
+    await expect(db.exec(`${as(ADMIN, "admin")} ${order([s1, s2, s3, foreign])}`)).rejects.toThrow(/intussen gewijzigd/);
+    await expect(db.exec(`${as(ADMIN, "admin")} ${order([s1, s2])}`)).rejects.toThrow(/intussen gewijzigd/);
+    await expect(db.exec(`${as(ADMIN, "admin")} ${order([s1, s2, s2])}`)).rejects.toThrow(/precies één keer/);
+    await expect(db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_order('${list}', '{}'::uuid[])`)).rejects.toThrow(/precies één keer/);
+    await expect(db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_order('${list}', NULL)`)).rejects.toThrow(/precies één keer/);
+    await expect(db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_order('${list}', ARRAY['${s1}', NULL, '${s3}']::uuid[])`)).rejects.toThrow(/precies één keer/);
+    expect((await state()).map((r) => [r.id, r.position])).toEqual([[s3, 1], [s1, 2], [s2, 3]]);
+    expect(await rows(`RESET ROLE; SELECT 1 FROM public.delivery_stops WHERE id = '${foreign}' AND position IS NOT NULL`)).toHaveLength(0);
+  });
+  it("zet een later toegevoegd adres achteraan zonder plaats en vraagt dan de volledige lijst", async () => {
+    await db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_save('${list}', NULL, NULL, ARRAY['${C4}']::uuid[])`);
+    const added = (await state()).find((r) => r.position === null)!;
+    expect((await state()).map((r) => r.position)).toEqual([1, 2, 3, null]);
+    await expect(db.exec(`${as(ADMIN, "admin")} ${order([s1, s2, s3])}`)).rejects.toThrow(/intussen gewijzigd/);
+    await db.exec(`${as(ADMIN, "admin")} ${order([added.id, s1, s2, s3])}`);
+    expect((await state()).map((r) => [r.id, r.position])).toEqual([[added.id, 1], [s1, 2], [s2, 3], [s3, 4]]);
+  });
+  it("blijft bruikbaar nadat een adres van de lijst gehaald is", async () => {
+    await db.exec(`${as(ADMIN, "admin")} DELETE FROM public.delivery_stops WHERE id = '${s2}'`);
+    expect((await state()).map((r) => r.position)).toEqual([1, 2, 4]);
+    await expect(db.exec(`${as(ADMIN, "admin")} ${order([s1, s2, s3])}`)).rejects.toThrow(/intussen gewijzigd/);
+  });
+  it("neemt de volgorde niet mee bij kopiëren naar een ander bedrijf", async () => {
+    await db.exec(`RESET ROLE; SELECT set_config('test.global','yes',false)`);
+    const copy = (await rows<{ id: string }>(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${list}','${OTHER}','00000000-0000-4000-8000-0000000000e9','Kopie volgorde') AS id`))[0]!.id;
+    expect(await rows(`RESET ROLE; SELECT 1 FROM public.delivery_stops WHERE round_id = '${copy}' AND position IS NOT NULL`)).toHaveLength(0);
+    await db.exec(`RESET ROLE; SELECT set_config('test.global','no',false)`);
   });
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, MapPin, Undo2, UserRound, X } from "lucide-react";
+import { ArrowDownUp, Check, MapPin, Printer, Undo2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -9,10 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatAddress } from "@/lib/address";
 import {
-  DELIVERY_CONTACT_MAX, DELIVERY_STATUS_LABEL, deliveryContactError, deliveryProgress, deliveryReportError, deliveryRouteUrl, deliveryStatus, sortDeliveryStops,
+  DELIVERY_CONTACT_MAX, DELIVERY_STATUS_LABEL, deliveryContactError, deliveryProgress, deliveryReportError, deliveryRouteUrl, deliveryStatus,
   deliveryAssignment, type DeliveryAssignee, type DeliveryStatus, type DeliveryStop,
 } from "@/lib/delivery-rounds";
+import { hasSavedOrder, orderDeliveryStops } from "@/lib/delivery-route";
 import { useRole } from "@/lib/use-role";
+import { RondbrengOrder } from "./RondbrengOrder";
+import { RondbrengPrint } from "./RondbrengPrint";
 import { RondbrengCopy } from "./RondbrengCopy";
 
 type Round = { id: string; name: string; employee_id: string | null; admin_user_id: string | null; created_at: string };
@@ -27,7 +30,7 @@ async function loadStops(roundId: string): Promise<DeliveryStop[]> {
   const all: DeliveryStop[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from("delivery_stops")
-      .select("id, customer_name, contact_person, street, house_number, postal_code, city, status, note, done_at")
+      .select("id, customer_name, contact_person, street, house_number, postal_code, city, status, note, done_at, position")
       .eq("round_id", roundId).order("id").range(from, from + 999);
     if (error) throw error;
     all.push(...data);
@@ -35,7 +38,7 @@ async function loadStops(roundId: string): Promise<DeliveryStop[]> {
   }
 }
 
-function StopRow({ stop, roundId, isAdmin }: { stop: DeliveryStop; roundId: string; isAdmin: boolean }) {
+function StopRow({ stop, roundId, isAdmin, number }: { stop: DeliveryStop; roundId: string; isAdmin: boolean; number: number | null }) {
   const qc = useQueryClient();
   const [failing, setFailing] = useState(false);
   const [note, setNote] = useState("");
@@ -83,7 +86,7 @@ function StopRow({ stop, roundId, isAdmin }: { stop: DeliveryStop; roundId: stri
     <li className={`space-y-2 rounded-lg border p-3 ${status === "geleverd" ? "border-emerald-600/40 bg-emerald-50" : status === "mislukt" ? "border-destructive/40 bg-destructive/5" : "bg-card"}`}>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
         <div className="min-w-0">
-          <p className="font-bold text-foreground">{stop.customer_name}</p>
+          <p className="font-bold text-foreground">{number != null && <span className="mr-1.5 font-mono text-primary"><span className="sr-only">Plaats </span>{number}.</span>}{stop.customer_name}</p>
           <p className="text-sm text-muted-foreground">{address ?? "Geen adres bekend"}</p>
           {stop.contact_person && (
             <p className="mt-1 flex items-start gap-1.5 text-sm text-foreground">
@@ -154,15 +157,20 @@ function StopRow({ stop, roundId, isAdmin }: { stop: DeliveryStop; roundId: stri
   );
 }
 
-function RoundCard({ round, isAdmin, employees, startOpen }: { round: Round; isAdmin: boolean; employees: Employee[]; startOpen: boolean }) {
+function RoundCard({ round, isAdmin, employees, startOpen, printing, onPrint }: { round: Round; isAdmin: boolean; employees: Employee[]; startOpen: boolean; printing: boolean; onPrint: (on: boolean) => void }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(startOpen);
   const [filter, setFilter] = useState<Filter>(isAdmin ? "alles" : "open");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [ordering, setOrdering] = useState(false);
   const stops = useQuery({ queryKey: stopsKey(round.id), queryFn: () => loadStops(round.id), refetchInterval: isAdmin ? 30_000 : false });
   const progress = deliveryProgress(stops.data ?? []);
-  const shown = sortDeliveryStops(stops.data ?? []).filter((s) => filter === "alles" || deliveryStatus(s.status) === filter);
+  // Zonder bewaarde volgorde blijft de lijst per postcode en straat staan; met bewaarde volgorde ziet iedereen dezelfde nummers.
+  const ordered = orderDeliveryStops(stops.data ?? []);
+  const saved = hasSavedOrder(ordered);
+  const numbers = new Map(ordered.map((s, i) => [s.id, i + 1]));
+  const shown = ordered.filter((s) => filter === "alles" || deliveryStatus(s.status) === filter);
   const employee = employees.find((e) => e.id === (round.employee_id ?? round.admin_user_id));
 
   const reassign = async (employeeId: string) => {
@@ -232,6 +240,16 @@ function RoundCard({ round, isAdmin, employees, startOpen }: { round: Round; isA
               <RondbrengCopy round={round} />
             </div>
           )}
+          {!ordering && progress.total > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {isAdmin && <Button variant="outline" className="min-h-11" onClick={() => { onPrint(false); setOrdering(true); }}><ArrowDownUp className="size-4" />Volgorde aanpassen</Button>}
+              <Button variant="outline" className="min-h-11" aria-expanded={printing} onClick={() => onPrint(!printing)}><Printer className="size-4" />Afdrukken</Button>
+            </div>
+          )}
+          {printing && !ordering && <RondbrengPrint roundName={round.name} assignee={employee?.name ?? null} ordered={ordered} saved={saved} onClose={() => onPrint(false)} />}
+          {ordering ? (
+            <RondbrengOrder roundId={round.id} roundName={round.name} stops={stops.data ?? []} onDone={() => setOrdering(false)} />
+          ) : (<>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Toon">
             {filters.map((f) => (
               <Button key={f.key} size="sm" variant={filter === f.key ? "default" : "outline"} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
@@ -247,9 +265,10 @@ function RoundCard({ round, isAdmin, employees, startOpen }: { round: Round; isA
             </p>
           ) : (
             <ul className="space-y-2">
-              {shown.map((s) => <StopRow key={s.id} stop={s} roundId={round.id} isAdmin={isAdmin} />)}
+              {shown.map((s) => <StopRow key={s.id} stop={s} roundId={round.id} isAdmin={isAdmin} number={saved ? numbers.get(s.id) ?? null : null} />)}
             </ul>
           )}
+          </>)}
         </>
       )}
     </section>
@@ -257,6 +276,8 @@ function RoundCard({ round, isAdmin, employees, startOpen }: { round: Round; isA
 }
 
 export function Rondbrengen() {
+  // Hoogstens één lijst tegelijk klaar om af te drukken, zodat er nooit een andere lijst mee op papier komt.
+  const [printRound, setPrintRound] = useState<string | null>(null);
   const role = useRole();
   const isAdmin = role === "admin";
   const rounds = useQuery({
@@ -295,7 +316,7 @@ export function Rondbrengen() {
           {isAdmin ? "Er is nog geen rondbrenglijst." : "Er is geen rondbrenglijst aan jou toegewezen."}
         </p>
       ) : (
-        rounds.data.map((r) => <RoundCard key={r.id} round={r} isAdmin={isAdmin} employees={employees.data ?? []} startOpen={!isAdmin || rounds.data.length === 1} />)
+        rounds.data.map((r) => <RoundCard key={r.id} round={r} isAdmin={isAdmin} employees={employees.data ?? []} startOpen={!isAdmin || rounds.data.length === 1} printing={printRound === r.id} onPrint={(on) => setPrintRound(on ? r.id : null)} />)
       )}
     </div>
   );

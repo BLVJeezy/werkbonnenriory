@@ -16,6 +16,8 @@ export type DeliveryStop = AddressParts & {
   status: string;
   note: string | null;
   done_at: string | null;
+  /** Plaats in de bewaarde volgorde; null zolang de beheerder geen volgorde opsloeg of het adres later is toegevoegd. */
+  position: number | null;
 };
 
 export const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
