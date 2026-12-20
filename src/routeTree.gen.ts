@@ -80,6 +80,7 @@ import { Route as ApiPublicAankoopfacturenPeppolRouteImport } from './routes/api
 import { Route as ApiPublicAttributionInvoicesRouteImport } from './routes/api/public/attribution/invoices'
 import { Route as ApiPublicBookkeepingSalesRouteImport } from './routes/api/public/bookkeeping/sales'
 import { Route as ApiPublicContractsProcessRouteImport } from './routes/api/public/contracts/process'
+import { Route as ApiPublicCronCommunicatieRouteImport } from './routes/api/public/cron/communicatie'
 import { Route as ApiPublicCronFinanceRouteImport } from './routes/api/public/cron/finance'
 import { Route as ApiPublicCronLoonfacturenRouteImport } from './routes/api/public/cron/loonfacturen'
 import { Route as ApiPublicCronPortalMailsRouteImport } from './routes/api/public/cron/portal-mails'
@@ -484,6 +485,12 @@ const ApiPublicContractsProcessRoute =
     path: '/api/public/contracts/process',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicCronCommunicatieRoute =
+  ApiPublicCronCommunicatieRouteImport.update({
+    id: '/api/public/cron/communicatie',
+    path: '/api/public/cron/communicatie',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicCronFinanceRoute = ApiPublicCronFinanceRouteImport.update({
   id: '/api/public/cron/finance',
   path: '/api/public/cron/finance',
@@ -635,6 +642,7 @@ export interface FileRoutesByFullPath {
   '/api/public/attribution/invoices': typeof ApiPublicAttributionInvoicesRoute
   '/api/public/bookkeeping/sales': typeof ApiPublicBookkeepingSalesRoute
   '/api/public/contracts/process': typeof ApiPublicContractsProcessRoute
+  '/api/public/cron/communicatie': typeof ApiPublicCronCommunicatieRoute
   '/api/public/cron/finance': typeof ApiPublicCronFinanceRoute
   '/api/public/cron/loonfacturen': typeof ApiPublicCronLoonfacturenRoute
   '/api/public/cron/portal-mails': typeof ApiPublicCronPortalMailsRoute
@@ -719,6 +727,7 @@ export interface FileRoutesByTo {
   '/api/public/attribution/invoices': typeof ApiPublicAttributionInvoicesRoute
   '/api/public/bookkeeping/sales': typeof ApiPublicBookkeepingSalesRoute
   '/api/public/contracts/process': typeof ApiPublicContractsProcessRoute
+  '/api/public/cron/communicatie': typeof ApiPublicCronCommunicatieRoute
   '/api/public/cron/finance': typeof ApiPublicCronFinanceRoute
   '/api/public/cron/loonfacturen': typeof ApiPublicCronLoonfacturenRoute
   '/api/public/cron/portal-mails': typeof ApiPublicCronPortalMailsRoute
@@ -807,6 +816,7 @@ export interface FileRoutesById {
   '/api/public/attribution/invoices': typeof ApiPublicAttributionInvoicesRoute
   '/api/public/bookkeeping/sales': typeof ApiPublicBookkeepingSalesRoute
   '/api/public/contracts/process': typeof ApiPublicContractsProcessRoute
+  '/api/public/cron/communicatie': typeof ApiPublicCronCommunicatieRoute
   '/api/public/cron/finance': typeof ApiPublicCronFinanceRoute
   '/api/public/cron/loonfacturen': typeof ApiPublicCronLoonfacturenRoute
   '/api/public/cron/portal-mails': typeof ApiPublicCronPortalMailsRoute
@@ -895,6 +905,7 @@ export interface FileRouteTypes {
     | '/api/public/attribution/invoices'
     | '/api/public/bookkeeping/sales'
     | '/api/public/contracts/process'
+    | '/api/public/cron/communicatie'
     | '/api/public/cron/finance'
     | '/api/public/cron/loonfacturen'
     | '/api/public/cron/portal-mails'
@@ -979,6 +990,7 @@ export interface FileRouteTypes {
     | '/api/public/attribution/invoices'
     | '/api/public/bookkeeping/sales'
     | '/api/public/contracts/process'
+    | '/api/public/cron/communicatie'
     | '/api/public/cron/finance'
     | '/api/public/cron/loonfacturen'
     | '/api/public/cron/portal-mails'
@@ -1066,6 +1078,7 @@ export interface FileRouteTypes {
     | '/api/public/attribution/invoices'
     | '/api/public/bookkeeping/sales'
     | '/api/public/contracts/process'
+    | '/api/public/cron/communicatie'
     | '/api/public/cron/finance'
     | '/api/public/cron/loonfacturen'
     | '/api/public/cron/portal-mails'
@@ -1107,6 +1120,7 @@ export interface RootRouteChildren {
   ApiPublicAttributionInvoicesRoute: typeof ApiPublicAttributionInvoicesRoute
   ApiPublicBookkeepingSalesRoute: typeof ApiPublicBookkeepingSalesRoute
   ApiPublicContractsProcessRoute: typeof ApiPublicContractsProcessRoute
+  ApiPublicCronCommunicatieRoute: typeof ApiPublicCronCommunicatieRoute
   ApiPublicCronFinanceRoute: typeof ApiPublicCronFinanceRoute
   ApiPublicCronLoonfacturenRoute: typeof ApiPublicCronLoonfacturenRoute
   ApiPublicCronPortalMailsRoute: typeof ApiPublicCronPortalMailsRoute
@@ -1622,6 +1636,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicContractsProcessRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/cron/communicatie': {
+      id: '/api/public/cron/communicatie'
+      path: '/api/public/cron/communicatie'
+      fullPath: '/api/public/cron/communicatie'
+      preLoaderRoute: typeof ApiPublicCronCommunicatieRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cron/finance': {
       id: '/api/public/cron/finance'
       path: '/api/public/cron/finance'
@@ -1871,6 +1892,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicAttributionInvoicesRoute: ApiPublicAttributionInvoicesRoute,
   ApiPublicBookkeepingSalesRoute: ApiPublicBookkeepingSalesRoute,
   ApiPublicContractsProcessRoute: ApiPublicContractsProcessRoute,
+  ApiPublicCronCommunicatieRoute: ApiPublicCronCommunicatieRoute,
   ApiPublicCronFinanceRoute: ApiPublicCronFinanceRoute,
   ApiPublicCronLoonfacturenRoute: ApiPublicCronLoonfacturenRoute,
   ApiPublicCronPortalMailsRoute: ApiPublicCronPortalMailsRoute,

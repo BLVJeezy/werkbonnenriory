@@ -27,6 +27,8 @@ import {
   saveCustomerAudioLink,
   type CustomerCommunicationRow,
 } from "@/lib/communications.functions";
+import { CommunicationTimeline } from "@/components/CommunicationTimeline";
+import { CommunicationSourceHealth } from "@/components/CommunicationSourceHealth";
 
 type ProjectOption = { id: string; name: string; number?: string | null };
 
@@ -238,10 +240,14 @@ export function CustomerCommunicationsTab({
       <div className="space-y-1">
         <h4 className="text-sm font-semibold">Communicatie — {customerName}</h4>
         <p className="text-xs text-muted-foreground">
-          Enkel toegankelijk voor admin. Bestaande Telavox-opnames bewaren en afspelen bij de juiste klant — geen
-          opname, transcriptie, sync of portaaltoegang.
+          Enkel toegankelijk voor admin. Mails en gesprekken worden pas automatisch gekoppeld nadat de bronnen
+          gecontroleerd en aangezet zijn; bestaande Telavox-opnames kun je altijd zelf bewaren. De app neemt zelf
+          niets op, maakt geen transcripties en geeft geen portaaltoegang.
         </p>
       </div>
+
+      <CommunicationTimeline customerId={customerId} manual={recordings} />
+      <CommunicationSourceHealth />
 
       <div className="space-y-3 rounded-md border border-border p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1583,6 +1583,20 @@
       "when": 1797781099346,
       "tag": "0225_delivery_stop_list_view",
       "breakpoints": true
+    },
+    {
+      "idx": 226,
+      "version": "7",
+      "when": 1797782878414,
+      "tag": "0226_customer_communication_timeline",
+      "breakpoints": true
+    },
+    {
+      "idx": 227,
+      "version": "7",
+      "when": 1797783274057,
+      "tag": "0227_communication_source_blockers_fix",
+      "breakpoints": true
     }
   ]
 }
