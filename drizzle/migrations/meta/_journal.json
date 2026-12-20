@@ -1548,6 +1548,13 @@
       "when": 1797606870116,
       "tag": "0220_sales_orders_write_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 221,
+      "version": "7",
+      "when": 1797765536716,
+      "tag": "0221_sales_order_invoice",
+      "breakpoints": true
     }
   ]
 }

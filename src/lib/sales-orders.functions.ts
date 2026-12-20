@@ -38,3 +38,12 @@ export const salesOrderPdf = createServerFn({ method: 'GET' }).middleware([requi
     let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte);
     return { base64: btoa(binary), filename: `${row.number}.pdf` };
   });
+
+export const invoiceSalesOrder = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: rows, error } = await context.supabase.rpc('invoice_sales_order', { p_id: data.id });
+    const invoice = rows?.[0];
+    if (error || !invoice) throw new Error(error?.message ?? 'Factuur maken mislukt.');
+    return invoice;
+  });

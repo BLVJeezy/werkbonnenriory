@@ -18,6 +18,6 @@ export type SalesOrderInput = z.infer<typeof salesOrderInput>;
 export const orderCustomerSchema = z.object({ name: z.string(), street: z.string().nullable(), houseNumber: z.string().nullable(), postalCode: z.string().nullable(), city: z.string().nullable(), vatNumber: z.string().nullable(), email: z.string().nullable() });
 export const salesOrderSchema = z.object({ id: z.string(), customer_id: z.string(), number: z.string(), order_date: z.string(), customer: orderCustomerSchema,
   lines: z.array(orderLineSchema.extend({ amount: z.number() })), net: z.coerce.number(), vat: z.coerce.number(), total: z.coerce.number(),
-  status: salesOrderInput.shape.status, note: z.string(), created_at: z.string() });
+  status: salesOrderInput.shape.status, note: z.string(), created_at: z.string(), invoice_id: z.string().uuid().nullable().default(null) });
 export type SalesOrder = z.infer<typeof salesOrderSchema>;
 export const orderTotals = (lines: OrderLine[]) => buildManualInvoice(lines);

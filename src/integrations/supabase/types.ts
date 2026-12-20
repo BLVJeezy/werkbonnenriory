@@ -4331,6 +4331,7 @@ export type Database = {
           customer: NonNullable<Json>
           customer_id: string
           id: string
+          invoice_id: string | null
           lines: NonNullable<Json>
           net: number
           note: string
@@ -4348,6 +4349,7 @@ export type Database = {
           customer: NonNullable<Json>
           customer_id: string
           id?: string
+          invoice_id?: string | null
           lines?: NonNullable<Json>
           net?: number
           note?: string
@@ -4364,6 +4366,7 @@ export type Database = {
           customer?: NonNullable<Json>
           customer_id?: string
           id?: string
+          invoice_id?: string | null
           lines?: NonNullable<Json>
           net?: number
           note?: string
@@ -4381,6 +4384,13 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sales_orders_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
             referencedColumns: ["id"]
           },
           {
@@ -7957,6 +7967,13 @@ export type Database = {
       invite_customer_appointment: {
         Args: { p_id: string; p_instruction: string; p_slots: Json }
         Returns: string
+      }
+      invoice_sales_order: {
+        Args: { p_id: string }
+        Returns: {
+          id: string
+          number: string
+        }[]
       }
       is_admin_or_marketing: {
         Args: Record<PropertyKey, never>

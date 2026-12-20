@@ -142,4 +142,4 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] Beheerportaal: alleen bestelbonnen, alleen werkbonnen of beide; bestaande bedrijven blijven op werkbonnen.
 - [x] Aparte bestelbon met klant, producten, status, PDF en eigen nummering, zonder interventie.
 - [x] 17 tests voor berekeningen, nummering, PDF en bedrijfsafscherming; aangemelde schermcontrole op desktop en mobiel. Geen echte bestelbon opgeslagen of bedrijfskeuze veranderd. De PDF-download is niet in de browser uitgevoerd.
-- [ ] Omzetten naar factuur — wacht op antwoord van eigenaar.
+- [x] Knop Factuur maken zet een bestelbon om naar één onbetaalde conceptfactuur; klant, prijzen, btw en opmerking blijven. 23 gerichte tests en aangemelde schermcontrole met fictieve gegevens op desktop/mobiel geslaagd; geen echte factuur aangemaakt.

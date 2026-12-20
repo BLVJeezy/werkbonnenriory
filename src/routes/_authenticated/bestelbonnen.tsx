@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { CustomerPicker } from '@/components/CustomerPicker';
 import { SearchSelect } from '@/components/SearchSelect';
 import { supabase } from '@/integrations/supabase/client';
-import { listSalesOrders, saveSalesOrder, salesOrderPdf } from '@/lib/sales-orders.functions';
+import { invoiceSalesOrder, listSalesOrders, saveSalesOrder, salesOrderPdf } from '@/lib/sales-orders.functions';
 import { ORDER_STATUS, orderTotals, salesOrderInput, type OrderLine, type SalesOrder, type SalesOrderInput } from '@/lib/sales-orders';
 import { useCompanyDocuments } from '@/lib/use-company-documents';
 import { useRole } from '@/lib/use-role';
@@ -47,10 +47,31 @@ function OrdersPage() {
     {data.orders.length === 0 ? <div className="rounded-lg border bg-card p-6"><p>Nog geen bestelbonnen.</p><p className="mt-1 text-sm text-muted-foreground">Maak een bestelbon met een klant en de bestelde producten.</p></div> :
       <ul className="space-y-3">{data.orders.map(order => <li key={order.id} className="space-y-3 rounded-lg border bg-card p-4">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3"><div className="min-w-0"><p className="font-bold">{order.number} · {order.customer.name}</p><p className="text-sm text-muted-foreground">{order.order_date} · {ORDER_STATUS[order.status]}</p></div><p className="font-mono font-semibold">{money(order.total)}</p></div>
+        <OrderInvoice order={order} />
         <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => setEditing(order)}>Bekijken / aanpassen</Button><OrderDownload order={order} /></div>
       </li>)}</ul>}
     <div className="flex items-center gap-3"><Button variant="outline" asChild disabled={page === 0}><Link to="/bestelbonnen" search={{ page: Math.max(0, page-1) }} aria-disabled={page === 0}>Vorige</Link></Button><span className="text-sm">Pagina {page+1} · {data.count} bestelbonnen</span><Button variant="outline" asChild disabled={(page+1)*25 >= data.count}><Link to="/bestelbonnen" search={{ page: page+1 }} aria-disabled={(page+1)*25 >= data.count}>Volgende</Link></Button></div>
     {editing && <OrderEditor order={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+  </div>;
+}
+function OrderInvoice({ order }: { order: SalesOrder }) {
+  const qc = useQueryClient();
+  const invoice = useServerFn(invoiceSalesOrder);
+  const [confirming, setConfirming] = useState(false);
+  const mutation = useMutation({ mutationFn: () => invoice({ data: { id: order.id } }), onSuccess: async result => {
+    await Promise.all([qc.invalidateQueries({ queryKey: ['bestelbonnen'] }), qc.invalidateQueries({ queryKey: ['facturen'] })]);
+    setConfirming(false);
+    toast.success(`Factuur ${result.number} staat klaar als concept bij Facturen.`);
+  } });
+  if (order.invoice_id) return <div className="flex flex-wrap items-center gap-2"><span className="text-sm">Factuur aangemaakt</span><Button variant="outline" size="sm" asChild><Link to="/facturen">Naar facturen</Link></Button></div>;
+  if (order.status === 'geannuleerd') return <p className="text-sm text-muted-foreground">Geannuleerde bestelbonnen kunnen niet gefactureerd worden.</p>;
+  return <div className="space-y-2">
+    <Button size="sm" disabled={mutation.isPending} onClick={() => { mutation.reset(); setConfirming(true); }}>Factuur maken</Button>
+    {confirming && <div className="space-y-3 rounded-md border p-3">
+      <p className="text-sm">Maak van {order.number} een conceptfactuur voor {money(order.total)}? Klant, producten, btw en opmerking worden overgenomen. Er wordt niets verstuurd of betaald.</p>
+      {mutation.isError && <p role="alert" className="text-sm text-destructive">{mutation.error.message}</p>}
+      <div className="flex flex-wrap gap-2"><Button size="sm" disabled={mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? 'Factuur maken…' : 'Conceptfactuur aanmaken'}</Button><Button variant="outline" size="sm" disabled={mutation.isPending} onClick={() => setConfirming(false)}>Annuleren</Button></div>
+    </div>}
   </div>;
 }
 function OrderDownload({ order }: { order: SalesOrder }) {
@@ -115,7 +136,7 @@ function OrderEditor({ order, onClose }: { order: SalesOrder | null; onClose: ()
       <div className="space-y-1"><Label htmlFor="order-status">Status</Label><select id="order-status" className="h-10 w-full min-w-0 max-w-full rounded-md border bg-background px-3" value={status} onChange={e => setStatus(e.target.value as SalesOrderInput['status'])}>{Object.entries(ORDER_STATUS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div>
       <div><Label htmlFor="order-note">Opmerking</Label><Textarea id="order-note" value={note} onChange={e => setNote(e.target.value)} /></div>
       <div className="rounded-md bg-muted p-3 text-right text-sm"><p>Subtotaal {money(totals.net)}</p><p>Btw {money(totals.vat)}</p><p className="mt-1 text-lg font-bold">Totaal {money(totals.total)}</p></div>
-      <p className="text-sm text-muted-foreground">Deze bestelbon maakt geen interventie, factuur, betaling of voorraadbeweging.</p>
+      <p className="text-sm text-muted-foreground">Bewaren maakt geen interventie, factuur, betaling of voorraadbeweging. Een factuur maak je later met de knop op de bestelbon.{order?.invoice_id && ' De bestaande factuur verandert niet mee als je deze bestelbon aanpast.'}</p>
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
       <div className="flex justify-end gap-2"><Button variant="outline" disabled={mutation.isPending} onClick={onClose}>Annuleren</Button><Button disabled={mutation.isPending || choices.isPending || choices.isError} onClick={submit}>{mutation.isPending ? 'Bewaren…' : 'Bestelbon opslaan'}</Button></div>
     </div>
