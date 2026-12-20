@@ -54,12 +54,17 @@ export async function deliverInvoice(o: {
   customer: Pick<InvoiceCustomer, "vatNumber" | "email">;
   pdfSent: boolean; okiokiSent: boolean;
   peppolActive?: boolean;
+  /** True when the document can go out through Peppol: a missing mail address then skips the customer mail instead of stopping the send. */
+  peppolRoute?: boolean;
   sendWithCc: (to: string) => Promise<void>;
   sendUbl: (to: string) => Promise<void>;
   record: (leg: "pdf" | "okioki") => Promise<void>;
 }) {
   const okioki = needsOkioki(o.peppolActive);
-  if (!o.customer.email) throw new Error("Geen facturatie- of klantmailadres: vul dit eerst in");
+  if (!o.customer.email) {
+    if (o.peppolActive && o.peppolRoute) return;
+    throw new Error("Geen facturatie- of klantmailadres: vul dit eerst in");
+  }
   if (!o.pdfSent) {
     await o.sendWithCc(o.customer.email);
     await o.record("pdf");

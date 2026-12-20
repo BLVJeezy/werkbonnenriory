@@ -75,7 +75,10 @@ export async function sendOne(supabase: any, inv: any) {
     const ownLink = home ? null : await (await import("./tenant-peppol.server")).livePeppolLinkForTenant(inv.tenant_id);
     const senderId = !home ? (ownLink?.senderId ?? peppolIdFromVat(d.company.vat) ?? "") : peppolActive && receiverId && !inv.peppol_sent_at && peppyrusKey ? await peppyrusSenderId(peppyrusKey) : SENDER_PEPPOL_ID;
     const ubl = b64(new TextEncoder().encode(invoiceUbl(d, { senderId, receiverId, pdfBase64: pdf, creditNote: inv.kind === "creditnota" })));
+    // Zonder klantmailadres kan het document alleen nog via Peppol vertrekken; lukt dat niet, dan blijft het onverzonden.
+    const peppolRoute = Boolean(receiverId) && (home ? peppolActive : Boolean(ownLink));
     await deliverInvoice({
+      peppolRoute,
       customer: d.customer, pdfSent: Boolean(inv.pdf_sent_at), okiokiSent: Boolean(inv.okioki_sent_at), peppolActive,
       sendWithCc: async (to) => {
         if (inv.contract_id) {
@@ -124,8 +127,9 @@ export async function sendOne(supabase: any, inv: any) {
         inv.peppol_sent_at = new Date().toISOString();
       } catch (e) { peppolNote = `Mail verstuurd, maar Peppol mislukt: ${e instanceof Error ? e.message : String(e)}`; }
     }
+    if (!d.customer.email && !inv.peppol_sent_at) throw new Error(peppolNote ? peppolNote.replace('Mail verstuurd, maar Peppol', 'Peppol') : 'Geen facturatie- of klantmailadres: vul dit eerst in');
     const via = peppolActive ? (inv.peppol_sent_at ? "peppol" : "email") : "okioki";
-    const to = peppolActive ? d.customer.email : `${d.customer.email}; cc ${OKIOKI_INVOICE_EMAIL}`;
+    const to = !d.customer.email ? `Peppol ${receiverId}` : peppolActive ? d.customer.email : `${d.customer.email}; cc ${OKIOKI_INVOICE_EMAIL}`;
     const { error } = await supabase.from("invoices").update({ status: "verzonden", sent_via: via, sent_to: to, sent_at: new Date().toISOString(), send_error: null, delivery_lock_until: null }).eq("id", inv.id);
     if (error) throw new Error(error.message);
     return { id: inv.id, ok: true as const, via };

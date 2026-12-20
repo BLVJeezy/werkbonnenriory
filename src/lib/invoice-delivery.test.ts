@@ -51,6 +51,18 @@ describe("invoice delivery", () => {
     expect(Object.keys(m.message)).not.toContain("bccRecipients");
     expect(m.message.toRecipients).toEqual([{ emailAddress: { address: "klant@example.be" } }]);
   });
+  it("skips the customer mail without an address when the document can go through Peppol", async () => {
+    const f = mk();
+    await deliverInvoice({ customer: { email: null, vatNumber: "BE0479019652" }, pdfSent: false, okiokiSent: false, peppolActive: true, peppolRoute: true, ...f });
+    expect(f.sendWithCc).not.toHaveBeenCalled();
+    expect(f.record).not.toHaveBeenCalled();
+  });
+  it("still refuses a missing address when Peppol cannot deliver the document", async () => {
+    const f = mk();
+    await expect(deliverInvoice({ customer: { email: null, vatNumber: null }, pdfSent: false, okiokiSent: false, peppolActive: true, peppolRoute: false, ...f })).rejects.toThrow("Geen facturatie- of klantmailadres");
+    await expect(deliverInvoice({ customer: { email: null, vatNumber: "BE0479019652" }, pdfSent: false, okiokiSent: false, peppolActive: false, peppolRoute: true, ...f })).rejects.toThrow("Geen facturatie- of klantmailadres");
+    expect(f.sendWithCc).not.toHaveBeenCalled();
+  });
   it("promises the OkiOki copy in the confirmation only while Peppol is not live", () => {
     expect(sendConfirmText(2, false)).toContain("BE0840931404701144@okioki.app");
     const off = sendConfirmText(2, true);
