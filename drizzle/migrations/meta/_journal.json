@@ -1569,6 +1569,20 @@
       "when": 1797780208686,
       "tag": "0223_delivery_stop_order",
       "breakpoints": true
+    },
+    {
+      "idx": 224,
+      "version": "7",
+      "when": 1797781042010,
+      "tag": "0224_delivery_stop_delivery_address",
+      "breakpoints": true
+    },
+    {
+      "idx": 225,
+      "version": "7",
+      "when": 1797781099346,
+      "tag": "0225_delivery_stop_list_view",
+      "breakpoints": true
     }
   ]
 }

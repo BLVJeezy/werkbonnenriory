@@ -126,3 +126,14 @@ describe("bewaarde volgorde", () => {
     expect(moveInOrder(["a", "b", "c"], 2, 1)).toEqual(["a", "b", "c"]);
   });
 });
+
+describe("leveradres in het volgordevoorstel", () => {
+  it("rangschikt op het adres waar geleverd wordt, niet op een ander adres van dezelfde klant", () => {
+    // Dezelfde klant: eerst met het adres in Gent, daarna met een leveradres in Bilzen. Alleen het getoonde adres telt.
+    const far = [stop("a", "9000", "Gent"), stop("b", "3500", "Hasselt")];
+    const near = [stop("a", "3740", "Bilzen", { has_delivery_address: true }), stop("b", "3500", "Hasselt")];
+    expect(suggestDeliveryOrder(far, bilzen, data).order.map((s) => s.id)).toEqual(["b", "a"]);
+    expect(suggestDeliveryOrder(near, bilzen, data).order.map((s) => s.id)).toEqual(["a", "b"]);
+    expect(deliveryLegsKm(near, bilzen, data)[0]).toBeLessThan(1);
+  });
+});

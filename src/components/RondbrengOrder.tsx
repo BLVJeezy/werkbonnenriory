@@ -108,7 +108,7 @@ export function RondbrengOrder({ roundId, roundName, stops, onDone }: { roundId:
               <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary font-mono text-sm font-bold text-secondary-foreground" aria-hidden>{i + 1}</span>
               <div className="min-w-0">
                 <p className="font-bold text-foreground break-words"><span className="sr-only">Plaats {i + 1}: </span>{s.customer_name}</p>
-                <p className="text-sm text-muted-foreground break-words">{formatAddress(s) ?? "Geen adres bekend"}</p>
+                <p className="text-sm text-muted-foreground break-words">{s.has_delivery_address && <span className="mr-1.5 font-bold text-foreground">Leveradres:</span>}{formatAddress(s) ?? "Geen adres bekend"}{s.reorder_hint ? " · adres gewijzigd sinds de bewaarde volgorde" : ""}</p>
                 {s.contact_person && <p className="text-sm text-foreground break-words">Contactpersoon: {s.contact_person}</p>}
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {DELIVERY_STATUS_LABEL[status]}

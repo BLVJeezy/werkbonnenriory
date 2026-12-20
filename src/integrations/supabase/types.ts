@@ -1544,6 +1544,10 @@ export type Database = {
           created_at: string
           customer_id: string | null
           customer_name: string
+          delivery_city: string | null
+          delivery_house_number: string | null
+          delivery_postal_code: string | null
+          delivery_street: string | null
           done_at: string | null
           done_by: string | null
           house_number: string | null
@@ -1551,6 +1555,7 @@ export type Database = {
           note: string | null
           position: number | null
           postal_code: string | null
+          reorder_hint: boolean
           round_id: string
           status: string
           street: string | null
@@ -1562,6 +1567,10 @@ export type Database = {
           created_at?: string
           customer_id?: string | null
           customer_name: string
+          delivery_city?: string | null
+          delivery_house_number?: string | null
+          delivery_postal_code?: string | null
+          delivery_street?: string | null
           done_at?: string | null
           done_by?: string | null
           house_number?: string | null
@@ -1569,6 +1578,7 @@ export type Database = {
           note?: string | null
           position?: number | null
           postal_code?: string | null
+          reorder_hint?: boolean
           round_id: string
           status?: string
           street?: string | null
@@ -1580,6 +1590,10 @@ export type Database = {
           created_at?: string
           customer_id?: string | null
           customer_name?: string
+          delivery_city?: string | null
+          delivery_house_number?: string | null
+          delivery_postal_code?: string | null
+          delivery_street?: string | null
           done_at?: string | null
           done_by?: string | null
           house_number?: string | null
@@ -1587,6 +1601,7 @@ export type Database = {
           note?: string | null
           position?: number | null
           postal_code?: string | null
+          reorder_hint?: boolean
           round_id?: string
           status?: string
           street?: string | null
@@ -7313,7 +7328,65 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      delivery_stop_list: {
+        Row: {
+          city: string | null
+          contact_person: string | null
+          customer_name: string | null
+          done_at: string | null
+          has_delivery_address: boolean | null
+          house_number: string | null
+          id: string | null
+          note: string | null
+          position: number | null
+          postal_code: string | null
+          reorder_hint: boolean | null
+          round_id: string | null
+          status: string | null
+          street: string | null
+        }
+        Insert: {
+          city?: never
+          contact_person?: string | null
+          customer_name?: string | null
+          done_at?: string | null
+          has_delivery_address?: never
+          house_number?: never
+          id?: string | null
+          note?: string | null
+          position?: number | null
+          postal_code?: never
+          reorder_hint?: boolean | null
+          round_id?: string | null
+          status?: string | null
+          street?: never
+        }
+        Update: {
+          city?: never
+          contact_person?: string | null
+          customer_name?: string | null
+          done_at?: string | null
+          has_delivery_address?: never
+          house_number?: never
+          id?: string | null
+          note?: string | null
+          position?: number | null
+          postal_code?: never
+          reorder_hint?: boolean | null
+          round_id?: string | null
+          status?: string | null
+          street?: never
+        }
+        Relationships: [
+          {
+            foreignKeyName: "delivery_stops_round_id_fkey"
+            columns: ["round_id"]
+            isOneToOne: false
+            referencedRelation: "delivery_rounds"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       apply_price_index: { Args: { _pct: number }; Returns: Json }
@@ -7686,6 +7759,16 @@ export type Database = {
           _round: string
         }
         Returns: string
+      }
+      delivery_stop_address: {
+        Args: {
+          _city: string
+          _house_number: string
+          _postal_code: string
+          _stop: string
+          _street: string
+        }
+        Returns: undefined
       }
       delivery_stop_contact: {
         Args: { _contact: string; _stop: string }

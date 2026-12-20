@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowDownUp, Check, MapPin, Printer, Undo2, UserRound, X } from "lucide-react";
+import { ArrowDownUp, Check, Home, MapPin, Printer, Undo2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatAddress } from "@/lib/address";
 import {
   DELIVERY_CONTACT_MAX, DELIVERY_STATUS_LABEL, deliveryContactError, deliveryProgress, deliveryReportError, deliveryRouteUrl, deliveryStatus,
-  deliveryAssignment, type DeliveryAssignee, type DeliveryStatus, type DeliveryStop,
+  deliveryAssignment, deliveryStopFromRow, type DeliveryAssignee, type DeliveryStatus, type DeliveryStop,
 } from "@/lib/delivery-rounds";
 import { hasSavedOrder, orderDeliveryStops } from "@/lib/delivery-route";
 import { useRole } from "@/lib/use-role";
+import { RondbrengAddress } from "./RondbrengAddress";
 import { RondbrengOrder } from "./RondbrengOrder";
 import { RondbrengPrint } from "./RondbrengPrint";
 import { RondbrengCopy } from "./RondbrengCopy";
@@ -29,11 +30,12 @@ const when = (iso: string) => new Date(iso).toLocaleString("nl-BE", { day: "nume
 async function loadStops(roundId: string): Promise<DeliveryStop[]> {
   const all: DeliveryStop[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from("delivery_stops")
-      .select("id, customer_name, contact_person, street, house_number, postal_code, city, status, note, done_at, position")
+    // De leesweergave geeft per klant alleen het adres waar geleverd wordt; het oorspronkelijke adres achter een leveradres wordt hier niet opgehaald.
+    const { data, error } = await supabase.from("delivery_stop_list")
+      .select("id, customer_name, contact_person, street, house_number, postal_code, city, has_delivery_address, status, note, done_at, position, reorder_hint")
       .eq("round_id", roundId).order("id").range(from, from + 999);
     if (error) throw error;
-    all.push(...data);
+    all.push(...data.flatMap((r) => deliveryStopFromRow(r) ?? []));
     if (data.length < 1000) return all;
   }
 }
@@ -45,6 +47,7 @@ function StopRow({ stop, roundId, isAdmin, number }: { stop: DeliveryStop; round
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [contact, setContact] = useState("");
+  const [addressing, setAddressing] = useState(false);
   const status = deliveryStatus(stop.status);
   const address = formatAddress(stop);
   const route = deliveryRouteUrl(stop);
@@ -87,7 +90,10 @@ function StopRow({ stop, roundId, isAdmin, number }: { stop: DeliveryStop; round
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
         <div className="min-w-0">
           <p className="font-bold text-foreground">{number != null && <span className="mr-1.5 font-mono text-primary"><span className="sr-only">Plaats </span>{number}.</span>}{stop.customer_name}</p>
-          <p className="text-sm text-muted-foreground">{address ?? "Geen adres bekend"}</p>
+          <p className="text-sm text-muted-foreground break-words">
+            {stop.has_delivery_address && <span className="mr-1.5 font-bold text-foreground">Leveradres:</span>}{address ?? "Geen adres bekend"}
+          </p>
+          {isAdmin && stop.reorder_hint && <p className="mt-1 text-sm text-foreground">Adres gewijzigd na het bewaren van de volgorde; de plaats in de volgorde is niet aangepast.</p>}
           {stop.contact_person && (
             <p className="mt-1 flex items-start gap-1.5 text-sm text-foreground">
               <UserRound className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
@@ -105,7 +111,9 @@ function StopRow({ stop, roundId, isAdmin, number }: { stop: DeliveryStop; round
           {stop.note}
         </p>
       )}
-      {editing ? (
+      {addressing ? (
+        <RondbrengAddress stop={stop} onDone={async (changed) => { setAddressing(false); if (changed) await qc.invalidateQueries({ queryKey: stopsKey(roundId) }); }} />
+      ) : editing ? (
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void saveContact(contact); }}>
           <label className="block space-y-1">
             <span className="block text-xs font-bold uppercase text-muted-foreground">Contactpersoon</span>
@@ -148,6 +156,11 @@ function StopRow({ stop, roundId, isAdmin, number }: { stop: DeliveryStop; round
               <UserRound className="size-4" />{stop.contact_person ? "Contactpersoon wijzigen" : "Contactpersoon toevoegen"}
             </Button>
           )}
+          {isAdmin && (
+            <Button className="min-h-11" variant="outline" disabled={busy} onClick={() => setAddressing(true)}>
+              <Home className="size-4" />{stop.has_delivery_address ? "Leveradres wijzigen" : "Leveradres toevoegen"}
+            </Button>
+          )}
           {isAdmin && status === "open" && (
             <Button className="min-h-11" variant="outline" disabled={busy} onClick={remove}>Van lijst halen</Button>
           )}
@@ -169,6 +182,7 @@ function RoundCard({ round, isAdmin, employees, startOpen, printing, onPrint }: 
   // Zonder bewaarde volgorde blijft de lijst per postcode en straat staan; met bewaarde volgorde ziet iedereen dezelfde nummers.
   const ordered = orderDeliveryStops(stops.data ?? []);
   const saved = hasSavedOrder(ordered);
+  const stale = saved ? ordered.filter((s) => s.reorder_hint).length : 0;
   const numbers = new Map(ordered.map((s, i) => [s.id, i + 1]));
   const shown = ordered.filter((s) => filter === "alles" || deliveryStatus(s.status) === filter);
   const employee = employees.find((e) => e.id === (round.employee_id ?? round.admin_user_id));
@@ -245,6 +259,11 @@ function RoundCard({ round, isAdmin, employees, startOpen, printing, onPrint }: 
               {isAdmin && <Button variant="outline" className="min-h-11" onClick={() => { onPrint(false); setOrdering(true); }}><ArrowDownUp className="size-4" />Volgorde aanpassen</Button>}
               <Button variant="outline" className="min-h-11" aria-expanded={printing} onClick={() => onPrint(!printing)}><Printer className="size-4" />Afdrukken</Button>
             </div>
+          )}
+          {isAdmin && !ordering && stale > 0 && (
+            <p role="status" className="rounded-lg border border-primary/40 bg-primary/5 p-3 text-sm text-foreground">
+              Van {stale} {stale === 1 ? "klant is het adres" : "klanten is het adres"} gewijzigd nadat je de volgorde opsloeg. De bewaarde volgorde is niet aangepast. Kies <strong>Volgorde aanpassen</strong> als je een nieuw voorstel wilt; na opslaan verdwijnt deze melding.
+            </p>
           )}
           {printing && !ordering && <RondbrengPrint roundName={round.name} assignee={employee?.name ?? null} ordered={ordered} saved={saved} onClose={() => onPrint(false)} />}
           {ordering ? (

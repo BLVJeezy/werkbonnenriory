@@ -6,6 +6,8 @@ import copyMigration from "../../drizzle/migrations/0216_delivery_round_copy.sql
 import adminRecipient from "../../drizzle/migrations/0218_delivery_admin_recipient.sql?raw";
 import contactPerson from "../../drizzle/migrations/0222_delivery_stop_contact_person.sql?raw";
 import stopOrder from "../../drizzle/migrations/0223_delivery_stop_order.sql?raw";
+import deliveryAddress from "../../drizzle/migrations/0224_delivery_stop_delivery_address.sql?raw";
+import stopList from "../../drizzle/migrations/0225_delivery_stop_list_view.sql?raw";
 
 /** De echte migratie: de beheerder stelt een rondbrenglijst samen, alleen de toegewezen medewerker vinkt af. */
 const HOME = "00000000-0000-4000-8000-000000000001", OTHER = "00000000-0000-4000-8000-000000000002";
@@ -338,5 +340,110 @@ describe("volgorde van een rondbrenglijst", () => {
     const copy = (await rows<{ id: string }>(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${list}','${OTHER}','00000000-0000-4000-8000-0000000000e9','Kopie volgorde') AS id`))[0]!.id;
     expect(await rows(`RESET ROLE; SELECT 1 FROM public.delivery_stops WHERE round_id = '${copy}' AND position IS NOT NULL`)).toHaveLength(0);
     await db.exec(`RESET ROLE; SELECT set_config('test.global','no',false)`);
+  });
+});
+
+/** Apart leveradres per klantregel: alleen de beheerder van het eigen bedrijf, volledig of leeg, zonder klant, status, contact of volgorde te raken. */
+describe("leveradres op een rondbrenglijst", () => {
+  const C5 = "00000000-0000-4000-8000-0000000000c5", C6 = "00000000-0000-4000-8000-0000000000c6";
+  let list = "", a = "", b = "";
+  type Shown = { id: string; street: string | null; house_number: string | null; postal_code: string | null; city: string | null; has_delivery_address: boolean; reorder_hint: boolean; position: number | null; status: string; note: string | null; contact_person: string | null };
+  const shown = async (who = "RESET ROLE;") => rows<Shown>(`${who} SELECT id, street, house_number, postal_code, city, has_delivery_address, reorder_hint, position, status, note, contact_person FROM public.delivery_stop_list WHERE round_id = '${list}' ORDER BY id`);
+  const one = async (id: string, who?: string) => (await shown(who)).find((r) => r.id === id)!;
+  const addr = (r: Shown) => [r.street, r.house_number, r.postal_code, r.city];
+  const set = (id: string, v: (string | null)[]) => `SELECT public.delivery_stop_address('${id}', ${v.map((x) => x === null ? "NULL" : `'${x}'`).join(", ")})`;
+  const customers = () => rows(`RESET ROLE; SELECT id, name, street, house_number, postal_code, city, phone FROM public.customers ORDER BY id`);
+  let customersBefore: unknown[] = [];
+  beforeAll(async () => {
+    await db.exec(deliveryAddress);
+    await db.exec(stopList);
+    await db.exec(`RESET ROLE; SELECT set_config('test.tenant','',false), set_config('test.global','no',false);
+      INSERT INTO public.customers VALUES ('${C5}', '${HOME}', 'Klant Vijf', 'Factuurstraat', '5', '3500', 'Hasselt', '0475'), ('${C6}', '${HOME}', 'Klant Zes', 'Kantoorlaan', '6', '3600', 'Genk', '0476');`);
+    list = (await rows<{ id: string }>(`${as(ADMIN, "admin")} SELECT public.delivery_round_save(NULL, 'Leveradreslijst', '${E_ANN}', ARRAY['${C5}', '${C6}']::uuid[]) AS id`))[0]!.id;
+    const ids = await rows<{ id: string; customer_id: string }>(`RESET ROLE; SELECT id, customer_id FROM public.delivery_stops WHERE round_id = '${list}'`);
+    a = ids.find((s) => s.customer_id === C5)!.id; b = ids.find((s) => s.customer_id === C6)!.id;
+    await db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_stop_contact('${a}', 'Fien Fictief')`);
+    await db.exec(`${as(ANN, "technician")} SELECT public.delivery_stop_report('${a}', 'mislukt', 'Niemand thuis')`);
+    customersBefore = await customers();
+  });
+  it("toont zonder leveradres het bestaande adres van de regel, ook op lijsten van vóór deze wijziging", async () => {
+    expect(await rows(`RESET ROLE; SELECT 1 FROM public.delivery_stops WHERE delivery_street IS NOT NULL OR reorder_hint`)).toHaveLength(0);
+    expect(addr(await one(a))).toEqual(["Factuurstraat", "5", "3500", "Hasselt"]);
+    expect(await one(a)).toMatchObject({ has_delivery_address: false, reorder_hint: false });
+  });
+  it("bewaart een leveradres, toont alleen dat adres en laat klant, status, opmerking, contact en de andere regel ongemoeid", async () => {
+    await db.exec(`${as(ADMIN, "admin")} ${set(a, ["  Magazijnweg ", " 12b ", " 6211  ab ", " Maastricht "])}`);
+    const row = await one(a);
+    expect(addr(row)).toEqual(["Magazijnweg", "12b", "6211 AB", "Maastricht"]);
+    expect(row).toMatchObject({ has_delivery_address: true, reorder_hint: false, status: "mislukt", note: "Niemand thuis", contact_person: "Fien Fictief", position: null });
+    expect(addr(await one(b))).toEqual(["Kantoorlaan", "6", "3600", "Genk"]);
+    expect(await rows(`RESET ROLE; SELECT street, city FROM public.delivery_stops WHERE id = '${a}'`)).toEqual([{ street: "Factuurstraat", city: "Hasselt" }]);
+    expect(await customers()).toEqual(customersBefore);
+  });
+  it("toont de toegewezen rondbrenger het leveradres en een collega niets", async () => {
+    expect(addr(await one(a, as(ANN, "technician")))).toEqual(["Magazijnweg", "12b", "6211 AB", "Maastricht"]);
+    expect(await shown(as(BOB, "technician"))).toHaveLength(0);
+    await expect(db.exec(`RESET ROLE; SELECT set_config('test.uid','',false); SET ROLE anon; SELECT 1 FROM public.delivery_stop_list`)).rejects.toThrow(/permission denied/);
+  });
+  it("weigert de rondbrenger, een collega, een rechtstreekse wijziging en een niet-aangemelde aanvraag", async () => {
+    const next = ["Elders", "1", "9000", "Gent"];
+    await expect(db.exec(`${as(ANN, "technician")} ${set(a, next)}`)).rejects.toThrow(/Alleen de beheerder/);
+    await expect(db.exec(`${as(BOB, "technician")} ${set(a, next)}`)).rejects.toThrow(/Alleen de beheerder/);
+    await expect(db.exec(`${as(ADMIN, "admin")} UPDATE public.delivery_stops SET delivery_city = 'Gent' WHERE id = '${a}'`)).rejects.toThrow(/permission denied/);
+    await expect(db.exec(`${as(ANN, "technician")} UPDATE public.delivery_stops SET delivery_city = 'Gent', street = 'X' WHERE id = '${a}'`)).rejects.toThrow(/permission denied/);
+    await expect(db.exec(`${as(ANN, "technician")} UPDATE public.delivery_stop_list SET city = 'Gent' WHERE id = '${a}'`)).rejects.toThrow();
+    await expect(db.exec(`RESET ROLE; SELECT set_config('test.uid','',false); SET ROLE anon; ${set(a, next)}`)).rejects.toThrow(/permission denied/);
+    expect(addr(await one(a))).toEqual(["Magazijnweg", "12b", "6211 AB", "Maastricht"]);
+  });
+  it("weigert de beheerder van een ander bedrijf, die de lijst ook niet leest", async () => {
+    await db.exec(`RESET ROLE; SELECT set_config('test.tenant','${OTHER}',false)`);
+    await expect(db.exec(`${as(BOB, "admin")} ${set(a, ["Elders", "1", "9000", "Gent"])}`)).rejects.toThrow(/niet op een lijst van dit bedrijf/);
+    expect(await shown(as(BOB, "admin"))).toHaveLength(0);
+    await db.exec(`RESET ROLE; SELECT set_config('test.tenant','',false)`);
+    expect(addr(await one(a))).toEqual(["Magazijnweg", "12b", "6211 AB", "Maastricht"]);
+  });
+  it("weigert een half, te lang, meerregelig of onleesbaar adres zonder iets te wijzigen", async () => {
+    const bad: (string | null)[][] = [
+      ["Nieuwstraat", "", "3500", "Hasselt"], ["Nieuwstraat", "1", null, "Hasselt"], ["", "1", "3500", "Hasselt"], ["Nieuwstraat", "1", "3500", "   "],
+      ["x".repeat(121), "1", "3500", "Hasselt"], ["Nieuwstraat", "1".repeat(21), "3500", "Hasselt"], ["Nieuwstraat", "1", "3500", "y".repeat(81)],
+      ["Nieuwstraat", "1", "ABCD", "Hasselt"], ["Nieuwstraat", "1", "35", "Hasselt"], ["Nieuwstraat", "1", "3500;DROP", "Hasselt"], ["Nieuw\nstraat", "1", "3500", "Hasselt"],
+    ];
+    for (const v of bad) {
+      const sql = v[0]?.includes("\n") ? `SELECT public.delivery_stop_address('${a}', E'Nieuw\nstraat', '1', '3500', 'Hasselt')` : set(a, v);
+      await expect(db.exec(`${as(ADMIN, "admin")} ${sql}`), JSON.stringify(v)).rejects.toThrow(/alle vier|Ongeldig leveradres/);
+    }
+    await expect(db.exec(`RESET ROLE; UPDATE public.delivery_stops SET delivery_city = NULL WHERE id = '${a}'`)).rejects.toThrow(/delivery_stops_delivery_address_check/);
+    expect(addr(await one(a))).toEqual(["Magazijnweg", "12b", "6211 AB", "Maastricht"]);
+  });
+  it("laat de bewaarde volgorde staan wanneer een adres wijzigt en meldt alleen dat een nieuw voorstel zinvol kan zijn", async () => {
+    await db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_order('${list}', ARRAY['${b}', '${a}']::uuid[])`);
+    await db.exec(`${as(ADMIN, "admin")} ${set(a, ["Magazijnweg", "12b", "6211 AB", "Maastricht"])}`);
+    expect(await one(a)).toMatchObject({ position: 2, reorder_hint: false });
+    await db.exec(`${as(ADMIN, "admin")} ${set(a, ["Havenkaai", "3", "3600", "Genk"])}`);
+    expect(await one(a)).toMatchObject({ position: 2, reorder_hint: true, city: "Genk" });
+    expect(await one(b)).toMatchObject({ position: 1, reorder_hint: false });
+    expect((await one(a, as(ANN, "technician"))).position).toBe(2);
+    await db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_round_order('${list}', ARRAY['${a}', '${b}']::uuid[])`);
+    expect(await one(a)).toMatchObject({ position: 1, reorder_hint: false });
+  });
+  it("laat afvinken en de contactpersoon het leveradres behouden", async () => {
+    await db.exec(`${as(ANN, "technician")} SELECT public.delivery_stop_report('${a}', 'geleverd', '')`);
+    await db.exec(`${as(ADMIN, "admin")} SELECT public.delivery_stop_contact('${a}', 'Tom Test')`);
+    expect(await one(a)).toMatchObject({ status: "geleverd", contact_person: "Tom Test", city: "Genk", has_delivery_address: true, position: 1 });
+  });
+  it("neemt het leveradres niet mee bij kopiëren naar een ander bedrijf", async () => {
+    await db.exec(`RESET ROLE; SELECT set_config('test.global','yes',false)`);
+    const copy = (await rows<{ id: string }>(`${as(ADMIN, "admin")} SELECT public.delivery_round_copy('${list}','${OTHER}','00000000-0000-4000-8000-0000000000e9','Kopie leveradres') AS id`))[0]!.id;
+    await db.exec(`RESET ROLE; SELECT set_config('test.global','no',false)`);
+    expect(await rows(`RESET ROLE; SELECT 1 FROM public.delivery_stops WHERE round_id = '${copy}' AND (delivery_street IS NOT NULL OR delivery_city IS NOT NULL OR reorder_hint)`)).toHaveLength(0);
+    expect(await rows(`RESET ROLE; SELECT 1 FROM public.delivery_stops WHERE round_id = '${copy}'`)).toHaveLength(2);
+  });
+  it("wist het leveradres volledig en valt terug op het oorspronkelijke adres, zonder de volgorde te wijzigen", async () => {
+    await db.exec(`${as(ADMIN, "admin")} ${set(a, ["", " ", null, ""])}`);
+    const row = await one(a);
+    expect(addr(row)).toEqual(["Factuurstraat", "5", "3500", "Hasselt"]);
+    expect(row).toMatchObject({ has_delivery_address: false, reorder_hint: true, position: 1, status: "geleverd", contact_person: "Tom Test" });
+    expect(await rows(`RESET ROLE; SELECT 1 FROM public.delivery_stops WHERE id = '${a}' AND (delivery_street IS NOT NULL OR delivery_house_number IS NOT NULL OR delivery_postal_code IS NOT NULL OR delivery_city IS NOT NULL)`)).toHaveLength(0);
+    expect(await customers()).toEqual(customersBefore);
   });
 });

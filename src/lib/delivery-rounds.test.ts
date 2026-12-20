@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliveryAssignment, deliveryContactError, deliveryProgress, deliveryReportError, deliveryRouteUrl, sortDeliveryStops, type DeliveryStop } from "./delivery-rounds";
+import { deliveryAddressInput, deliveryAssignment, deliveryContactError, deliveryStopFromRow, deliveryProgress, deliveryReportError, deliveryRouteUrl, sortDeliveryStops, type DeliveryStop } from "./delivery-rounds";
 
 const stop = (id: string, patch: Partial<DeliveryStop> = {}): DeliveryStop => ({
   id, customer_name: id, contact_person: null, street: "Dorpsstraat", house_number: "1", postal_code: "3740", city: "Bilzen", status: "open", note: null, done_at: null, position: null, ...patch,
@@ -40,5 +40,26 @@ describe("rondbrenglijst", () => {
     expect(deliveryContactError(`  ${"a".repeat(120)}  `)).toBeNull();
     expect(deliveryContactError("a".repeat(121))).toBe("De naam van de contactpersoon mag maximaal 120 tekens zijn.");
     expect(deliveryContactError("Fien\nFictief")).toBe("De naam van de contactpersoon moet op één regel staan.");
+  });
+  it("aanvaardt een volledig leveradres, wist bij vier lege velden en weigert een half of ongeldig adres", () => {
+    expect(deliveryAddressInput({ street: " Magazijnweg ", house_number: " 12b", postal_code: "6211  ab", city: "Maastricht " }))
+      .toEqual({ value: { street: "Magazijnweg", house_number: "12b", postal_code: "6211 AB", city: "Maastricht" } });
+    expect(deliveryAddressInput({ street: " ", house_number: "", postal_code: "", city: "" })).toEqual({ value: null });
+    for (const missing of ["street", "house_number", "postal_code", "city"] as const) {
+      expect(deliveryAddressInput({ street: "Markt", house_number: "1", postal_code: "3500", city: "Hasselt", [missing]: " " })).toHaveProperty("error");
+    }
+    expect(deliveryAddressInput({ street: "Markt", house_number: "1", postal_code: "ABCD", city: "Hasselt" })).toHaveProperty("error");
+    expect(deliveryAddressInput({ street: "Markt", house_number: "1", postal_code: "35", city: "Hasselt" })).toHaveProperty("error");
+    expect(deliveryAddressInput({ street: "x".repeat(121), house_number: "1", postal_code: "3500", city: "Hasselt" })).toHaveProperty("error");
+    expect(deliveryAddressInput({ street: "Mar\nkt", house_number: "1", postal_code: "3500", city: "Hasselt" })).toHaveProperty("error");
+  });
+  it("neemt het adres uit de leesweergave ongewijzigd over, zodat Route naar het leveradres gaat", () => {
+    const row = { id: "a", customer_name: "Klant", contact_person: "Fien", street: "Magazijnweg", house_number: "12b", postal_code: "6211 AB", city: "Maastricht",
+      has_delivery_address: true, status: "mislukt", note: "Niemand thuis", done_at: null, position: 2, reorder_hint: true };
+    const s = deliveryStopFromRow(row)!;
+    expect(s).toMatchObject({ contact_person: "Fien", status: "mislukt", note: "Niemand thuis", position: 2, has_delivery_address: true, reorder_hint: true });
+    expect(deliveryRouteUrl(s)).toBe("https://www.google.com/maps/dir/?api=1&destination=Magazijnweg%2012b%2C%206211%20AB%20Maastricht");
+    expect(deliveryStopFromRow({ ...row, id: null })).toBeNull();
+    expect(deliveryStopFromRow({ ...row, has_delivery_address: null, reorder_hint: null })).toMatchObject({ has_delivery_address: false, reorder_hint: false });
   });
 });
