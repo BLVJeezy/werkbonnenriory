@@ -52,7 +52,7 @@ export function RondbrengAssign({ customerIds, onDone }: { customerIds: string[]
   return (
     <div className="mt-3 space-y-3 rounded-md border border-primary/40 bg-primary/5 p-3">
       <p className="text-xs text-muted-foreground">
-        De medewerker ziet van deze klanten alleen naam en adres, met een knop Route en een knop om af te vinken. Opvolgen doe je op de pagina{" "}
+        De medewerker ziet van deze klanten alleen naam en adres, met een knop Route en een knop om af te vinken. Een contactpersoon per klant vul je daarna in op de lijst zelf. Opvolgen doe je op de pagina{" "}
         <Link to="/rondbrengen" className="font-semibold underline">Rondbrengen</Link>.
       </p>
       <div className="grid gap-2 sm:grid-cols-3">

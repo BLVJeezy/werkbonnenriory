@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, MapPin, Undo2, X } from "lucide-react";
+import { Check, MapPin, Undo2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { formatAddress } from "@/lib/address";
 import {
-  DELIVERY_STATUS_LABEL, deliveryProgress, deliveryReportError, deliveryRouteUrl, deliveryStatus, sortDeliveryStops,
+  DELIVERY_CONTACT_MAX, DELIVERY_STATUS_LABEL, deliveryContactError, deliveryProgress, deliveryReportError, deliveryRouteUrl, deliveryStatus, sortDeliveryStops,
   deliveryAssignment, type DeliveryAssignee, type DeliveryStatus, type DeliveryStop,
 } from "@/lib/delivery-rounds";
 import { useRole } from "@/lib/use-role";
@@ -26,7 +27,7 @@ async function loadStops(roundId: string): Promise<DeliveryStop[]> {
   const all: DeliveryStop[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from("delivery_stops")
-      .select("id, customer_name, street, house_number, postal_code, city, status, note, done_at")
+      .select("id, customer_name, contact_person, street, house_number, postal_code, city, status, note, done_at")
       .eq("round_id", roundId).order("id").range(from, from + 999);
     if (error) throw error;
     all.push(...data);
@@ -39,6 +40,8 @@ function StopRow({ stop, roundId, isAdmin }: { stop: DeliveryStop; roundId: stri
   const [failing, setFailing] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [contact, setContact] = useState("");
   const status = deliveryStatus(stop.status);
   const address = formatAddress(stop);
   const route = deliveryRouteUrl(stop);
@@ -53,6 +56,18 @@ function StopRow({ stop, roundId, isAdmin }: { stop: DeliveryStop; roundId: stri
     if (error) { toast.error(error.message || "Dit kon niet bewaard worden. Probeer opnieuw."); return; }
     setFailing(false);
     setNote("");
+    await qc.invalidateQueries({ queryKey: stopsKey(roundId) });
+  };
+  const saveContact = async (value: string) => {
+    if (busy) return;
+    const problem = deliveryContactError(value);
+    if (problem) { toast.error(problem); return; }
+    setBusy(true);
+    const { error } = await supabase.rpc("delivery_stop_contact", { _stop: stop.id, _contact: value.trim() });
+    setBusy(false);
+    if (error) { toast.error(error.message || "De contactpersoon kon niet bewaard worden. Probeer opnieuw."); return; }
+    setEditing(false);
+    toast.success(value.trim() ? "Contactpersoon bewaard" : "Contactpersoon gewist");
     await qc.invalidateQueries({ queryKey: stopsKey(roundId) });
   };
   const remove = async () => {
@@ -70,6 +85,12 @@ function StopRow({ stop, roundId, isAdmin }: { stop: DeliveryStop; roundId: stri
         <div className="min-w-0">
           <p className="font-bold text-foreground">{stop.customer_name}</p>
           <p className="text-sm text-muted-foreground">{address ?? "Geen adres bekend"}</p>
+          {stop.contact_person && (
+            <p className="mt-1 flex items-start gap-1.5 text-sm text-foreground">
+              <UserRound className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+              <span className="min-w-0 break-words">Contactpersoon: <strong>{stop.contact_person}</strong></span>
+            </p>
+          )}
         </div>
         <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-bold ${status === "geleverd" ? "border-emerald-700 text-emerald-800" : status === "mislukt" ? "border-destructive text-destructive" : "border-border text-muted-foreground"}`}>
           {DELIVERY_STATUS_LABEL[status]}
@@ -81,7 +102,19 @@ function StopRow({ stop, roundId, isAdmin }: { stop: DeliveryStop; roundId: stri
           {stop.note}
         </p>
       )}
-      {failing ? (
+      {editing ? (
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void saveContact(contact); }}>
+          <label className="block space-y-1">
+            <span className="block text-xs font-bold uppercase text-muted-foreground">Contactpersoon</span>
+            <Input className="h-11" value={contact} maxLength={DELIVERY_CONTACT_MAX} autoFocus autoComplete="off" placeholder="Naam van de persoon ter plaatse (optioneel)" onChange={(e) => setContact(e.target.value)} />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" className="min-h-11" disabled={busy}>{busy ? "Bezig…" : "Opslaan"}</Button>
+            {stop.contact_person && <Button type="button" className="min-h-11" variant="outline" disabled={busy} onClick={() => saveContact("")}>Wissen</Button>}
+            <Button type="button" className="min-h-11" variant="outline" disabled={busy} onClick={() => setEditing(false)}>Annuleren</Button>
+          </div>
+        </form>
+      ) : failing ? (
         <div className="space-y-2">
           <label className="block space-y-1">
             <span className="block text-xs font-bold uppercase text-muted-foreground">Waarom is de aflevering niet gelukt?</span>
@@ -106,6 +139,11 @@ function StopRow({ stop, roundId, isAdmin }: { stop: DeliveryStop; roundId: stri
             </>
           ) : (
             <Button className="min-h-11" variant="outline" disabled={busy} onClick={() => report("open")}><Undo2 className="size-4" />Terugzetten</Button>
+          )}
+          {isAdmin && (
+            <Button className="min-h-11" variant="outline" disabled={busy} onClick={() => { setContact(stop.contact_person ?? ""); setEditing(true); }}>
+              <UserRound className="size-4" />{stop.contact_person ? "Contactpersoon wijzigen" : "Contactpersoon toevoegen"}
+            </Button>
           )}
           {isAdmin && status === "open" && (
             <Button className="min-h-11" variant="outline" disabled={busy} onClick={remove}>Van lijst halen</Button>

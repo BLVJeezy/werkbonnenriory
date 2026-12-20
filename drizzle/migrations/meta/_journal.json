@@ -1555,6 +1555,13 @@
       "when": 1797765536716,
       "tag": "0221_sales_order_invoice",
       "breakpoints": true
+    },
+    {
+      "idx": 222,
+      "version": "7",
+      "when": 1797769009249,
+      "tag": "0222_delivery_stop_contact_person",
+      "breakpoints": true
     }
   ]
 }

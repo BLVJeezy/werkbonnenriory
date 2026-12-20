@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { deliveryAssignment, deliveryProgress, deliveryReportError, deliveryRouteUrl, sortDeliveryStops, type DeliveryStop } from "./delivery-rounds";
+import { deliveryAssignment, deliveryContactError, deliveryProgress, deliveryReportError, deliveryRouteUrl, sortDeliveryStops, type DeliveryStop } from "./delivery-rounds";
 
 const stop = (id: string, patch: Partial<DeliveryStop> = {}): DeliveryStop => ({
-  id, customer_name: id, street: "Dorpsstraat", house_number: "1", postal_code: "3740", city: "Bilzen", status: "open", note: null, done_at: null, ...patch,
+  id, customer_name: id, contact_person: null, street: "Dorpsstraat", house_number: "1", postal_code: "3740", city: "Bilzen", status: "open", note: null, done_at: null, ...patch,
 });
 
 describe("rondbrenglijst", () => {
@@ -33,5 +33,12 @@ describe("rondbrenglijst", () => {
       stop("w", { postal_code: "3740", street: "Dorpsstraat", house_number: "2" }),
     ]);
     expect(sorted.map((s) => s.id)).toEqual(["y", "w", "z", "x"]);
+  });
+  it("aanvaardt een lege of gewone contactpersoon en weigert te lange of meerregelige namen", () => {
+    expect(deliveryContactError("")).toBeNull();
+    expect(deliveryContactError("  Fien Fictief  ")).toBeNull();
+    expect(deliveryContactError(`  ${"a".repeat(120)}  `)).toBeNull();
+    expect(deliveryContactError("a".repeat(121))).toBe("De naam van de contactpersoon mag maximaal 120 tekens zijn.");
+    expect(deliveryContactError("Fien\nFictief")).toBe("De naam van de contactpersoon moet op één regel staan.");
   });
 });
