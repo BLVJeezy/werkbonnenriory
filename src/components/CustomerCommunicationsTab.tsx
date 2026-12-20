@@ -29,6 +29,7 @@ import {
 } from "@/lib/communications.functions";
 import { CommunicationTimeline } from "@/components/CommunicationTimeline";
 import { CommunicationSourceHealth } from "@/components/CommunicationSourceHealth";
+import { CommunicationTrustedContacts } from "@/components/CommunicationTrustedContacts";
 
 type ProjectOption = { id: string; name: string; number?: string | null };
 
@@ -247,6 +248,7 @@ export function CustomerCommunicationsTab({
       </div>
 
       <CommunicationTimeline customerId={customerId} manual={recordings} />
+      <CommunicationTrustedContacts customerId={customerId} />
       <CommunicationSourceHealth />
 
       <div className="space-y-3 rounded-md border border-border p-3">

@@ -5,9 +5,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { blockerText } from "@/lib/communication-sync";
+import { MAIL_COVERAGE_TEXT, blockerText } from "@/lib/communication-sync";
 import {
-  ackCommunicationAlert, authorizeCommunicationBackfill, communicationSyncStatus, saveCommunicationPolicy, setCommunicationSync, verifyCommunicationSources,
+  ackCommunicationAlert, authorizeCommunicationBackfill, communicationSyncStatus, confirmBulkTrustedContacts, previewBulkTrustedContacts, saveCommunicationPolicy, setCommunicationSync, verifyCommunicationSources,
   type SourceHealth, type VerifyResult,
 } from "@/lib/communication-timeline.functions";
 
@@ -24,6 +24,8 @@ export function CommunicationSourceHealth() {
   const verify = useServerFn(verifyCommunicationSources);
   const backfill = useServerFn(authorizeCommunicationBackfill);
   const ack = useServerFn(ackCommunicationAlert);
+  const bulkPreview = useServerFn(previewBulkTrustedContacts);
+  const bulkConfirm = useServerFn(confirmBulkTrustedContacts);
   const { data: status, isError } = useQuery({ queryKey: ["communication-sync-status"], queryFn: () => fetchStatus() });
   const refresh = () => qc.invalidateQueries({ queryKey: ["communication-sync-status"] });
 
@@ -33,6 +35,10 @@ export function CommunicationSourceHealth() {
   const [label, setLabel] = useState("");
   const [line, setLine] = useState("");
   const [results, setResults] = useState<VerifyResult[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [bulkAsk, setBulkAsk] = useState(false);
+  // Counted only when the admin opens the section; nothing is confirmed by looking.
+  const { data: bulk } = useQuery({ queryKey: ["communication-bulk-contacts"], queryFn: () => bulkPreview(), enabled: open });
   const [backfillDate, setBackfillDate] = useState<Record<string, string>>({});
   useEffect(() => {
     if (!status) return;
@@ -47,6 +53,7 @@ export function CommunicationSourceHealth() {
   const check = useMutation({ mutationFn: () => verify(), onSuccess: (r) => { setResults(r); refresh(); }, onError: fail });
   const toggle = useMutation({ mutationFn: (enabled: boolean) => setSync({ data: { enabled } }), onSuccess: (_r, enabled) => { toast.success(enabled ? "Automatisch koppelen staat aan." : "Automatisch koppelen staat uit."); refresh(); }, onError: fail });
   const allowBackfill = useMutation({ mutationFn: (v: { sourceId: string; from: string }) => backfill({ data: v }), onSuccess: () => { toast.success("Toestemming vastgelegd."); refresh(); }, onError: fail });
+  const confirmBulk = useMutation({ mutationFn: () => bulkConfirm({ data: { confirm: true } }), onSuccess: (r) => { toast.success(`${r.confirmed} adres${r.confirmed === 1 ? "" : "sen"} bevestigd.`); setBulkAsk(false); refresh(); qc.invalidateQueries({ queryKey: ["communication-bulk-contacts"] }); qc.invalidateQueries({ queryKey: ["communication-trusted-contacts"] }); }, onError: fail });
   const seen = useMutation({ mutationFn: (sourceId: string) => ack({ data: { sourceId } }), onSuccess: refresh, onError: fail });
 
   if (isError) return <p role="alert" className="text-xs text-destructive">De status van automatisch koppelen kon niet geladen worden.</p>;
@@ -71,9 +78,20 @@ export function CommunicationSourceHealth() {
         </div>
       ))}
 
-      <details className="text-xs">
+      {status.trustedContacts === 0 && <p className="text-xs text-muted-foreground">Er is nog geen enkel contactgegeven bevestigd. Zolang dat zo is, wordt er niets gekoppeld en wordt geen mailbox of telefoonlijn geraadpleegd.</p>}
+
+      <details className="text-xs" onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary className="cursor-pointer font-medium">Beleid en bronnen</summary>
         <div className="mt-3 space-y-4">
+          <div className="space-y-1.5">
+            <div className="font-medium">Vertrouwde contactgegevens ({status.trustedContacts})</div>
+            <p className="text-muted-foreground">Koppelen gebeurt alleen via een bevestigd adres of nummer. Per klant bevestig je dat onder “Vertrouwde contactgegevens”. Eénmalig kun je hier de adressen bevestigen waarvoor al bewijs bestaat: de klant meldde zich ermee aan in het klantportaal, of een betaalde factuur van die klant werd ernaar verstuurd. Ze gelden vanaf de datum van dat bewijs. Telefoonnummers en adressen zonder zulk bewijs bevestig je per klant.</p>
+            {bulk && bulk.total === 0 && <p className="text-muted-foreground">Er zijn geen (nieuwe) adressen met zulk bewijs.</p>}
+            {bulk && bulk.total > 0 && (bulkAsk
+              ? <div className="flex flex-wrap items-center gap-2"><span>{bulk.total} adres{bulk.total === 1 ? "" : "sen"} bevestigen ({bulk.portal} via klantportaal, {bulk.invoice} via betaalde factuur)?</span><Button size="sm" disabled={confirmBulk.isPending} onClick={() => confirmBulk.mutate()}>Ja, bevestigen</Button><Button size="sm" variant="outline" onClick={() => setBulkAsk(false)}>Annuleren</Button></div>
+              : <Button size="sm" variant="outline" onClick={() => setBulkAsk(true)}>{bulk.total} adres{bulk.total === 1 ? "" : "sen"} met bewijs bevestigen</Button>)}
+          </div>
+
           <fieldset className="space-y-1.5">
             <legend className="font-medium">Toegelaten zakelijke mailboxen</legend>
             {status.ownMailboxes.length === 0 && <p className="text-muted-foreground">Er is nog geen zakelijke mailbox ingesteld voor dit bedrijf.</p>}
@@ -84,6 +102,7 @@ export function CommunicationSourceHealth() {
               </label>
             ))}
             <p className="text-muted-foreground">Alleen deze mailboxen van het bedrijf zelf. Persoonlijke mailboxen en mailboxen van anderen kunnen niet worden toegevoegd. Van een mail worden alleen afzender, ontvangers, onderwerp en tijdstip gelezen, nooit de inhoud of bijlagen.</p>
+            <p className="text-muted-foreground">{MAIL_COVERAGE_TEXT}</p>
           </fieldset>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -100,7 +119,8 @@ export function CommunicationSourceHealth() {
                 <div className="space-y-1"><Label htmlFor="comm-line-label">Naam van de zakelijke lijn</Label><Input id="comm-line-label" placeholder="bv. Algemeen nummer" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
                 <div className="space-y-1"><Label htmlFor="comm-line">Nummer van die lijn</Label><Input id="comm-line" placeholder="bv. +32 89 12 34 56" value={line} onChange={(e) => setLine(e.target.value)} /></div>
               </div>
-              <p className="text-muted-foreground">Telavox geeft per sleutel alleen de gesprekken van één gebruiker. Vul hier de zakelijke lijn in waarvan de sleutel is; hiermee bevestig je dat het geen privé- of persoonlijke medewerkerslijn is. {status.telavoxSecretSet ? "De Telavox-sleutel is ingesteld." : "De Telavox-sleutel is nog niet ingesteld."}</p>
+              <p className="text-muted-foreground">Telavox geeft per sleutel alleen de gesprekken van één gebruiker. Vul hier de zakelijke lijn in die gevolgd mag worden; hiermee bevestig je dat het geen privé- of persoonlijke medewerkerslijn is. {status.telavoxSecretSet ? "De Telavox-sleutel is ingesteld." : "De Telavox-sleutel is nog niet ingesteld."}</p>
+              <p role="note" className="rounded border border-border bg-muted p-2 text-foreground">Telavox blijft voorlopig dicht, ook met sleutel en bevestigde lijn. De app vraagt pas gesprekken of opnames op nadat Telavox zelf heeft aangetoond dat de sleutel bij precies deze lijn hoort, en de officiële Telavox-koppeling biedt daar vandaag geen manier voor. Tot dan worden er geen gesprekken opgehaald en kan er geen opname beluisterd worden.</p>
               <label className="flex items-start gap-2">
                 <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={policy} onChange={(e) => setPolicy(e.target.checked)} />
                 <span>Ik bevestig dat opnames op deze lijn al rechtmatig door Telavox worden gemaakt en dat beheerders ze mogen beluisteren. De app start zelf nooit een opname en maakt geen transcripties.</span>

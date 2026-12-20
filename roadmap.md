@@ -143,3 +143,9 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] Aparte bestelbon met klant, producten, status, PDF en eigen nummering, zonder interventie.
 - [x] 17 tests voor berekeningen, nummering, PDF en bedrijfsafscherming; aangemelde schermcontrole op desktop en mobiel. Geen echte bestelbon opgeslagen of bedrijfskeuze veranderd. De PDF-download is niet in de browser uitgevoerd.
 - [x] Knop Factuur maken zet een bestelbon om naar één onbetaalde conceptfactuur; klant, prijzen, btw en opmerking blijven. 23 gerichte tests en aangemelde schermcontrole met fictieve gegevens op desktop/mobiel geslaagd; geen echte factuur aangemaakt.
+
+# Automatische klantcommunicatie — in draft, staat uit (docs/customer-communication-sync.md)
+- [x] Tijdlijn per pagina, vertrouwde contactkoppelingen met geldigheid, opnameverwijzing alleen via de server, ontdubbelen, geplande controle `communicatie-sync` (inert), rechten uitdrukkelijk afgesloten.
+- [ ] Telavox: geblokkeerd tot Telavox een gedocumenteerde manier biedt om te bewijzen bij welke lijn de sleutel hoort — wacht op Telavox/de eigenaar.
+- [ ] Ingebruikname (mailboxen nakijken, beleid, adressen bevestigen, controleren, aanzetten) — wacht op accepteren, publiceren en de eigenaar.
+- [ ] Echte Outlook-controle is nooit uitgevoerd — kan pas na ingebruikname.

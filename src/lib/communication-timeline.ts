@@ -11,24 +11,24 @@ export const DIRECTION_FILTERS: { value: TimelineDirectionFilter; label: string 
   { value: "all", label: "Beide richtingen" }, { value: "inbound", label: "Inkomend" }, { value: "outbound", label: "Uitgaand" },
 ];
 
-/** Manually kept recordings join the automatic items in one list, newest first. */
-export function mergeTimeline(auto: readonly TimelineItem[], manual: readonly { id: string; direction: "inbound" | "outbound"; counterpart_phone_e164: string | null; duration_seconds: number | null; recorded_at: string | null; created_at: string }[]): TimelineEntry[] {
-  const extra: TimelineEntry[] = manual.map((m) => ({
-    id: `manual-${m.id}`, kind: "call", direction: m.direction, status: "answered", occurredAt: m.recorded_at ?? m.created_at, subject: null, webLink: null, hasAttachments: false,
-    counterpart: m.counterpart_phone_e164 ?? "", durationSeconds: m.duration_seconds, recordingState: "available", removedAtProvider: false, account: null, manual: true,
-  }));
-  return [...auto, ...extra].sort((a, b) => (a.occurredAt < b.occurredAt ? 1 : a.occurredAt > b.occurredAt ? -1 : a.id.localeCompare(b.id)));
-}
+type ManualRecording = { id: string; direction: "inbound" | "outbound"; counterpart_phone_e164: string | null; duration_seconds: number | null; recorded_at: string | null; created_at: string };
 
-export function filterTimeline(items: readonly TimelineEntry[], kind: TimelineKindFilter, direction: TimelineDirectionFilter): TimelineEntry[] {
-  return items.filter((i) => {
-    if (direction !== "all" && i.direction !== direction) return false;
-    if (kind === "mail") return i.kind === "mail";
-    if (kind === "call") return i.kind === "call";
-    if (kind === "missed") return i.status === "missed";
-    if (kind === "recording") return i.recordingState !== "none";
-    return true;
-  });
+/**
+ * Manually kept recordings join the automatic items in one list, newest first. The automatic items arrive one page at
+ * a time and already filtered; while older pages are still to come, a manual recording older than the oldest loaded
+ * item waits, so the list never shows a gap that a later page would fill in above it.
+ */
+export function mergeTimeline(auto: readonly TimelineItem[], manual: readonly ManualRecording[], opts: { kind?: TimelineKindFilter; direction?: TimelineDirectionFilter; hasMore?: boolean } = {}): TimelineEntry[] {
+  const kind = opts.kind ?? "all", direction = opts.direction ?? "all";
+  const oldest = opts.hasMore ? auto[auto.length - 1]?.occurredAt : undefined;
+  const extra: TimelineEntry[] = kind === "mail" || kind === "missed" ? [] : manual
+    .filter((m) => direction === "all" || m.direction === direction)
+    .map((m): TimelineEntry => ({
+      id: `manual-${m.id}`, kind: "call", direction: m.direction, status: "answered", occurredAt: m.recorded_at ?? m.created_at, subject: null, webLink: null, hasAttachments: false,
+      counterpart: m.counterpart_phone_e164 ?? "", durationSeconds: m.duration_seconds, recordingState: "available", removedAtProvider: false, account: null, manual: true,
+    }))
+    .filter((m) => oldest === undefined || Date.parse(m.occurredAt) >= Date.parse(oldest));
+  return [...auto, ...extra].sort((a, b) => { const x = Date.parse(a.occurredAt), y = Date.parse(b.occurredAt); return x < y ? 1 : x > y ? -1 : a.id.localeCompare(b.id); });
 }
 
 export function statusLabel(i: Pick<TimelineEntry, "kind" | "status" | "direction">): string {

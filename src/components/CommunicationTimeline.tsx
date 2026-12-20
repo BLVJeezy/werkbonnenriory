@@ -1,20 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { listCommunicationTimeline, playCommunicationRecording } from "@/lib/communication-timeline.functions";
-import { DIRECTION_FILTERS, KIND_FILTERS, filterTimeline, formatDuration, mergeTimeline, statusLabel, type TimelineDirectionFilter, type TimelineKindFilter } from "@/lib/communication-timeline";
+import { listCommunicationTimeline, playCommunicationRecording, type TimelineCursor } from "@/lib/communication-timeline.functions";
+import { DIRECTION_FILTERS, KIND_FILTERS, formatDuration, mergeTimeline, statusLabel, type TimelineDirectionFilter, type TimelineKindFilter } from "@/lib/communication-timeline";
 
 type ManualRow = { id: string; direction: "inbound" | "outbound"; counterpart_phone_e164: string | null; duration_seconds: number | null; recorded_at: string | null; created_at: string };
 
-/** Admin-only timeline of one customer: linked mail and calls, plus the manually kept recordings. */
+/** Admin-only timeline of one customer: linked mail and calls, plus the manually kept recordings. Loaded page by page. */
 export function CommunicationTimeline({ customerId, manual }: { customerId: string; manual: readonly ManualRow[] }) {
   const fetchTimeline = useServerFn(listCommunicationTimeline);
   const play = useServerFn(playCommunicationRecording);
-  const { data: auto = [], isPending, isError } = useQuery({ queryKey: ["communication-timeline", customerId], queryFn: () => fetchTimeline({ data: { customerId } }) });
   const [kind, setKind] = useState<TimelineKindFilter>("all");
   const [direction, setDirection] = useState<TimelineDirectionFilter>("all");
+  const { data, isPending, isError, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } = useInfiniteQuery({
+    queryKey: ["communication-timeline", customerId, kind, direction],
+    queryFn: ({ pageParam }) => fetchTimeline({ data: { customerId, kind, direction, cursor: pageParam } }),
+    initialPageParam: null as TimelineCursor | null,
+    getNextPageParam: (last) => last.nextCursor,
+  });
   const [playing, setPlaying] = useState<{ id: string; url: string } | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
 
@@ -22,8 +27,9 @@ export function CommunicationTimeline({ customerId, manual }: { customerId: stri
   useEffect(() => () => { if (playing) URL.revokeObjectURL(playing.url); }, [playing]);
   useEffect(() => { setPlaying(null); }, [customerId]);
 
-  const all = useMemo(() => mergeTimeline(auto, manual), [auto, manual]);
-  const shown = useMemo(() => filterTimeline(all, kind, direction), [all, kind, direction]);
+  const auto = useMemo(() => (data?.pages ?? []).flatMap((p) => p.items), [data]);
+  const shown = useMemo(() => mergeTimeline(auto, manual, { kind, direction, hasMore: hasNextPage }), [auto, manual, kind, direction, hasNextPage]);
+  const filtered = kind !== "all" || direction !== "all";
 
   const listen = async (eventId: string) => {
     setLoadingId(eventId);
@@ -39,7 +45,7 @@ export function CommunicationTimeline({ customerId, manual }: { customerId: stri
   return (
     <section className="space-y-3 rounded-md border border-border p-3" aria-label="Tijdlijn communicatie">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold">Tijdlijn ({shown.length})</div>
+        <div className="text-xs font-semibold">Tijdlijn ({shown.length}{hasNextPage ? "+" : ""})</div>
         <div className="flex flex-wrap gap-2">
           <select aria-label="Soort" className="h-8 rounded-md border border-input bg-background px-2 text-xs" value={kind} onChange={(e) => setKind(e.target.value as TimelineKindFilter)}>
             {KIND_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
@@ -49,9 +55,9 @@ export function CommunicationTimeline({ customerId, manual }: { customerId: stri
           </select>
         </div>
       </div>
-      {isError ? <p role="alert" className="text-xs text-destructive">De tijdlijn kon niet geladen worden.</p>
+      {isError && !data ? <p role="alert" className="text-xs text-destructive">De tijdlijn kon niet geladen worden.</p>
         : isPending ? <p className="text-xs text-muted-foreground">Tijdlijn laden…</p>
-        : shown.length === 0 ? <p className="text-xs text-muted-foreground">{all.length === 0 ? "Nog geen gekoppelde mails of gesprekken voor deze klant." : "Niets gevonden met deze filters."}</p>
+        : shown.length === 0 ? <p className="text-xs text-muted-foreground">{filtered ? "Niets gevonden met deze filters." : "Nog geen gekoppelde mails of gesprekken voor deze klant."}</p>
         : (
           <ul className="space-y-2">
             {shown.map((i) => (
@@ -69,7 +75,7 @@ export function CommunicationTimeline({ customerId, manual }: { customerId: stri
                       {i.kind === "call" && formatDuration(i.durationSeconds) && <> · duur {formatDuration(i.durationSeconds)}</>}
                       {i.hasAttachments && <> · met bijlage</>}
                     </div>
-                    {i.removedAtProvider && <div className="text-muted-foreground">Niet meer aanwezig bij de aanbieder.</div>}
+                    {i.removedAtProvider && <div className="text-muted-foreground">{i.kind === "mail" ? "In Outlook verplaatst of verwijderd." : "Niet meer aanwezig bij de aanbieder."}</div>}
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     {i.kind === "mail" && i.webLink && !i.removedAtProvider && (
@@ -85,6 +91,8 @@ export function CommunicationTimeline({ customerId, manual }: { customerId: stri
             ))}
           </ul>
         )}
+      {isFetchNextPageError && <p role="alert" className="text-xs text-destructive">Oudere items konden niet geladen worden. Wat al getoond wordt, blijft staan.</p>}
+      {hasNextPage && <Button size="sm" variant="outline" disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>{isFetchingNextPage ? "Laden…" : "Oudere tonen"}</Button>}
     </section>
   );
 }

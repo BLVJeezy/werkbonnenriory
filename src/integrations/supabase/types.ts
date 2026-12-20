@@ -352,10 +352,14 @@ export type Database = {
           backfill_from: string | null
           consecutive_failures: number
           created_at: string
+          credential_fingerprint: string | null
           cursor: string | null
           duplicate_count: number
           folder: string
           id: string
+          identity_e164: string | null
+          identity_method: string | null
+          identity_verified_at: string | null
           last_attempt_at: string | null
           last_error_code: string | null
           last_success_at: string | null
@@ -379,10 +383,14 @@ export type Database = {
           backfill_from?: string | null
           consecutive_failures?: number
           created_at?: string
+          credential_fingerprint?: string | null
           cursor?: string | null
           duplicate_count?: number
           folder: string
           id?: string
+          identity_e164?: string | null
+          identity_method?: string | null
+          identity_verified_at?: string | null
           last_attempt_at?: string | null
           last_error_code?: string | null
           last_success_at?: string | null
@@ -406,10 +414,14 @@ export type Database = {
           backfill_from?: string | null
           consecutive_failures?: number
           created_at?: string
+          credential_fingerprint?: string | null
           cursor?: string | null
           duplicate_count?: number
           folder?: string
           id?: string
+          identity_e164?: string | null
+          identity_method?: string | null
+          identity_verified_at?: string | null
           last_attempt_at?: string | null
           last_error_code?: string | null
           last_success_at?: string | null
@@ -1060,12 +1072,14 @@ export type Database = {
           counterpart: string
           created_at: string
           customer_id: string
+          dedupe_key: string | null
           direction: string
           duration_seconds: number | null
           expires_at: string
           has_attachments: boolean
           id: string
           kind: string
+          mapping_id: string | null
           match_source: string
           occurred_at: string
           provider_id: string
@@ -1082,12 +1096,14 @@ export type Database = {
           counterpart: string
           created_at?: string
           customer_id: string
+          dedupe_key?: string | null
           direction: string
           duration_seconds?: number | null
           expires_at: string
           has_attachments?: boolean
           id?: string
           kind: string
+          mapping_id?: string | null
           match_source: string
           occurred_at: string
           provider_id: string
@@ -1104,12 +1120,14 @@ export type Database = {
           counterpart?: string
           created_at?: string
           customer_id?: string
+          dedupe_key?: string | null
           direction?: string
           duration_seconds?: number | null
           expires_at?: string
           has_attachments?: boolean
           id?: string
           kind?: string
+          mapping_id?: string | null
           match_source?: string
           occurred_at?: string
           provider_id?: string
@@ -1128,6 +1146,13 @@ export type Database = {
             columns: ["customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_communication_events_mapping_id_fkey"
+            columns: ["mapping_id"]
+            isOneToOne: false
+            referencedRelation: "customer_contact_mappings"
             referencedColumns: ["id"]
           },
           {
@@ -1240,6 +1265,66 @@ export type Database = {
             columns: ["work_order_id"]
             isOneToOne: false
             referencedRelation: "work_orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customer_contact_mappings: {
+        Row: {
+          customer_id: string
+          ended_reason: string | null
+          evidence: string | null
+          id: string
+          kind: string
+          provenance: string
+          tenant_id: string
+          valid_from: string
+          valid_until: string | null
+          value: string
+          verified_at: string
+          verified_by: string
+        }
+        Insert: {
+          customer_id: string
+          ended_reason?: string | null
+          evidence?: string | null
+          id?: string
+          kind: string
+          provenance: string
+          tenant_id: string
+          valid_from: string
+          valid_until?: string | null
+          value: string
+          verified_at?: string
+          verified_by: string
+        }
+        Update: {
+          customer_id?: string
+          ended_reason?: string | null
+          evidence?: string | null
+          id?: string
+          kind?: string
+          provenance?: string
+          tenant_id?: string
+          valid_from?: string
+          valid_until?: string | null
+          value?: string
+          verified_at?: string
+          verified_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_contact_mappings_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_contact_mappings_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
             referencedColumns: ["id"]
           },
         ]
@@ -7725,6 +7810,10 @@ export type Database = {
         Returns: string
       }
       close_subcontractor_work_orders: { Args: never; Returns: number }
+      communication_actor_is_admin: {
+        Args: { p_actor: string; p_tenant: string }
+        Returns: boolean
+      }
       communication_alert_ack: {
         Args: { p_source: string }
         Returns: undefined
@@ -7732,6 +7821,38 @@ export type Database = {
       communication_backfill_authorize: {
         Args: { p_from: string; p_source: string }
         Returns: undefined
+      }
+      communication_contact_bulk_candidates: {
+        Args: { p_tenant: string }
+        Returns: {
+          customer_id: string
+          evidence: string
+          provenance: string
+          valid_from: string
+          value: string
+        }[]
+      }
+      communication_contact_bulk_confirm: {
+        Args: { p_by: string; p_tenant: string }
+        Returns: number
+      }
+      communication_contact_map: {
+        Args: {
+          p_by: string
+          p_customer: string
+          p_kind: string
+          p_tenant: string
+          p_value: string
+        }
+        Returns: string
+      }
+      communication_contact_revoke: {
+        Args: { p_by: string; p_mapping: string }
+        Returns: undefined
+      }
+      communication_customer_has_contact: {
+        Args: { p_customer: string; p_kind: string; p_value: string }
+        Returns: boolean
       }
       communication_policy_save: {
         Args: {
@@ -7743,13 +7864,24 @@ export type Database = {
         }
         Returns: undefined
       }
-      communication_recording_open: {
-        Args: { p_event: string }
+      communication_recording_access: {
+        Args: { p_actor: string; p_event: string }
         Returns: {
           allowed: boolean
+          line: string
           reason: string
           recording_ref: string
+          source_id: string
         }[]
+      }
+      communication_recording_outcome: {
+        Args: {
+          p_actor: string
+          p_detail: string
+          p_event: string
+          p_outcome: string
+        }
+        Returns: undefined
       }
       communication_retention_purge: {
         Args: { p_tenant: string }
@@ -7759,11 +7891,18 @@ export type Database = {
         Args: { p_source: string }
         Returns: string[]
       }
+      communication_source_unverify: {
+        Args: { p_code: string; p_source: string }
+        Returns: undefined
+      }
       communication_source_verify: {
         Args: {
           p_account: string
           p_by: string
+          p_fingerprint?: string
           p_folder: string
+          p_identity_e164?: string
+          p_identity_method?: string
           p_provider: string
           p_tenant: string
         }

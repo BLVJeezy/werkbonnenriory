@@ -1,13 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { requestWithRetry, syncOutlookFolder, syncTelavoxCalls, type CallContext, type CommitInput, type MailContext, type SyncStore } from "./communication-sync.server";
-import { buildEmailIndex, type MatchCustomer } from "./communication-match";
+const gateMock = vi.hoisted(() => ({ telavoxGate: vi.fn(), isHomeTenant: vi.fn() }));
+vi.mock("./communication-telavox.server", () => ({ telavoxGate: gateMock.telavoxGate }));
+vi.mock("./tenant.server", () => ({ isHomeTenant: gateMock.isHomeTenant }));
+import { requestWithRetry, runCommunicationSync, syncOutlookFolder, syncTelavoxCalls, type CallContext, type CommitInput, type Db, type MailContext, type SyncStore } from "./communication-sync.server";
+import { buildEmailIndex, buildMappingIndex, type ContactMapping, type MatchCustomer } from "./communication-match";
 import { internalMatcher, type SyncSource } from "./communication-sync";
 
 const customers: MatchCustomer[] = [
-  { id: "a", name: "Anna", email: "anna@example.be", phone: "0470 12 34 56", created_at: "2026-01-01T00:00:00Z" },
-  { id: "b", name: "Bert", email: "bert@example.be", phone: "0471 00 00 00", created_at: "2026-01-01T00:00:00Z" },
+  { id: "a", name: "Anna", email: "anna@example.be", phone: "0470 12 34 56" },
+  { id: "b", name: "Bert", email: "bert@example.be", phone: "0471 00 00 00" },
+  { id: "u", name: "Onbevestigd", email: "onbevestigd@example.be", phone: "0472 00 00 00" },
 ];
-const mailCtx: MailContext = { index: buildEmailIndex(customers), isInternal: internalMatcher(["info@riory.be"]) };
+const mapping = (id: string, customer: string, kind: "email" | "phone", value: string, from = "2026-01-01T00:00:00Z"): ContactMapping => ({ id, customer_id: customer, kind, value, provenance: "admin_confirmed", valid_from: from, valid_until: null });
+const mappingRows = [mapping("ma", "a", "email", "anna@example.be"), mapping("mb", "b", "email", "bert@example.be"), mapping("pa", "a", "phone", "+32470123456"), mapping("pb", "b", "phone", "+32471000000")];
+const mappings = buildMappingIndex(mappingRows);
+const mailCtx: MailContext = { index: buildEmailIndex(customers), mappings, isInternal: internalMatcher(["info@riory.be"]) };
 const source = (o: Partial<SyncSource> = {}): SyncSource => ({ id: "src", provider: "outlook", account: "info@riory.be", folder: "inbox", verified_at: "2026-12-10T08:00:00Z", cursor: null, last_success_at: null, next_attempt_at: null, backfill_from: null, backfill_done_at: null, ...o });
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 const msg = (id: string, from: string) => ({ id, subject: `Mail ${id}`, from: { emailAddress: { address: from } }, receivedDateTime: "2026-12-15T10:00:00Z", webLink: `https://outlook.office365.com/owa/?ItemID=${id}` });
@@ -16,15 +23,16 @@ const link = (kind: "next" | "delta", token: string) => `https://graph.microsoft
 /** In-memory stand-in for the database: same contract as the stored functions (dedupe on provider id, cursor moves only with a commit). */
 function memoryStore() {
   const events = new Map<string, CommitInput["events"][number]>();
-  const state = { cursor: null as string | null, failures: [] as { code: string; reset: boolean }[], commits: 0, removed: [] as string[] };
+  const state = { cursor: null as string | null, failures: [] as { code: string; reset: boolean }[], commits: 0, removed: [] as string[], unverified: [] as string[] };
   const store: SyncStore = {
     async commit(_id, input) {
       let inserted = 0;
       for (const e of input.events) if (!events.has(e.provider_id)) { events.set(e.provider_id, e); inserted++; }
       state.removed.push(...input.removed); state.cursor = input.cursor; state.commits++;
-      return { inserted, duplicates: input.events.length - inserted };
+      return { inserted, duplicates: input.events.length - inserted, rejected: 0 };
     },
     async fail(_id, code, reset = false) { state.failures.push({ code, reset }); if (reset) state.cursor = null; },
+    async unverify(_id, code) { state.unverified.push(code); },
   };
   return { store, events, state };
 }
@@ -61,7 +69,7 @@ describe("Outlook-map synchroniseren", () => {
     expect(decodeURIComponent(fetchGraph.mock.calls[0]![0])).toContain("receivedDateTime ge 2026-12-10T07:45:00Z");
     expect(fetchGraph.mock.calls[1]![0]).toBe("/me/mailFolders('inbox')/messages/delta?$skiptoken=p2");
     expect([...m.events.keys()]).toEqual(["m1", "m4"]);
-    expect(m.events.get("m1")).toMatchObject({ customer_id: "a", direction: "inbound", status: "received", subject: "Mail m1", counterpart: "anna@example.be", match_source: "customer.email", web_link: "https://outlook.office365.com/owa/?ItemID=m1" });
+    expect(m.events.get("m1")).toMatchObject({ customer_id: "a", direction: "inbound", status: "received", subject: "Mail m1", counterpart: "anna@example.be", match_source: "mapping:admin_confirmed", mapping_id: "ma", dedupe_key: null, web_link: "https://outlook.office365.com/owa/?ItemID=m1" });
     expect(Object.keys(m.events.get("m1")!)).not.toContain("body");
     expect(m.state.removed).toEqual(["m0"]); expect(m.state.cursor).toBe("/me/mailFolders('inbox')/messages/delta?$deltatoken=end");
   });
@@ -91,7 +99,7 @@ describe("Outlook-map synchroniseren", () => {
   });
   it("begint bij een verlopen cursor opnieuw zonder de tijdlijn te wissen", async () => {
     const m = memoryStore();
-    await m.store.commit("src", { events: [{ customer_id: "a", kind: "mail", direction: "inbound", status: "received", occurred_at: "2026-12-01T00:00:00Z", provider_id: "old", counterpart: "anna@example.be", match_source: "customer.email" }], removed: [], cursor: "c", seen: 1, skipped: 0, backfillDone: false });
+    await m.store.commit("src", { events: [{ customer_id: "a", kind: "mail", direction: "inbound", status: "received", occurred_at: "2026-12-01T00:00:00Z", provider_id: "old", mapping_id: "ma", counterpart: "anna@example.be", match_source: "mapping:admin_confirmed" }], removed: [], cursor: "c", seen: 1, skipped: 0, backfillDone: false });
     for (const res of [json({}, 410), json({ error: { code: "SyncStateNotFound" } }, 400)]) {
       const r = await syncOutlookFolder(source({ cursor: "/me/mailFolders/inbox/messages/delta?$deltatoken=old" }), mailCtx, vi.fn().mockResolvedValue(res), m.store, deps);
       expect(r).toMatchObject({ ok: false, code: "cursor_reset" });
@@ -112,7 +120,7 @@ describe("Outlook-map synchroniseren", () => {
 });
 
 describe("Telavox-gesprekken synchroniseren", () => {
-  const ctx = (recordingsAllowed: boolean): CallContext => ({ customers, syndicusPhones: [], createdAt: mailCtx.index.createdAt, ownLines: new Set(["+3289123456"]), recordingsAllowed });
+  const ctx = (recordingsAllowed: boolean): CallContext => ({ customers, syndicusPhones: [], mappings, ownLines: new Set(["+3289123456"]), recordingsAllowed });
   const tel = () => source({ provider: "telavox", account: "+3289123456", folder: "calls", cursor: "2026-12-18" });
   const rec = (id: string, phone: string, key?: string) => ({ callId: id, isoDateTime: "2026-12-19T09:00:00Z", duration: 30, phoneNumber: phone, ...(key ? { recordedCallKey: key } : {}) });
   const fetcher = (byType: Record<string, unknown[]>) => vi.fn().mockImplementation(async (path: string) => json(byType[new URL(`https://x${path}`).searchParams.get("callType") ?? ""] ?? []));
@@ -149,5 +157,91 @@ describe("Telavox-gesprekken synchroniseren", () => {
     const m = memoryStore(); const f = fetcher({});
     await syncTelavoxCalls(tel(), ctx(true), f, m.store, deps);
     expect(f.mock.calls.every((c) => /^\/v1\/extensions\/users\/me\/calls\/history\?/.test(c[0]))).toBe(true);
+  });
+});
+
+describe("alleen via een bevestigd contactgegeven", () => {
+  it("koppelt geen adres dat alleen op de klantfiche staat, niets van vóór de bevestiging, en geeft de vaste berichtsleutel door", async () => {
+    const m = memoryStore();
+    const late = buildMappingIndex([...mappingRows.filter((r) => r.id !== "mb"), mapping("mb", "b", "email", "bert@example.be", "2026-12-16T00:00:00Z")]);
+    const fetchGraph = vi.fn().mockResolvedValue(json({ value: [{ ...msg("m1", "anna@example.be"), internetMessageId: "<ABC@klant.test>" }, msg("m2", "onbevestigd@example.be"), msg("m3", "bert@example.be")], "@odata.deltaLink": link("delta", "end") }));
+    const r = await syncOutlookFolder(source(), { ...mailCtx, mappings: late }, fetchGraph, m.store, deps);
+    expect(r).toMatchObject({ ok: true, seen: 3, linked: 1, skipped: 2 });
+    expect([...m.events.keys()]).toEqual(["m1"]);
+    expect(m.events.get("m1")).toMatchObject({ mapping_id: "ma", dedupe_key: "mail:<abc@klant.test>" });
+  });
+  it("telt een bij het bewaren alsnog geweigerde koppeling als overgeslagen", async () => {
+    const m = memoryStore();
+    m.store.commit = async (_id, input) => ({ inserted: 0, duplicates: 0, rejected: input.events.length });
+    const r = await syncOutlookFolder(source(), mailCtx, vi.fn().mockResolvedValue(json({ value: [msg("m1", "anna@example.be")], "@odata.deltaLink": link("delta", "end") })), m.store, deps);
+    expect(r).toMatchObject({ ok: true, linked: 0, skipped: 1 });
+  });
+});
+
+describe("geplande controle per bedrijf", () => {
+  const TEL = { id: "tel", provider: "telavox", account: "+3289123456", folder: "calls", verified_at: "2026-12-10T08:00:00Z", identity_e164: "+3289123456", identity_verified_at: "2026-12-10T08:00:00Z", credential_fingerprint: "f".repeat(64), cursor: "2026-12-18", last_success_at: null, next_attempt_at: null, backfill_from: null, backfill_done_at: null };
+  const SETTINGS = { sync_enabled: true, mail_allowlist: [], retention_days: 365, telavox_line_e164: "+3289123456", telavox_line_confirmed_at: "2026-12-01T00:00:00Z", recording_policy_confirmed_at: null };
+  function fakeDb(o: { settings: unknown; sources?: unknown[]; mappingRows?: unknown[] }) {
+    const reads: string[] = [], rpcs: { name: string; args: Record<string, unknown> }[] = [];
+    const rows: Record<string, unknown[]> = { communication_sources: o.sources ?? [], customers, customer_contact_mappings: o.mappingRows ?? mappingRows, syndici: [] };
+    const from = (table: string) => {
+      reads.push(table);
+      const b: Record<string, unknown> = {};
+      for (const k of ["select", "order", "range"]) b[k] = () => b;
+      b["maybeSingle"] = async () => ({ data: o.settings, error: null });
+      b["then"] = (r: (v: unknown) => unknown) => Promise.resolve({ data: rows[table] ?? [], error: null }).then(r);
+      return b;
+    };
+    const rpc = async (name: string, args: Record<string, unknown>) => { rpcs.push({ name, args }); return { data: name === "communication_retention_purge" ? 0 : { inserted: 0, duplicates: 0, rejected: 0 }, error: null }; };
+    return { db: { from, rpc } as unknown as Db, reads, rpcs };
+  }
+  beforeEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.stubEnv("TELAVOX_CAPI_TOKEN", "test-only"); gateMock.isHomeTenant.mockResolvedValue(true); });
+
+  it("doet niets voor een bedrijf zonder beleid of met automatisch koppelen uit: geen bronnen, geen klanten, geen aanbieder", async () => {
+    const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+    for (const settings of [null, { ...SETTINGS, sync_enabled: false, retention_days: null }]) {
+      const f = fakeDb({ settings, sources: [TEL] });
+      expect(await runCommunicationSync(f.db, "t1", deps)).toEqual({ tenantId: "t1", ran: 0, ok: 0, failed: 0, blocked: 0, linked: 0, purged: 0 });
+      expect(f.reads).toEqual(["communication_sync_settings"]); expect(f.rpcs).toEqual([]);
+    }
+    expect(fetchMock).not.toHaveBeenCalled(); expect(gateMock.telavoxGate).not.toHaveBeenCalled();
+  });
+  it("vraagt geen enkele aanbieder iets zolang er geen bevestigd contactgegeven is", async () => {
+    const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+    const f = fakeDb({ settings: SETTINGS, sources: [TEL], mappingRows: [] });
+    expect(await runCommunicationSync(f.db, "t1", deps)).toMatchObject({ ran: 0, blocked: 1 });
+    expect(fetchMock).not.toHaveBeenCalled(); expect(gateMock.telavoxGate).not.toHaveBeenCalled();
+  });
+  it("slaat een Telavox-bron zonder bewezen lijn of zonder sleutel over zonder ze aan te spreken", async () => {
+    const f = fakeDb({ settings: SETTINGS, sources: [{ ...TEL, identity_verified_at: null }] });
+    expect(await runCommunicationSync(f.db, "t1", deps)).toMatchObject({ ran: 0, blocked: 1 });
+    vi.stubEnv("TELAVOX_CAPI_TOKEN", "");
+    expect(await runCommunicationSync(fakeDb({ settings: SETTINGS, sources: [TEL] }).db, "t1", deps)).toMatchObject({ ran: 0, blocked: 1 });
+    expect(gateMock.telavoxGate).not.toHaveBeenCalled();
+  });
+  it("bewijst de lijn opnieuw vóór elke gespreksopvraging en trekt de controle in als dat bewijs niet meer klopt", async () => {
+    const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+    for (const code of ["telavox_identity_unproven", "telavox_credential_changed", "telavox_line_mismatch"]) {
+      gateMock.telavoxGate.mockResolvedValueOnce({ ok: false, code, revoke: true });
+      const f = fakeDb({ settings: SETTINGS, sources: [TEL] });
+      expect(await runCommunicationSync(f.db, "t1", deps)).toMatchObject({ ran: 1, failed: 1, ok: 0, linked: 0 });
+      expect(gateMock.telavoxGate).toHaveBeenLastCalledWith({ line: "+3289123456", stored: expect.objectContaining({ identity_e164: "+3289123456", credential_fingerprint: "f".repeat(64) }) });
+      expect(f.rpcs.filter((r) => r.name !== "communication_retention_purge")).toEqual([{ name: "communication_source_unverify", args: { p_source: "tel", p_code: code } }]);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("leest gesprekken alleen via de toegang die de poort na het bewijs teruggeeft", async () => {
+    const viaGate = vi.fn().mockImplementation(async () => json([])); const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
+    gateMock.telavoxGate.mockResolvedValue({ ok: true, fetch: viaGate, identity: { e164: "+3289123456", method: "test" }, fingerprint: "f".repeat(64) });
+    const f = fakeDb({ settings: SETTINGS, sources: [TEL] });
+    expect(await runCommunicationSync(f.db, "t1", deps)).toMatchObject({ ran: 1, ok: 1 });
+    expect(viaGate).toHaveBeenCalledTimes(3); expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("gebruikt de sleutel van het eerste bedrijf nooit voor een ander bedrijf", async () => {
+    gateMock.isHomeTenant.mockResolvedValue(false);
+    const f = fakeDb({ settings: SETTINGS, sources: [TEL] });
+    expect(await runCommunicationSync(f.db, "t2", deps)).toMatchObject({ ran: 1, failed: 1 });
+    expect(gateMock.telavoxGate).not.toHaveBeenCalled();
+    expect(f.rpcs.some((r) => r.name === "communication_sync_fail" && r.args["p_code"] === "home_only")).toBe(true);
   });
 });

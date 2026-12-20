@@ -1597,6 +1597,20 @@
       "when": 1797783274057,
       "tag": "0227_communication_source_blockers_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 228,
+      "version": "7",
+      "when": 1797784907986,
+      "tag": "0228_communication_trusted_contacts_and_recording_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1797785760611,
+      "tag": "0229_communication_explicit_grants",
+      "breakpoints": true
     }
   ]
 }
