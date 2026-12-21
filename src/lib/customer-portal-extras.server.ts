@@ -12,6 +12,7 @@ type Db = any;
 export type PortalEventKind =
   | "login"
   | "login_mail"
+  | "invitation"
   | "appointment"
   | "appointment_cancel"
   | "quote_approved"
@@ -519,4 +520,172 @@ export async function verifyRioryAdmin(accessToken: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+
+// ---------------------------------------------------------------- invitations
+
+export type PortalInviteKind = "klant" | "werven";
+
+export type PortalInviteCandidate = {
+  email: string;
+  name: string;
+  customers: number;
+  /** "klant": has work orders/invoices; "werven": only projects (werven, VME buildings). */
+  kind: PortalInviteKind;
+  allowed: boolean;
+  invitedAt: string | null;
+  lastLoginAt: string | null;
+};
+
+async function fetchAll<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await q(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+/**
+ * Who can be invited: the own e-mail of a customer file (not a billing address, not a Riory
+ * mailbox) that has work orders or werven. One line per e-mail address, however many files.
+ */
+export async function portalInviteCandidates(db: Db): Promise<PortalInviteCandidate[]> {
+  const { portalEmailAllowed } = await import("./customer-portal");
+  const customers = await fetchAll<{ id: string; name: string; email: string | null }>((a, b) =>
+    db.from("customers").select("id, name, email").not("email", "is", null).range(a, b),
+  );
+  const woCustomers = new Set(
+    (
+      await fetchAll<{ customer_id: string | null }>((a, b) =>
+        db.from("work_orders").select("customer_id").not("customer_id", "is", null).range(a, b),
+      )
+    ).map((r) => r.customer_id),
+  );
+  const projectCustomers = new Set(
+    (
+      await fetchAll<{ customer_id: string | null }>((a, b) =>
+        db.from("customer_projects").select("customer_id").range(a, b),
+      )
+    ).map((r) => r.customer_id),
+  );
+  const byEmail = new Map<string, { name: string; ids: string[]; work: boolean; werven: boolean }>();
+  for (const c of customers) {
+    const email = (c.email ?? "").trim().toLowerCase();
+    // Riory's own mailboxes only when they are deliberately in the portal test group.
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) continue;
+    if (email.endsWith("@riory.be") && !portalEmailAllowed(email)) continue;
+    const work = woCustomers.has(c.id);
+    const werven = projectCustomers.has(c.id);
+    if (!work && !werven) continue;
+    const cur = byEmail.get(email) ?? { name: c.name, ids: [], work: false, werven: false };
+    cur.ids.push(c.id);
+    cur.work ||= work;
+    cur.werven ||= werven;
+    byEmail.set(email, cur);
+  }
+  const invites = await fetchAll<{ email: string; created_at: string }>((a, b) =>
+    db.from("portal_events").select("email, created_at").eq("kind", "invitation").order("created_at").range(a, b),
+  );
+  const invited = new Map(invites.map((r) => [r.email.toLowerCase(), r.created_at]));
+  const accounts = await fetchAll<{ email: string; last_login_at: string | null }>((a, b) =>
+    db.from("customer_portal_accounts").select("email, last_login_at").range(a, b),
+  );
+  const login = new Map<string, string | null>();
+  for (const r of accounts) {
+    const k = r.email.toLowerCase();
+    if (!login.get(k)) login.set(k, r.last_login_at);
+  }
+  return [...byEmail.entries()]
+    .map(([email, v]) => ({
+      email,
+      name: v.name,
+      customers: v.ids.length,
+      kind: (v.work ? "klant" : "werven") as PortalInviteKind,
+      allowed: portalEmailAllowed(email),
+      invitedAt: invited.get(email) ?? null,
+      lastLoginAt: login.get(email) ?? null,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "nl"));
+}
+
+export function portalInviteMail(kind: PortalInviteKind, email: string): { subject: string; text: string } {
+  const link = `https://www.riory.be/klantportaal?email=${encodeURIComponent(email)}`;
+  const login = [
+    "Inloggen is eenvoudig, u hebt geen wachtwoord nodig. Klik op de knop hieronder en daarna op \"Stuur mij een inloglink\". Uw e-mailadres staat al ingevuld.",
+    "",
+    link,
+    "",
+    `Uw klantenportaal is gekoppeld aan dit e-mailadres: ${email}`,
+    "",
+    "Vragen? Antwoord gewoon op deze mail of bel ons op 0472 50 28 14.",
+    "",
+    "Met vriendelijke groet,",
+    "Het Riory-team",
+  ];
+  if (kind === "werven")
+    return {
+      subject: "Plan uw interventies per werf in het Riory-klantenportaal",
+      text: [
+        "Beste,",
+        "",
+        "Vanaf nu vraagt u een interventie bij Riory aan via uw persoonlijke klantenportaal. U ziet er al uw werven en gebouwen (VME's) op één plek.",
+        "",
+        "✓ Kies de werf of VME en beschrijf kort het probleem",
+        "✓ Voeg foto's toe en geef een contactpersoon ter plaatse op",
+        "✓ Kies een dag, of duid aan dat het dringend is",
+        "✓ Volg nadien uw werkbonnen en facturen per werf",
+        "",
+        ...login,
+      ].join("\n"),
+    };
+  return {
+    subject: "Uw persoonlijk klantenportaal bij Riory",
+    text: [
+      "Beste klant,",
+      "",
+      "Vanaf nu volgt u alles bij Riory online op in uw persoonlijk klantenportaal.",
+      "",
+      "✓ Uw werkbonnen en facturen bekijken en downloaden",
+      "✓ Offertes nakijken en goedkeuren",
+      "✓ Een nieuwe afspraak aanvragen, ook dringend",
+      "✓ Foto's en documenten van uw interventies terugvinden",
+      "",
+      ...login,
+    ].join("\n"),
+  };
+}
+
+/** Max invitations per call; the admin screen sends larger selections in batches. */
+export const PORTAL_INVITE_BATCH = 20;
+
+export async function sendPortalInvites(
+  db: Db,
+  emails: string[],
+): Promise<{ email: string; status: "sent" | "skipped" | "failed"; reason?: string }[]> {
+  const { sendViaRioryMailbox } = await import("./customer-portal.server");
+  const candidates = new Map((await portalInviteCandidates(db)).map((c) => [c.email, c]));
+  const out: { email: string; status: "sent" | "skipped" | "failed"; reason?: string }[] = [];
+  for (const raw of emails.slice(0, PORTAL_INVITE_BATCH)) {
+    const email = raw.trim().toLowerCase();
+    const c = candidates.get(email);
+    if (!c) {
+      out.push({ email, status: "skipped", reason: "geen klant met werkbonnen of werven" });
+      continue;
+    }
+    if (!c.allowed) {
+      out.push({ email, status: "skipped", reason: "portaal nog niet open voor dit adres" });
+      continue;
+    }
+    const mail = portalInviteMail(c.kind, email);
+    const ok = await sendViaRioryMailbox(db, email, mail.subject, mail.text).catch(() => false);
+    if (ok) {
+      await logPortalEvent(db, { kind: "invitation", email, meta: { variant: c.kind } });
+      out.push({ email, status: "sent" });
+    } else out.push({ email, status: "failed", reason: "mail niet verzonden" });
+  }
+  return out;
 }

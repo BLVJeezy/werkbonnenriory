@@ -217,14 +217,41 @@ export const Route = createFileRoute("/api/public/portal/$action")({
         }
 
         // Riory admin (www.riory.be/admin): checked against riory.be's own login, never a portal token.
-        if (params.action === "admin-stats" || params.action === "admin-automations") {
-          const { verifyRioryAdmin, portalAdminStats, savePortalAutomations } = await import(
-            "@/lib/customer-portal-extras.server"
-          );
+        if (
+          params.action === "admin-stats" ||
+          params.action === "admin-automations" ||
+          params.action === "admin-invites" ||
+          params.action === "admin-invite"
+        ) {
+          const {
+            verifyRioryAdmin,
+            portalAdminStats,
+            savePortalAutomations,
+            portalInviteCandidates,
+            portalInviteMail,
+            sendPortalInvites,
+            PORTAL_INVITE_BATCH,
+          } = await import("@/lib/customer-portal-extras.server");
           const adminToken = request.headers.get("Authorization")?.match(/^Bearer (\S{20,4096})$/)?.[1];
           if (!adminToken || adminToken.startsWith("rp1.") || !(await verifyRioryAdmin(adminToken)))
             return reply({ error: "Alleen voor beheerders." }, 403);
           if (params.action === "admin-stats") return reply(await portalAdminStats(supabaseAdmin));
+          if (params.action === "admin-invites")
+            return reply({
+              candidates: await portalInviteCandidates(supabaseAdmin),
+              batch: PORTAL_INVITE_BATCH,
+              preview: {
+                klant: portalInviteMail("klant", "klant@voorbeeld.be"),
+                werven: portalInviteMail("werven", "syndicus@voorbeeld.be"),
+              },
+            });
+          if (params.action === "admin-invite") {
+            const parsed = z
+              .object({ emails: z.array(z.string().email()).min(1).max(PORTAL_INVITE_BATCH) })
+              .safeParse(body);
+            if (!parsed.success) return reply({ error: "Ongeldige selectie." }, 400);
+            return reply({ results: await sendPortalInvites(supabaseAdmin, parsed.data.emails) });
+          }
           const parsed = z
             .object({
               appointment_reminder: z.boolean(),
