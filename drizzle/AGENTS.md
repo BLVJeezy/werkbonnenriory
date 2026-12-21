@@ -1,0 +1,1 @@
+- RLS policies wrap row-independent calls as `(select f())` and finance tables use `company_id IN (select my_company_ids())` instead of per-row `owns_company`, so list reads evaluate access once per request; `policy-speed.db.test.ts` proves access is unchanged.
