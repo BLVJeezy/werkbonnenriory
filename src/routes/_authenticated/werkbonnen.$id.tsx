@@ -269,7 +269,6 @@ function Detail() {
             {locked && wo.email && (
               <Button variant="outline" size="sm" onClick={mailNaarKlant}>Mail naar klant</Button>
             )}
-            {isAdmin && locked && <ReassignCustomer wo={{ ...wo, vat_rate: Number(wo.vat_rate) }} onDone={() => { refresh(); qc.invalidateQueries({ queryKey: ["work_orders"] }); }} />}
             {isAdmin && locked && (
             <Button variant="outline" onClick={() => confirm("Je kunt deze werkbon als admin gewoon aanpassen zonder heropenen.\n\nToch heropenen? Dan wordt de handtekening definitief gewist en moet de klant opnieuw aftekenen.") && update({ status: wo.technician_id ? "toegewezen" : "nieuw", signature: null, signed_name: null, signed_at: null })}>
               Heropenen (wist handtekening)
@@ -377,7 +376,15 @@ function Detail() {
       <div className="relative pt-12"><TaskActions id={id} address={destinationAddress(wo)} phone={perms.showContact ? wo.phone : null} contactPhone={wo.site_contact_phone} contactName={wo.site_contact_name} runningEntryId={running?.id ?? null} showTimer={false} manualTime={!!techs.find((t) => t.id === wo.technician_id)?.manual_time_entry} noAnswerAt={wo.no_answer_at} /></div>
 
       <section className="grid gap-4 rounded-xl border border-border/90 bg-card p-4 shadow-xs sm:grid-cols-2 sm:p-5">
-        <Field label="Klant" value={wo.customer_name} disabled={infoLocked} onSave={(v) => update({ customer_name: v })} />
+        <div className="min-w-0 space-y-2">
+          <Field label="Klant" value={wo.customer_name} disabled={infoLocked} onSave={(v) => update({ customer_name: v })} />
+          {isAdmin && <ReassignCustomer wo={{ ...wo, vat_rate: Number(wo.vat_rate) }} onDone={() => {
+            refresh();
+            qc.invalidateQueries({ queryKey: ["invoices"] });
+            qc.invalidateQueries({ queryKey: ["quotes"] });
+            qc.invalidateQueries({ queryKey: ["customer_projects"] });
+          }} />}
+        </div>
         <Field label="Project" value={wo.project_name ?? ""} disabled={infoLocked} onSave={(v) => update({ project_name: v.trim() || null })} />
         {(isAdmin || perms.showContact) && <Field label="Btw-nummer klant" value={wo.vat_number ?? ""} disabled={infoLocked} onSave={(v) => update(workOrderVatNumberPatch(v, Number(wo.vat_rate), { postalCode: wo.postal_code, vrijBeroep: data?.vrijBeroep }))} />}
         {isAdmin ? (
