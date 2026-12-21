@@ -274,6 +274,13 @@ export const Route = createFileRoute("/api/public/portal/$action")({
         const email = claims.email;
 
         try {
+          if (params.action === "password") {
+            const parsed = z.object({ password: z.string().min(1).max(200) }).safeParse(body);
+            if (!parsed.success) return reply({ error: "Ongeldig wachtwoord." }, 400);
+            return reply(
+              await portal.setOwnPortalPassword(supabaseAdmin, claims.uid, claims.email, parsed.data.password),
+            );
+          }
           if (params.action === "overview") {
             return reply(await portal.buildPortalOverview(supabaseAdmin, userId, email));
           }

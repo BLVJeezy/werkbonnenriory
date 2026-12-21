@@ -1222,7 +1222,44 @@ export async function exchangePortalLoginToken(db: Db, tokenHash: string) {
   if (!userId || !email) return null;
   await resolvePortalAccess(db, userId, email); // throws when this login has no portal access
   await logLogin(db, userId, email, "link");
-  return signPortalToken({ uid: userId, email }, key);
+  // First visit through a link: the customer chooses a password right away, so later logins
+  // work with e-mail + password too. Staff logins keep their own (werkbonnen) password.
+  const needsPassword = await portalNeedsPassword(db, userId);
+  return { ...(await signPortalToken({ uid: userId, email }, key)), needsPassword };
+}
+
+/** True when a customer login never chose a portal password (and is not a Riory staff login). */
+async function portalNeedsPassword(db: Db, userId: string): Promise<boolean> {
+  if (await isInternalUser(db, userId)) return false;
+  const { data: u } = await db.auth.admin.getUserById(userId);
+  if (u?.user?.app_metadata?.portal_password_set) return false;
+  // Older accounts: a password login or a set password before this flag existed.
+  const { data } = await db
+    .from("portal_events")
+    .select("id")
+    .eq("kind", "login")
+    .eq("user_id", userId)
+    .in("meta->>via", ["wachtwoord", "nieuw wachtwoord"])
+    .limit(1);
+  return !(data ?? []).length;
+}
+
+/** A logged-in customer chooses a password (first login through a link). Never for staff logins. */
+export async function setOwnPortalPassword(db: Db, userId: string, claimsEmail: unknown, password: string) {
+  const { validPortalPassword } = await import("./customer-portal");
+  if (!validPortalPassword(password))
+    throw new Error("Kies een wachtwoord van minstens 8 tekens met een letter en een cijfer.");
+  const access = await resolvePortalAccess(db, userId, claimsEmail);
+  if (await isInternalUser(db, userId))
+    throw new Error("Dit account gebruikt het wachtwoord van de werkbonnen-app.");
+  const { data: u } = await db.auth.admin.getUserById(userId);
+  const { error } = await db.auth.admin.updateUserById(userId, {
+    password,
+    app_metadata: { ...(u?.user?.app_metadata ?? {}), portal_pw_fail: [], portal_password_set: true },
+  });
+  if (error) throw new Error("Wachtwoord instellen mislukt. Probeer opnieuw.");
+  await logLogin(db, userId, access.email, "nieuw wachtwoord");
+  return { ok: true };
 }
 
 /** Verify a portal token from the Authorization header. */
@@ -1675,10 +1712,13 @@ export async function setPortalPassword(db: Db, tokenHash: string, password: str
   const email = session?.user?.email;
   if (!userId || !email) return null;
   await resolvePortalAccess(db, userId, email); // only portal customers, never staff
+  // A Riory staff login (admin-granted portal access) keeps its werkbonnen password.
+  if (await isInternalUser(db, userId))
+    throw new Error("Dit account gebruikt het wachtwoord van de werkbonnen-app. Wijzig het daar.");
   const { data: u } = await db.auth.admin.getUserById(userId);
   const { error } = await db.auth.admin.updateUserById(userId, {
     password,
-    app_metadata: { ...(u?.user?.app_metadata ?? {}), portal_pw_fail: [] },
+    app_metadata: { ...(u?.user?.app_metadata ?? {}), portal_pw_fail: [], portal_password_set: true },
   });
   if (error) throw new Error("Wachtwoord instellen mislukt. Probeer opnieuw.");
   await logLogin(db, userId, email, "nieuw wachtwoord");

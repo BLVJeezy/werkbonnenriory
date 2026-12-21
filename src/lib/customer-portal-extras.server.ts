@@ -555,9 +555,16 @@ async function fetchAll<T>(q: (from: number, to: number) => PromiseLike<{ data: 
  */
 export async function portalInviteCandidates(db: Db): Promise<PortalInviteCandidate[]> {
   const { portalEmailAllowed } = await import("./customer-portal");
-  const customers = await fetchAll<{ id: string; name: string; email: string | null }>((a, b) =>
-    db.from("customers").select("id, name, email").not("email", "is", null).range(a, b),
+  const rows = await fetchAll<{ id: string; name: string; email: string | null; billing_email: string | null }>(
+    (a, b) => db.from("customers").select("id, name, email, billing_email").range(a, b),
   );
+  // Own e-mail of each file; a billing address only when it is deliberately in the test group.
+  const customers = rows.flatMap((c) => [
+    ...(c.email ? [{ id: c.id, name: c.name, email: c.email }] : []),
+    ...(c.billing_email && portalEmailAllowed(c.billing_email.trim().toLowerCase())
+      ? [{ id: c.id, name: c.name, email: c.billing_email }]
+      : []),
+  ]);
   const woCustomers = new Set(
     (
       await fetchAll<{ customer_id: string | null }>((a, b) =>
@@ -605,7 +612,7 @@ export async function portalInviteCandidates(db: Db): Promise<PortalInviteCandid
       email,
       name: v.name,
       customers: v.ids.length,
-      kind: (v.work ? "klant" : "werven") as PortalInviteKind,
+      kind: (v.werven && !v.work ? "werven" : "klant") as PortalInviteKind,
       allowed: portalEmailAllowed(email),
       invitedAt: invited.get(email) ?? null,
       lastLoginAt: login.get(email) ?? null,
