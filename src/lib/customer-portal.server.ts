@@ -556,7 +556,7 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
     db
       .from("customers")
       .select(
-        "id, name, street, house_number, postal_code, city, phone, email, billing_email, vat_number, customer_number",
+        "id, name, street, house_number, postal_code, city, phone, email, billing_email, vat_number, customer_number, contacts",
       )
       .in(
         "id",
@@ -602,8 +602,11 @@ export async function buildPortalOverview(db: Db, userId: string, claimsEmail: u
     if (list.length < 10 && changes.length) list.push({ created_at: r.created_at, changes });
     history.set(r.customer_id, list);
   }
-  const withChange = ordered.map((c: { id: string }) => ({
+  const { parseContacts } = await import("./customer-contacts");
+  const withChange = ordered.map((c: { id: string; contacts?: unknown }) => ({
     ...c,
+    // Contact persons on site saved for this customer (VME building, school, site).
+    contacts: parseContacts(c.contacts),
     profile_updated_at: lastChange.get(c.id) ?? null,
     profile_history: history.get(c.id) ?? [],
   }));
@@ -818,6 +821,10 @@ export type PortalAppointmentRequest = {
   worksitePostalCode?: string | undefined;
   worksiteCity?: string | undefined;
   projectName?: string | undefined;
+  /** Contact person on site; with saveContact it is added to the customer's saved contacts. */
+  siteContactName?: string | undefined;
+  siteContactPhone?: string | undefined;
+  saveContact?: boolean | undefined;
   /** A werf/project of one of the customer's records; its address becomes the work address. */
   projectId?: string | undefined;
   customerId?: string | undefined;
@@ -885,7 +892,7 @@ export async function createPortalAppointment(
   const { data: customer, error: custErr } = await db
     .from("customers")
     .select(
-      "id, name, street, house_number, postal_code, city, phone, email, billing_email, default_vat_rate, branch_id",
+      "id, name, street, house_number, postal_code, city, phone, email, billing_email, default_vat_rate, branch_id, contacts",
     )
     .eq("id", customerId)
     .single();
@@ -921,6 +928,8 @@ export async function createPortalAppointment(
       use_site_address: !!data.worksiteDifferent || projectSite,
       project_id: project?.id ?? null,
       project_name: project?.name ?? (data.projectName?.trim() || null),
+      site_contact_name: data.siteContactName?.trim() || null,
+      site_contact_phone: data.siteContactPhone?.trim() || null,
       activity_id: activityId,
       description: buildPortalAppointmentDescription({
         description: service ? `Dienst: ${service.label}\n${data.description}` : data.description,
@@ -960,6 +969,17 @@ export async function createPortalAppointment(
       console.error("portal photo", e);
     }
   }
+  // "Onthouden": the contact person joins the customer's saved contacts, so the portal and the
+  // office (new task dialog) can pick it next time. Only for the customer's own file.
+  const contactName = data.siteContactName?.trim() ?? "";
+  const contactPhone = data.siteContactPhone?.trim() ?? "";
+  if (data.saveContact && ownsCustomer && (contactName || contactPhone)) {
+    const { parseContacts, upsertContact } = await import("./customer-contacts");
+    const current = parseContacts((customer as { contacts?: unknown }).contacts);
+    const next = upsertContact(current, { name: contactName, phone: contactPhone, role: "" });
+    const { error: contactErr } = await db.from("customers").update({ contacts: next }).eq("id", customer.id);
+    if (contactErr) console.error("portal save contact", contactErr.message);
+  }
   const { logPortalEvent } = await import("./customer-portal-extras.server");
   await logPortalEvent(db, {
     kind: "appointment",
@@ -985,6 +1005,9 @@ export async function createPortalAppointment(
     `E-mail: ${access.email}`,
     `Telefoon: ${data.contactPhone?.trim() || (ownsCustomer ? customer.phone : null) || "—"}`,
     `Werkadres: ${site.filter(Boolean).join(" ") || "—"}`,
+    contactName || contactPhone
+      ? `Contactpersoon ter plaatse: ${[contactName, contactPhone].filter(Boolean).join(" · ")}`
+      : "",
     project?.name || data.projectName?.trim() ? `Werf / gebouw: ${project?.name ?? data.projectName?.trim()}` : "",
     service ? `Dienst: ${service.label}` : "",
     data.preferredWindow ? `Voorkeur: ${data.preferredWindow}` : "",

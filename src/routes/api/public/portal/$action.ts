@@ -41,6 +41,9 @@ const appointmentInput = z.object({
   worksiteCity: z.string().trim().max(80).optional(),
   projectName: z.string().trim().max(120).optional(),
   projectId: z.string().uuid().optional(),
+  siteContactName: z.string().trim().max(80).optional(),
+  siteContactPhone: z.string().trim().max(40).optional(),
+  saveContact: z.boolean().optional(),
   customerId: z.string().uuid().optional(),
   service: z.string().max(40).optional(),
   photos: z
