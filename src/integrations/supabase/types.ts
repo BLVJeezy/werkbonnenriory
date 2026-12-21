@@ -8576,6 +8576,7 @@ export type Database = {
         Returns: number
       }
       login_email: { Args: { p_name: string }; Returns: string }
+      my_company_ids: { Args: Record<PropertyKey, never>; Returns: string[] }
       my_crew_sees_signed: {
         Args: Record<PropertyKey, never>
         Returns: boolean
