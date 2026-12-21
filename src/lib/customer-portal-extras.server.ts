@@ -580,7 +580,8 @@ export async function portalInviteCandidates(db: Db): Promise<PortalInviteCandid
     if (email.endsWith("@riory.be") && !portalEmailAllowed(email)) continue;
     const work = woCustomers.has(c.id);
     const werven = projectCustomers.has(c.id);
-    if (!work && !werven) continue;
+    // Test-group addresses can always be invited, also without work orders or werven.
+    if (!work && !werven && !portalEmailAllowed(email)) continue;
     const cur = byEmail.get(email) ?? { name: c.name, ids: [], work: false, werven: false };
     cur.ids.push(c.id);
     cur.work ||= work;
