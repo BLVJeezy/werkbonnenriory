@@ -115,6 +115,7 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 
 ## Mailadressen per bedrijf invullen (10 dec 2026)
 - [x] Instellingen → Mailboxen: elk ander bedrijf dan Riory vult per onderdeel (facturatie, afspraken, algemeen) zijn eigen adres in en koppelt daarna; leeg = bedrijfsmailadres. Riory houdt zijn vaste adressen. In het scherm nagekeken met een tijdelijke testbeheerder (vakken, weigering Riory-adres); een echt adres bewaren en koppelen niet uitgevoerd.
+- [ ] info@bijzinspiratie.be koppelen bij Zinspiratie — wacht op de eigenaar: de app herkent Zinspiratie en het adres correct, maar de Microsoft-appregistratie is beperkt tot de Riory-tenant. Zet in Microsoft Entra 'Accounts in any organizational directory' aan en wijzig bij de Microsoft Outlook App User Connector de Directory (tenant) ID van de Riory-GUID naar `common`; geen appaanpassing of bestaande mailboxwijziging nodig.
 
 ## Versturen naar boekhouder zonder Boekhouding
 - [x] Documentpakket losgemaakt van boekhoudcontrole en Excel; eigen mailbox voor alle verzendwegen.
