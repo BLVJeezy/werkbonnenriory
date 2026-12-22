@@ -1,4 +1,4 @@
-export type ProductLine = { name: string; quantity: number; amount: number; source?: "app" | "simpla"; date?: string; invoiceNumber?: string; sourceProductId?: string };
+export type ProductLine = { name: string; quantity: number; amount: number; source?: "app" | "simpla"; date?: string; invoiceNumber?: string; sourceProductId?: string; productId?: string };
 export type ProductGroup = { key: string; label: string; match: (name: string) => boolean };
 
 const n = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -28,4 +28,37 @@ export function productRevenue(lines: ProductLine[], groups = PRODUCT_GROUPS) {
 export function visibleProductGroups(raw: unknown): ProductGroup[] {
   if (!Array.isArray(raw)) return PRODUCT_GROUPS;
   return PRODUCT_GROUPS.filter((group) => raw.includes(group.key));
+}
+
+export type DashboardProduct = { id: string; name: string };
+const productName = (value: string) => n(value.split(/\r?\n/)[0] ?? "").trim().replace(/\s+/g, " ");
+
+/** Old snapshots have no catalogue ID: accept only an exact, unambiguous product name. */
+export function linkedDashboardProduct(line: Pick<ProductLine, "name" | "productId">, products: DashboardProduct[]) {
+  if (line.productId) return products.find(p => p.id === line.productId);
+  const matches = products.filter(p => productName(p.name) === productName(line.name));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Keep Riory's existing groups, but only where its own catalogue actually contains those products. */
+export function companyProductGroups(products: DashboardProduct[], home: boolean): ProductGroup[] {
+  const legacy = home ? PRODUCT_GROUPS.filter(g => products.some(p => g.match(p.name))) : [];
+  return [...legacy, ...products.filter(p => !legacy.some(g => g.match(p.name))).map(p => ({
+    key: p.id, label: p.name, match: (name: string) => linkedDashboardProduct({ name }, products)?.id === p.id,
+  }))];
+}
+
+export function linkedProductLines(lines: ProductLine[], products: DashboardProduct[]): ProductLine[] {
+  return lines.flatMap(line => {
+    const product = linkedDashboardProduct(line, products);
+    return product ? [{ ...line, name: product.name, productId: product.id }] : [];
+  });
+}
+
+/** An inherited selection of obsolete Riory keys must not hide another company's own products. */
+export function visibleCompanyProductGroups(groups: ProductGroup[], raw: unknown): ProductGroup[] {
+  if (!Array.isArray(raw)) return groups;
+  if (raw.length === 0) return [];
+  const selected = groups.filter(g => raw.includes(g.key));
+  return selected.length ? selected : groups;
 }

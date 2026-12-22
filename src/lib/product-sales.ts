@@ -15,7 +15,8 @@ export function appProductLines(documents: SaleDocument[], from: string, to: str
       const amount = Number(line["amount"] ?? quantity * Number(line["unitPrice"] ?? 0));
       if (!Number.isFinite(quantity) || !Number.isFinite(amount)) throw new Error(`Ongeldig bedrag op factuur ${doc.number}`);
       const credit = doc.kind === "creditnota";
-      return [{ name: String(line["description"] ?? ""), quantity: credit ? -Math.abs(quantity) : quantity, amount: credit ? -Math.abs(amount) : amount, source: "app" as const, date: doc.issue_date, invoiceNumber: doc.number }];
+      const productId = line["productId"] ?? line["product_id"];
+      return [{ name: String(line["description"] ?? ""), quantity: credit ? -Math.abs(quantity) : quantity, amount: credit ? -Math.abs(amount) : amount, source: "app" as const, date: doc.issue_date, invoiceNumber: doc.number, ...(typeof productId === "string" && productId ? { productId } : {}) }];
     });
   });
 }

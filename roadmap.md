@@ -150,3 +150,7 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [ ] Telavox: geblokkeerd tot Telavox een gedocumenteerde manier biedt om te bewijzen bij welke lijn de sleutel hoort — wacht op Telavox/de eigenaar.
 - [ ] Ingebruikname (mailboxen nakijken, beleid, adressen bevestigen, controleren, aanzetten) — wacht op accepteren, publiceren en de eigenaar.
 - [ ] Echte Outlook-controle is nooit uitgevoerd — kan pas na ingebruikname.
+
+## Dashboardproducten per bedrijf
+- [x] Eigen productlijst gebruiken voor omzetkaarten en topproducten; alleen Riory leest historische Simpla-omzet. Verouderde Riory-keuzes verbergen geen bedrijfsproducten meer.
+- [x] 36 gerichte tests geslaagd; omzetkaarten en topproducten in de browser gecontroleerd voor twee fictieve bedrijven met eigen producten en expliciete bedrijfsfilters. Geen echte facturen of instellingen gewijzigd.

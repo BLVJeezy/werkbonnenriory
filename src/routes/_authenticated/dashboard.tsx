@@ -17,7 +17,8 @@ import { addDays, format, parseISO } from "date-fns";
 import { computeTotals } from "@/lib/billing";
 import { totalSeconds } from "@/lib/time";
 import { productRevenue, type ProductLine } from "@/lib/product-revenue";
-import { PRODUCT_GROUPS, visibleProductGroups } from "@/lib/product-revenue";
+import { linkedDashboardProduct, linkedProductLines, visibleCompanyProductGroups } from "@/lib/product-revenue";
+import { useDashboardProducts } from "@/lib/use-dashboard-products";
 import { toast } from "sonner";
 import { appProductLines } from "@/lib/product-sales";
 import { fetchAll } from "@/lib/fetch-all";
@@ -57,14 +58,17 @@ function Dashboard() {
   const qc = useQueryClient();
   const [groupsBusy, setGroupsBusy] = useState(false);
   const groupsOn = useOption("productgroepen_dashboard");
-  const { data: groupSettings } = useQuery({ queryKey: ["dashboard-product-groups"], enabled: role === "admin", queryFn: async () => { const { data, error } = await ownSettings(supabase.from("settings").select("dashboard_product_groups")).single(); if (error) throw error; return data; } });
-  const groups = visibleProductGroups(groupSettings?.dashboard_product_groups);
+  const catalogue = useDashboardProducts();
+  const home = catalogue.tenant?.isHome === true;
+  const { data: groupSettings } = useQuery({ queryKey: ["dashboard-product-groups", catalogue.tenant?.id], enabled: role === "admin" && catalogue.ready, queryFn: async () => { const { data, error } = await ownSettings(supabase.from("settings").select("dashboard_product_groups"), catalogue.tenant?.id).single(); if (error) throw error; return data; } });
+  const savedGroups = groupSettings?.dashboard_product_groups;
+  const groups = visibleCompanyProductGroups(catalogue.groups, savedGroups);
   const chooseGroup = async (key: string, on: boolean) => {
     const selected = new Set(groups.map((group) => group.key));
     if (on) selected.add(key); else selected.delete(key);
     setGroupsBusy(true);
     try {
-      const { error } = await ownSettings(supabase.from("settings").update({ dashboard_product_groups: PRODUCT_GROUPS.map((group) => group.key).filter((value) => selected.has(value)) }));
+      const { error } = await ownSettings(supabase.from("settings").update({ dashboard_product_groups: catalogue.groups.map((group) => group.key).filter((value) => selected.has(value)) }), catalogue.tenant?.id);
       if (error) throw error;
       await qc.invalidateQueries({ queryKey: ["dashboard-product-groups"] });
     } catch { toast.error("Productgroepen konden niet worden opgeslagen"); }
@@ -144,12 +148,12 @@ function Dashboard() {
   const [costs, setCosts] = useState<{ key: string; amount: number }[]>([]);
   // Product sales use invoice snapshots and invoice dates; daily revenue keeps its work-day rules.
   const { data: prodLines = [], isFetching: productsLoading, error: productError, refetch: refreshProducts } = useQuery({
-    queryKey: ["dashboard-producten", from, to],
-    enabled: role === "admin" && !!from && !!to && from <= to,
+    queryKey: ["dashboard-producten", catalogue.tenant?.id, from, to],
+    enabled: role === "admin" && catalogue.ready && !!from && !!to && from <= to,
     queryFn: async () => {
       const [inv, sim] = await Promise.all([
-        fetchAll((a, b) => supabase.from("invoices").select("id, number, issue_date, kind, lines").gte("issue_date", from).lte("issue_date", to).order("id").range(a, b)),
-        readSimpla({ data: { from, to } }).catch(() => ({ lines: [] as ProductLine[], costs: [] as { key: string; amount: number }[], error: "Simpla niet bereikbaar", costError: "Aankoopkosten niet beschikbaar", checkedAt: null })),
+        fetchAll((a, b) => supabase.from("invoices").select("id, number, issue_date, kind, lines").eq("tenant_id", catalogue.tenant!.id).gte("issue_date", from).lte("issue_date", to).order("id").range(a, b)),
+        home ? readSimpla({ data: { from, to } }).catch(() => ({ lines: [] as ProductLine[], costs: [] as { key: string; amount: number }[], error: "Simpla niet bereikbaar", costError: "Aankoopkosten niet beschikbaar", checkedAt: null })) : Promise.resolve({ lines: [] as ProductLine[], costs: [] as { key: string; amount: number }[], error: null, costError: null, checkedAt: null }),
       ]);
       setSimplaError(sim.error);
       setCostError(sim.costError);
@@ -158,6 +162,9 @@ function Dashboard() {
       return [...sim.lines, ...appProductLines(inv, from, to)];
     },
   });
+
+  const linkedLines = linkedProductLines(prodLines, catalogue.products);
+  const unlinkedLines = prodLines.filter(l => !linkedDashboardProduct(l, catalogue.products));
 
   if (role !== "admin") return null;
 
@@ -280,7 +287,7 @@ function Dashboard() {
           <div>
             <h2 className="text-base font-bold text-foreground">Omzet per product</h2>
             <p className="text-xs text-muted-foreground">
-              Verkoopfacturen en creditnota’s uit Simpla en deze app, op factuurdatum (excl. btw).{checkedAt ? ` Simpla gecontroleerd: ${new Date(checkedAt).toLocaleString("nl-BE")}.` : ""}
+              Eigen bedrijfsproducten uit verkoopfacturen en creditnota’s{home ? " uit Simpla en deze app" : " uit deze app"}, op factuurdatum (excl. btw).{home && checkedAt ? ` Simpla gecontroleerd: ${new Date(checkedAt).toLocaleString("nl-BE")}.` : ""}
             </p>
           </div>
           <Button size="sm" variant="outline" disabled={productsLoading} onClick={() => refreshProducts()}>
@@ -289,15 +296,16 @@ function Dashboard() {
         </div>
 
         {productError && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Productomzet kon niet worden geladen. Probeer opnieuw.</p>}
-        {simplaError && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Historische omzet ontbreekt: {simplaError}. De bedragen zijn onvolledig.</p>}
-        {costError && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Kosten en marge zijn onvolledig: {costError}.</p>}
+        {catalogue.error && <p role="alert" className="text-sm text-destructive">De productlijst van dit bedrijf kon niet worden geladen.</p>}
+        {home && simplaError && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Historische omzet ontbreekt: {simplaError}. De bedragen zijn onvolledig.</p>}
+        {home && costError && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">Kosten en marge zijn onvolledig: {costError}.</p>}
 
         {groupsOn && <details className="border-b border-border pb-3">
           <summary className="cursor-pointer text-sm font-semibold">Productgroepen kiezen</summary>
-          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">{PRODUCT_GROUPS.map((group) => <label key={group.key} className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={groups.some((selected) => selected.key === group.key)} disabled={groupsBusy} onChange={(event) => void chooseGroup(group.key, event.target.checked)} />{group.label}</label>)}</div>
+          <div className="mt-3 flex max-h-64 flex-wrap gap-x-5 gap-y-2 overflow-auto">{catalogue.groups.map((group) => <label key={group.key} className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={groups.some((selected) => selected.key === group.key)} disabled={groupsBusy} onChange={(event) => void chooseGroup(group.key, event.target.checked)} />{group.label}</label>)}</div>
         </details>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {productRevenue(prodLines, groups).map((p) => (
+          {productRevenue(linkedLines, groups).map((p) => (
             <div key={p.key} className="flex flex-col justify-between rounded-lg border border-border/80 bg-muted/25 p-3.5">
               <div>
                 <div className="flex items-baseline justify-between gap-2">
@@ -307,8 +315,8 @@ function Dashboard() {
                 <p className="mt-1 font-mono text-xl font-bold tracking-tight text-foreground">{productsLoading ? "…" : euro(p.amount)}</p>
               </div>
               <div className="mt-2.5 space-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                <p>Simpla: {euro(productRevenue(prodLines.filter(l => l.source === "simpla")).find(g => g.key === p.key)?.amount ?? 0)} · App: {euro(productRevenue(prodLines.filter(l => l.source === "app")).find(g => g.key === p.key)?.amount ?? 0)}</p>
-                {(p.key === "regenput" || p.key === "septisch" || p.key === "riostop") && (() => {
+                <p>{home && <>Simpla: {euro(productRevenue(linkedLines.filter(l => l.source === "simpla"), groups).find(g => g.key === p.key)?.amount ?? 0)} · </>}App: {euro(productRevenue(linkedLines.filter(l => l.source === "app"), groups).find(g => g.key === p.key)?.amount ?? 0)}</p>
+                {home && (p.key === "regenput" || p.key === "septisch" || p.key === "riostop") && (() => {
                   const k = costs.filter((c) => c.key === p.key).reduce((s, c) => s + c.amount, 0);
                   const who = p.key === "regenput" ? "Rioclean" : p.key === "septisch" ? "leveranciers" : "IDBS";
                   return <p className="text-foreground"><span className="font-semibold">Kost {who}:</span> {euro(k)} · <span className="font-semibold">Marge:</span> {costError || simplaError || productError || productsLoading ? "Niet beschikbaar" : euro(p.amount - k)}</p>;
@@ -317,15 +325,16 @@ function Dashboard() {
             </div>
           ))}
         </div>
+        {catalogue.ready && groups.length === 0 && <p className="text-sm text-muted-foreground">Geen bedrijfsproducten geselecteerd voor dit overzicht.</p>}
 
         <details className="border-t border-border/70 pt-3">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground">
-            Overige / niet-herkende productregels ({prodLines.filter(l => !PRODUCT_GROUPS.some(g => g.match(l.name))).length})
+            Overige / niet-herkende productregels ({unlinkedLines.length})
           </summary>
           <div className="mt-2 max-h-96 overflow-auto rounded-lg border">
             <table className="w-full text-left text-xs">
               <thead className="bg-muted/50"><tr><th className="p-2">Bron</th><th className="p-2">Factuur</th><th className="p-2">Datum</th><th className="p-2">Product</th><th className="p-2 text-right">Excl. btw</th></tr></thead>
-              <tbody>{prodLines.filter(l => !PRODUCT_GROUPS.some(g => g.match(l.name))).map((l, index) => <tr key={`${l.source}-${l.invoiceNumber}-${index}`} className="border-t"><td className="p-2">{l.source === "simpla" ? "Simpla" : "App"}</td><td className="p-2 font-mono">{l.invoiceNumber}</td><td className="p-2 whitespace-nowrap">{l.date}</td><td className="p-2">{l.name || "Zonder omschrijving"}{l.sourceProductId ? ` (Simpla-product ${l.sourceProductId})` : ""}</td><td className="p-2 text-right font-mono whitespace-nowrap">{euro(l.amount)}</td></tr>)}</tbody>
+              <tbody>{unlinkedLines.map((l, index) => <tr key={`${l.source}-${l.invoiceNumber}-${index}`} className="border-t"><td className="p-2">{l.source === "simpla" ? "Simpla" : "App"}</td><td className="p-2 font-mono">{l.invoiceNumber}</td><td className="p-2 whitespace-nowrap">{l.date}</td><td className="p-2">{l.name || "Zonder omschrijving"}{l.sourceProductId ? ` (Simpla-product ${l.sourceProductId})` : ""}</td><td className="p-2 text-right font-mono whitespace-nowrap">{euro(l.amount)}</td></tr>)}</tbody>
             </table>
           </div>
         </details>

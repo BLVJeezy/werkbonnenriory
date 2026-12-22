@@ -17,6 +17,7 @@ import {
 } from "@/lib/dashboard-annual";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DashboardTopCustomersCard } from "@/components/DashboardTopCustomersCard";
+import { useDashboardProducts } from "@/lib/use-dashboard-products";
 
 const SLICE_COLORS = [
   "var(--chart-1)",
@@ -32,6 +33,8 @@ const SLICE_COLORS = [
 const fmtDateBE = (iso: string) => iso.split("-").reverse().join("/");
 
 export function DashboardAnnualHero({ currentDay }: { currentDay: string }) {
+  const catalogue = useDashboardProducts();
+  const home = catalogue.tenant?.isHome === true;
   const currentYear = Number(currentDay.slice(0, 4)) || 2026;
   const [periodMode, setPeriodMode] = useState<HeroPeriodMode>("month");
   const [year, setYear] = useState<number>(currentYear);
@@ -48,33 +51,37 @@ export function DashboardAnnualHero({ currentDay }: { currentDay: string }) {
   const yearTo = `${queryYear}-12-31`;
 
   const { data, isFetching, error } = useQuery({
-    queryKey: ["dashboard-annual-hero", queryYear],
+    queryKey: ["dashboard-annual-hero", catalogue.tenant?.id, queryYear],
+    enabled: catalogue.ready,
     queryFn: async () => {
       const [appInvoicesRaw, simplaRaw, customersRaw] = await Promise.all([
         fetchAll((a, b) =>
           supabase
             .from("invoices")
             .select("id, number, issue_date, kind, status, net, lines, customer, work_order_id, work_orders!invoices_work_order_id_fkey(customer_id)")
+            .eq("tenant_id", catalogue.tenant!.id)
             .gte("issue_date", yearFrom)
             .lte("issue_date", yearTo)
             .order("id")
             .range(a, b),
         ),
-        fetchAll((a, b) =>
+        catalogue.tenant?.isHome ? fetchAll((a, b) =>
           supabase
             .from("fin_invoices")
             .select("id, number, invoice_date, doc_type, status, source, counterparty, fin_invoice_lines(description, ex_vat)")
+            .eq("tenant_id", catalogue.tenant!.id)
             .eq("direction", "verkoop")
             .eq("source", "simpla")
             .gte("invoice_date", yearFrom)
             .lte("invoice_date", yearTo)
             .order("id")
             .range(a, b),
-        ),
+        ) : Promise.resolve([]),
         fetchAll((a, b) =>
           supabase
             .from("customers")
             .select("id, name, vat_number, street, house_number, postal_code, city")
+            .eq("tenant_id", catalogue.tenant!.id)
             .order("id")
             .range(a, b),
         ),
@@ -132,8 +139,10 @@ export function DashboardAnnualHero({ currentDay }: { currentDay: string }) {
         simplaInvoices: data?.simplaInvoices ?? [],
         customers: data?.customers ?? [],
         todayIso: currentDay,
+        products: catalogue.products,
+        home: catalogue.tenant?.isHome === true,
       }),
-    [period.year, period.from, period.to, sourceFilter, metric, data, currentDay],
+    [period.year, period.from, period.to, sourceFilter, metric, data, currentDay, catalogue.products, catalogue.tenant?.isHome],
   );
 
   const chartSlices = useMemo(
@@ -149,7 +158,7 @@ export function DashboardAnnualHero({ currentDay }: { currentDay: string }) {
   );
 
   const sourceLabel =
-    sourceFilter === "all"
+    !home ? "Verkoopfacturen van dit bedrijf" : sourceFilter === "all"
       ? "Werkbonnenriory + Simpla"
       : sourceFilter === "werkbonnen"
         ? "Alleen Werkbonnenriory"
@@ -208,7 +217,7 @@ export function DashboardAnnualHero({ currentDay }: { currentDay: string }) {
             </p>
           </div>
 
-          <ToggleGroup
+          {home && <ToggleGroup
             type="single"
             value={sourceFilter}
             aria-label="Omzetbron"
@@ -220,20 +229,20 @@ export function DashboardAnnualHero({ currentDay }: { currentDay: string }) {
             <ToggleGroupItem value="all" className="h-7 px-2.5 text-xs font-semibold">Alle</ToggleGroupItem>
             <ToggleGroupItem value="werkbonnen" className="h-7 px-2.5 text-xs font-semibold">Werkbonnen</ToggleGroupItem>
             <ToggleGroupItem value="simpla" className="h-7 px-2.5 text-xs font-semibold">Simpla</ToggleGroupItem>
-          </ToggleGroup>
+          </ToggleGroup>}
         </div>
 
         <div className="mt-4 space-y-2 border-t border-border/70 pt-3 text-xs">
           <div className="flex flex-wrap justify-between gap-2 text-muted-foreground">
-            <span>Werkbonnenriory: <strong className="font-mono text-foreground">{euro(summary.werkbonnenExVat)}</strong> ({summary.werkbonnenDocCount})</span>
-            <span>Simpla: <strong className="font-mono text-foreground">{euro(summary.simplaExVat)}</strong> ({summary.simplaDocCount})</span>
+            <span>{home ? "Werkbonnenriory" : "Verkoopfacturen"}: <strong className="font-mono text-foreground">{euro(summary.werkbonnenExVat)}</strong> ({summary.werkbonnenDocCount})</span>
+            {home && <span>Simpla: <strong className="font-mono text-foreground">{euro(summary.simplaExVat)}</strong> ({summary.simplaDocCount})</span>}
           </div>
-          {error && (
+          {(error || catalogue.error) && (
             <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-destructive">
               Jaaromzet kon niet worden geladen.
             </p>
           )}
-          {summary.simplaIncomplete && (
+          {home && summary.simplaIncomplete && (
             <p className="flex items-start gap-1.5 rounded-md bg-muted/60 px-2.5 py-1.5 text-muted-foreground">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
               <span>
@@ -340,7 +349,7 @@ export function DashboardAnnualHero({ currentDay }: { currentDay: string }) {
         isFetching={isFetching}
         slices={summary.customerSlices}
         negativeAdjustments={summary.negativeCustomerAdjustments}
-        simplaIncomplete={summary.simplaIncomplete}
+        simplaIncomplete={home && summary.simplaIncomplete}
         simplaDocCount={summary.simplaDocCount}
         simplaMinDate={summary.simplaMinDate}
         simplaMaxDate={summary.simplaMaxDate}

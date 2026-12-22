@@ -1,4 +1,5 @@
 import { invoiceIdentity } from "./product-sales";
+import { linkedDashboardProduct, companyProductGroups, type DashboardProduct } from "./product-revenue";
 
 export type RevenueSourceFilter = "all" | "werkbonnen" | "simpla";
 export type BreakdownMetric = "revenue" | "count";
@@ -248,6 +249,8 @@ export function buildAnnualRevenueSummary(params: {
   maxCategories?: number;
   maxCustomers?: number;
   todayIso?: string;
+  products?: DashboardProduct[];
+  home?: boolean;
 }): AnnualRevenueSummary {
   const {
     year,
@@ -394,8 +397,12 @@ export function buildAnnualRevenueSummary(params: {
     }
   };
 
-  const addLine = (rawDesc: string | null | undefined, amount: number, qty: number) => {
-    const label = categorizeLineLabel(rawDesc);
+  const productGroups = params.products ? companyProductGroups(params.products, params.home === true) : null;
+  const addLine = (rawDesc: string | null | undefined, amount: number, qty: number, productId?: string) => {
+    const product = params.products ? linkedDashboardProduct({ name: rawDesc ?? "", ...(productId ? { productId } : {}) }, params.products) : undefined;
+    const label = productGroups
+      ? (product ? productGroups.find(g => g.match(product.name))?.label ?? product.name : UNASSIGNED_LABEL)
+      : categorizeLineLabel(rawDesc);
     if (label === UNASSIGNED_LABEL) {
       unassigned.amountExVat += amount;
       unassigned.quantity += qty;
@@ -433,7 +440,8 @@ export function buildAnnualRevenueSummary(params: {
         const signedAmount = isCredit ? -Math.abs(rawAmount) : rawAmount;
         const signedQty = isCredit ? -Math.abs(rawQty) : rawQty;
         docNet += signedAmount;
-        addLine(String(line["description"] ?? ""), signedAmount, signedQty);
+        const productId = line["productId"] ?? line["product_id"];
+        addLine(String(line["description"] ?? ""), signedAmount, signedQty, typeof productId === "string" ? productId : undefined);
       }
     } else {
       const fallbackNet = Number(doc.net ?? 0);
