@@ -154,3 +154,7 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 ## Dashboardproducten per bedrijf
 - [x] Eigen productlijst gebruiken voor omzetkaarten en topproducten; alleen Riory leest historische Simpla-omzet. Verouderde Riory-keuzes verbergen geen bedrijfsproducten meer.
 - [x] 36 gerichte tests geslaagd; omzetkaarten en topproducten in de browser gecontroleerd voor twee fictieve bedrijven met eigen producten en expliciete bedrijfsfilters. Geen echte facturen of instellingen gewijzigd.
+
+## Factuurreferentie apart
+- [x] Referentie in een afzonderlijk blok op standaardfacturen en facturen met eigen huisstijl.
+- [x] Beide PDF-stijlen met een lange referentie visueel gecontroleerd: leesbaar, geen overlap; 29 gerichte controles geslaagd. Bestaande verzonden exemplaren niet gewijzigd.

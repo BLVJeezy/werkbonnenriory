@@ -19,7 +19,7 @@ export type InvoicePdfData = {
   company: { name: string; vat: string; iban: string | null; bic: string | null; profile?: CompanyProfile }; terms: string | null;
   /** Document title, defaults to FACTUUR; credit notes pass CREDITNOTA. */
   title?: string;
-  /** Reference line under the customer block, defaults to the work order number. */
+  /** Separate reference block below the billing details, defaults to the work order number. */
   reference?: string;
   /** Free explanation written by the admin, shown under the totals. */
   note?: string | null;
@@ -89,8 +89,16 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   cust.forEach((l, i) => page.drawText(pr(l), { x: M, y: y - i * 14, size: i === 0 ? 11.5 : 10.5, font: i === 0 ? bold : font, color: ink }));
   y -= cust.length * 14 + 6;
   if (c.siteAddress) { page.drawText(pr(`Werfadres: ${c.siteAddress}`), { x: M, y, size: 9.5, font, color: muted }); y -= 14; }
-  page.drawText(pr(d.reference ?? `Betreft werkbon #${d.workOrderNumber}`), { x: M, y, size: 9.5, font, color: muted });
-  y -= 28;
+  // Referentie staat los van de facturatiegegevens, met ruimte voor meerdere regels.
+  y -= 10;
+  const referenceLines = wrap(d.reference ?? `Betreft werkbon #${d.workOrderNumber}`, 10.5, W - 2 * M - 24, bold);
+  const referenceHeight = 30 + referenceLines.length * 14;
+  ensure(referenceHeight + 30);
+  page.drawRectangle({ x: M, y: y - referenceHeight, width: W - 2 * M, height: referenceHeight, color: soft });
+  page.drawRectangle({ x: M, y: y - referenceHeight, width: 3, height: referenceHeight, color: orange });
+  page.drawText("REFERENTIE", { x: M + 12, y: y - 14, size: 8, font: bold, color: muted });
+  referenceLines.forEach((line, index) => page.drawText(line, { x: M + 12, y: y - 30 - index * 14, size: 10.5, font: bold, color: ink }));
+  y -= referenceHeight + 24;
 
   // Lines table
   const cols = { desc: M + 8, qty: W - M - 250, price: W - M - 100, amt: W - M - 8 };

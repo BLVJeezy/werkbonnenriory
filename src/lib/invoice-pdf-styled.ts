@@ -61,7 +61,6 @@ export async function drawStyledInvoice(doc: PDFDocument, d: InvoicePdfData, t: 
     [c.postalCode, c.city].filter(Boolean).join(" "),
     c.vatNumber ? `BTW: ${c.vatNumber}` : "",
     c.siteAddress ? `Werfadres: ${c.siteAddress}` : "",
-    d.reference ?? `Betreft werkbon #${d.workOrderNumber}`,
   ].filter(Boolean).flatMap((l) => wrap(l, 9, colW));
   const toName = wrap(c.name, 11, colW, bold);
   let fromEnd = y - 34;
@@ -71,6 +70,16 @@ export async function drawStyledInvoice(doc: PDFDocument, d: InvoicePdfData, t: 
   const toTop = y - 34 - (toName.length - 1) * 14;
   to.forEach((l, i) => page.drawText(l, { x: cx, y: toTop - i * 13, size: 9, font, color: t.text }));
   y = Math.min(fromEnd, toTop - Math.max(0, to.length - 1) * 13) - 42;
+
+  // Eigen herkenbaar blok; geen referentie tussen klantnaam, adres en btw-nummer.
+  const referenceLines = wrap(d.reference ?? `Betreft werkbon #${d.workOrderNumber}`, 10.5, W - 2 * M - 24, bold);
+  const referenceHeight = 30 + referenceLines.length * 14;
+  ensure(referenceHeight + 40);
+  page.drawRectangle({ x: M, y: y - referenceHeight, width: W - 2 * M, height: referenceHeight, color: t.panel });
+  page.drawRectangle({ x: M, y: y - referenceHeight, width: 3, height: referenceHeight, color: t.accent });
+  left("REFERENTIE", M + 12, y - 14, 8, bold, t.muted);
+  referenceLines.forEach((line, index) => page.drawText(line, { x: M + 12, y: y - 30 - index * 14, size: 10.5, font: bold, color: t.ink }));
+  y -= referenceHeight + 28;
 
   // Tabel
   const cols = { desc: M + 12, qty: W - M - 215, price: W - M - 110, amt: W - M - 12 };
