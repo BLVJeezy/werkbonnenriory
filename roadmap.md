@@ -173,3 +173,8 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] Automatisch aansluiten bij bankimport of na opslaan van de aankoopbetaling; bedrijf, eigenaar, bedragen, bestaande boekingen en verdelingen bewaakt. Handmatige koppelingen krijgen geen tussentijdse tweede boeking.
 - [x] 34 gerichte tests en live balans-/dubbeltelling geslaagd; nul resterende exact herkende aankopen zonder boekhoudkoppeling. Verkoop, SEPA, beide Ponto-paden, Bank/Boekhouding, handmatig koppelen, verdelen en ongedaan maken gelezen.
 - [ ] Herstelde betalingen in het bankscherm van de eigenaar bekijken — blokkade: beschikbare globale aanmelding heeft geen toegankelijke eigen boekhouding; geen rechten gewijzigd.
+
+## Incassofacturen (23 dec 2026)
+- [x] Reeds voldaan bedrag uit de Peppol-factuur lezen; bij goedkeuren automatisch afletteren voor leveranciers met vinkje Incassobureau; alleen het restbedrag (bv. btw) blijft open voor SEPA en bankherkenning. Klaar Incasso /202612/3174 bijgewerkt.
+- [ ] Boeking in Boekhouding van het door de schuldenaar betaalde deel (en van btw die op de hoofdsom is ingehouden, tegen de openstaande verkoopfactuur) — wacht op bevestiging van de eigenaar.
+- [ ] EuroCollect: factuur vermeldt het volledige bedrag als te betalen; regel "alleen btw betalen" wacht op bevestiging van de eigenaar.

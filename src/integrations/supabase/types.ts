@@ -4375,6 +4375,7 @@ export type Database = {
           bank_transaction_key: string | null
           booked_at: string | null
           created_at: string
+          document_prepaid: number
           dokapi_document_id: string | null
           due_date: string | null
           email_message_id: string | null
@@ -4401,6 +4402,7 @@ export type Database = {
           supplier_vat: string | null
           supplier_vat_rule: string
           tenant_id: string | null
+          third_party_paid: number
           total: number
           upload_hash: string | null
           vat: number
@@ -4415,6 +4417,7 @@ export type Database = {
           bank_transaction_key?: string | null
           booked_at?: string | null
           created_at?: string
+          document_prepaid?: number
           dokapi_document_id?: string | null
           due_date?: string | null
           email_message_id?: string | null
@@ -4441,6 +4444,7 @@ export type Database = {
           supplier_vat?: string | null
           supplier_vat_rule?: string
           tenant_id?: string | null
+          third_party_paid?: number
           total?: number
           upload_hash?: string | null
           vat?: number
@@ -4453,6 +4457,7 @@ export type Database = {
           bank_transaction_key?: string | null
           booked_at?: string | null
           created_at?: string
+          document_prepaid?: number
           dokapi_document_id?: string | null
           due_date?: string | null
           email_message_id?: string | null
@@ -4479,6 +4484,7 @@ export type Database = {
           supplier_vat?: string | null
           supplier_vat_rule?: string
           tenant_id?: string | null
+          third_party_paid?: number
           total?: number
           upload_hash?: string | null
           vat?: number
@@ -5093,6 +5099,7 @@ export type Database = {
       suppliers: {
         Row: {
           bic: string | null
+          collection_agency: boolean
           created_at: string
           iban: string | null
           id: string
@@ -5107,6 +5114,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           bic?: string | null
+          collection_agency?: boolean
           created_at?: string
           iban?: string | null
           id?: string
@@ -5120,6 +5128,7 @@ export type Database = {
         }
         Update: {
           bic?: string | null
+          collection_agency?: boolean
           created_at?: string
           iban?: string | null
           id?: string

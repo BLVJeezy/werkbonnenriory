@@ -408,6 +408,7 @@ function Aankoopfacturen() {
                 <td className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{d(r.invoice_date)}</td>
                 <td className="whitespace-nowrap">{d(r.due_date)}{!paid && <span className={`block text-xs font-bold ${due.overdue ? 'text-overdue-foreground' : due.soon ? 'text-foreground' : 'text-muted-foreground'}`} title={due.text}>{due.soon && <span className="text-primary">●</span>} {dueShort(daysUntilDue(r.due_date, today))}</span>}</td>
                 <td className="whitespace-nowrap text-right font-mono">{euro(r.kind === 'creditnota' ? -Math.abs(Number(r.total)) : Number(r.total))}
+                  {Number(r.third_party_paid ?? 0) > 0 && <span className={`block font-sans text-xs ${sub}`}>Door derden voldaan {euro(Number(r.third_party_paid))}</span>}
                   {Number(states.get(r.id)?.credited ?? 0) > 0 && <span className={`block font-sans text-xs ${sub}`}>Creditnota {euro(Number(states.get(r.id)?.credited))}</span>}
                   {!paid && r.status !== 'te_controleren' && Number(states.get(r.id)?.paid ?? 0) > 0 && <span className="block font-sans text-xs font-bold">Saldo {euro(r.kind === 'creditnota' ? -openOf(r) : openOf(r))}</span>}
                 </td>

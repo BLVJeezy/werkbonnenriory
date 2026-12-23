@@ -8,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { saveSupplier, fillSupplierBics } from '@/lib/suppliers.functions';
 import { PAYMENT_METHODS, VAT_RULES } from '@/lib/supplier-rules';
 import { supplierBankWarnings } from '@/lib/purchase-booking';
@@ -65,6 +66,7 @@ function Suppliers() {
       <div><Label htmlFor="supplier-payment">Standaard betaalwijze</Label><SearchableSelect id="supplier-payment" className="h-10 w-full rounded-md border bg-background px-3" value={edit.payment_method} onChange={e=>setEdit({...edit,payment_method:e.target.value})}>{Object.entries(PAYMENT_METHODS).map(([v,l])=><option key={v} value={v}>{l}</option>)}</SearchableSelect></div>
       <div><Label htmlFor="supplier-rule">Btw-regel</Label><SearchableSelect id="supplier-rule" className="h-10 w-full rounded-md border bg-background px-3" value={edit.vat_rule} onChange={e=>setEdit({...edit,vat_rule:e.target.value})}>{Object.entries(VAT_RULES).map(([v,l])=><option key={v} value={v}>{l}</option>)}</SearchableSelect></div>
       <div><Label htmlFor="supplier-deductible">Btw aftrekbaar (%)</Label><Input id="supplier-deductible" type="number" min="0" max="100" value={edit.vat_deductible_percent} onChange={e=>setEdit({...edit,vat_deductible_percent:Number(e.target.value)})}/></div>
+      <div className="sm:col-span-2"><div className="flex items-start gap-3"><Checkbox id="supplier-agency" className="mt-1" checked={edit.collection_agency} onCheckedChange={v=>setEdit({...edit,collection_agency:v===true})}/><div className="min-w-0"><Label htmlFor="supplier-agency">Incassobureau</Label><p className="text-sm text-muted-foreground">Wat de factuur zelf als reeds voldaan vermeldt, is door de schuldenaar betaald. Bij goedkeuren wordt dat automatisch afgeletterd; alleen een eventueel restbedrag (bv. de btw) blijft te betalen.</p></div></div></div>
     </div><div className="flex gap-2"><Button disabled={busy} onClick={submit}>Opslaan</Button><Button variant="outline" onClick={()=>setEdit(null)}>Annuleren</Button></div></section>}
   </div>;
 }

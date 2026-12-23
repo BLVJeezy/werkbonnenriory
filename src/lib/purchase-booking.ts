@@ -79,7 +79,7 @@ const numTag = (xml: string, name: string): number | null => {
 const UNITS: Record<string, string> = { EA: 'st', H87: 'st', C62: 'st', SET: 'set', KGM: 'kg', GRM: 'g', LTR: 'l', MTR: 'm', MTK: 'm²', DAY: 'dag', MON: 'maand', HUR: 'uur', ANN: 'jaar' };
 
 /** Pure: reads an incoming Peppol BIS 3 UBL invoice/credit note. */
-export function parsePurchaseUbl(xml: string): ParsedPurchaseInvoice & { kind: 'factuur' | 'creditnota'; pdfBase64: string | null } {
+export function parsePurchaseUbl(xml: string): ParsedPurchaseInvoice & { kind: 'factuur' | 'creditnota'; pdfBase64: string | null; documentPrepaid: number } {
   const kind = /<(?:[\w-]+:)?CreditNote[\s>]/.test(xml) ? 'creditnota' : 'factuur';
   const party = tag(xml, 'AccountingSupplierParty') ?? '';
   const legal = tag(party, 'PartyLegalEntity') ?? '';
@@ -129,8 +129,11 @@ export function parsePurchaseUbl(xml: string): ParsedPurchaseInvoice & { kind: '
     paymentRef: ref,
   });
   const bic = decode(tag(tag(fin, 'FinancialInstitutionBranch') ?? '', 'ID'));
+  // What the document itself says is already settled (e.g. withheld by a collection agency); a fact only, the database decides what it means.
+  const inclusive = Number(tag(totals, 'TaxInclusiveAmount')) || 0;
+  const documentPrepaid = kind === 'factuur' && inclusive > 0 ? Math.round(Math.min(Math.max(Number(tag(totals, 'PrepaidAmount')) || 0, 0), inclusive) * 100) / 100 : 0;
   const pdfMatch = /<(?:[\w-]+:)?EmbeddedDocumentBinaryObject[^>]*mimeCode="application\/pdf"[^>]*>([\s\S]*?)<\//i.exec(xml);
-  return { ...parsed, kind, pdfBase64: pdfMatch?.[1]?.replace(/\s/g, '') || null, ...(bic ? { supplierBic: bic } : {}) } as ParsedPurchaseInvoice & { kind: 'factuur' | 'creditnota'; pdfBase64: string | null };
+  return { ...parsed, kind, documentPrepaid, pdfBase64: pdfMatch?.[1]?.replace(/\s/g, '') || null, ...(bic ? { supplierBic: bic } : {}) } as ParsedPurchaseInvoice & { kind: 'factuur' | 'creditnota'; pdfBase64: string | null; documentPrepaid: number };
 }
 
 /** Pure: a Peppol test invoice only makes sense when this account can both send and receive. */

@@ -16,6 +16,7 @@ export const saveSupplier = createServerFn({ method: "POST" })
       payment_method: string;
       vat_rule: string;
       vat_deductible_percent: number;
+      collection_agency?: boolean;
     }) => {
       if (
         !i.name.trim() ||
@@ -32,6 +33,7 @@ export const saveSupplier = createServerFn({ method: "POST" })
         id: String(i.id), name: String(i.name), vat_number: text(i.vat_number), iban: text(i.iban),
         ...(i.bic === undefined ? {} : { bic: text(i.bic) }),
         payment_method: i.payment_method, vat_rule: i.vat_rule, vat_deductible_percent: i.vat_deductible_percent,
+        ...(i.collection_agency === undefined ? {} : { collection_agency: i.collection_agency === true }),
       };
     },
   )

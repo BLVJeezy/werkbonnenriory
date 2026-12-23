@@ -17,6 +17,18 @@ describe('purchase booking', () => {
     expect(r.net).toBe(80);
     expect(r.total).toBe(96.8);
   });
+  it('leest wat de factuur zelf als reeds voldaan vermeldt, zonder het factuurtotaal te verliezen', () => {
+    const ubl = (prepaid: string, payable: string) => `<Invoice><ID>/202612/3174</ID><TaxTotal><TaxAmount>33.52</TaxAmount></TaxTotal><LegalMonetaryTotal><TaxExclusiveAmount>159.63</TaxExclusiveAmount><TaxInclusiveAmount>193.15</TaxInclusiveAmount>${prepaid}<PayableAmount>${payable}</PayableAmount></LegalMonetaryTotal><InvoiceLine><InvoicedQuantity unitCode="C62">1</InvoicedQuantity><LineExtensionAmount>159.63</LineExtensionAmount><Item><Name>Collection services</Name><ClassifiedTaxCategory><Percent>21</Percent></ClassifiedTaxCategory></Item><Price><PriceAmount>159.63</PriceAmount></Price></InvoiceLine></Invoice>`;
+    // Volledig door derden voldaan: niets meer te betalen, totaal blijft het factuurbedrag.
+    expect(parsePurchaseUbl(ubl('<PrepaidAmount>193.15</PrepaidAmount>', '0.00'))).toMatchObject({ total: 193.15, net: 159.63, vat: 33.52, documentPrepaid: 193.15 });
+    // Alleen de btw blijft te betalen.
+    expect(parsePurchaseUbl(ubl('<PrepaidAmount>159.63</PrepaidAmount>', '33.52')).documentPrepaid).toBe(159.63);
+    // Niets vermeld: niets voldaan.
+    expect(parsePurchaseUbl(ubl('', '193.15'))).toMatchObject({ total: 193.15, documentPrepaid: 0 });
+    // Een creditnota of een bedrag boven het totaal telt nooit als voldaan boven het factuurbedrag.
+    expect(parsePurchaseUbl(ubl('<PrepaidAmount>500</PrepaidAmount>', '0.00')).documentPrepaid).toBe(193.15);
+    expect(parsePurchaseUbl(ubl('<PrepaidAmount>193.15</PrepaidAmount>', '0.00').replace(/Invoice>/g, 'CreditNote>').replace('<Invoice>', '<CreditNote>')).documentPrepaid).toBe(0);
+  });
   it('learns per supplier and description, ignoring numbers', () => {
     const rules = [{ supplier_id: 's1', match_key: lineKey('Diesel 45,2 L'), account: '612200', uses: 3 }];
     expect(learnedAccount({ description: 'Diesel 51,0 L', quantity: 1, unit: 'st', unitPrice: 1, amount: 1 }, 's1', rules)).toBe('612200');
