@@ -176,5 +176,7 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 
 ## Incassofacturen (23 dec 2026)
 - [x] Reeds voldaan bedrag uit de Peppol-factuur lezen; bij goedkeuren automatisch afletteren voor leveranciers met vinkje Incassobureau; alleen het restbedrag (bv. btw) blijft open voor SEPA en bankherkenning. Klaar Incasso /202612/3174 bijgewerkt.
-- [ ] Boeking in Boekhouding van het door de schuldenaar betaalde deel (en van btw die op de hoofdsom is ingehouden, tegen de openstaande verkoopfactuur) — wacht op bevestiging van de eigenaar.
-- [ ] EuroCollect: factuur vermeldt het volledige bedrag als te betalen; regel "alleen btw betalen" wacht op bevestiging van de eigenaar.
+- [x] Incassokosten automatisch tegenboeken na bevestigd boeken; ingehouden btw op de wachtrekening, nooit een verkoopfactuur raden.
+- [x] EuroCollect: bevestigde netto-kostenregel actief; alleen €76,57 btw open op factuur 26700734.
+- [x] Incassokosten automatisch tegenboeken na goedkeuring/boeken; oorspronkelijke aankoop, btw en dubbele boekingen bewaakt; EuroCollect alleen btw open.
+- [ ] Ingehouden btw aan de juiste verkoopfactuur koppelen — wacht op een expliciete afrekening met die referentie; nooit een verkoopfactuur raden.

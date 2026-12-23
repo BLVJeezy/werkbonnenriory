@@ -4374,6 +4374,9 @@ export type Database = {
           bank_payment_ref: string | null
           bank_transaction_key: string | null
           booked_at: string | null
+          collection_booked_cost: number
+          collection_booked_withheld_vat: number
+          collection_purchase_entry: string | null
           created_at: string
           document_prepaid: number
           dokapi_document_id: string | null
@@ -4416,6 +4419,9 @@ export type Database = {
           bank_payment_ref?: string | null
           bank_transaction_key?: string | null
           booked_at?: string | null
+          collection_booked_cost?: number
+          collection_booked_withheld_vat?: number
+          collection_purchase_entry?: string | null
           created_at?: string
           document_prepaid?: number
           dokapi_document_id?: string | null
@@ -4456,6 +4462,9 @@ export type Database = {
           bank_payment_ref?: string | null
           bank_transaction_key?: string | null
           booked_at?: string | null
+          collection_booked_cost?: number
+          collection_booked_withheld_vat?: number
+          collection_purchase_entry?: string | null
           created_at?: string
           document_prepaid?: number
           dokapi_document_id?: string | null
