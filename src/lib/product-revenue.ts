@@ -31,13 +31,39 @@ export function visibleProductGroups(raw: unknown): ProductGroup[] {
 }
 
 export type DashboardProduct = { id: string; name: string };
-const productName = (value: string) => n(value.split(/\r?\n/)[0] ?? "").trim().replace(/\s+/g, " ");
+// The dashboard asks the same names thousands of times per render; normalising each time froze phones for tens of seconds.
+const nameCache = new Map<string, string>();
+const productName = (value: string) => {
+  const hit = nameCache.get(value);
+  if (hit !== undefined) return hit;
+  const name = n(value.split(/\r?\n/)[0] ?? "").trim().replace(/\s+/g, " ");
+  if (nameCache.size > 20_000) nameCache.clear();
+  nameCache.set(value, name);
+  return name;
+};
+
+type CatalogueIndex = { byId: Map<string, DashboardProduct>; byName: Map<string, DashboardProduct | null> };
+const catalogueIndexes = new WeakMap<DashboardProduct[], CatalogueIndex>();
+/** One lookup table per catalogue array; `null` marks a name shared by several products. */
+function catalogueIndex(products: DashboardProduct[]): CatalogueIndex {
+  let index = catalogueIndexes.get(products);
+  if (!index) {
+    index = { byId: new Map(), byName: new Map() };
+    for (const p of products) {
+      if (!index.byId.has(p.id)) index.byId.set(p.id, p);
+      const key = productName(p.name);
+      index.byName.set(key, index.byName.has(key) ? null : p);
+    }
+    catalogueIndexes.set(products, index);
+  }
+  return index;
+}
 
 /** Old snapshots have no catalogue ID: accept only an exact, unambiguous product name. */
 export function linkedDashboardProduct(line: Pick<ProductLine, "name" | "productId">, products: DashboardProduct[]) {
-  if (line.productId) return products.find(p => p.id === line.productId);
-  const matches = products.filter(p => productName(p.name) === productName(line.name));
-  return matches.length === 1 ? matches[0] : undefined;
+  const index = catalogueIndex(products);
+  if (line.productId) return index.byId.get(line.productId);
+  return index.byName.get(productName(line.name)) ?? undefined;
 }
 
 /** Keep Riory's existing groups, but only where its own catalogue actually contains those products. */

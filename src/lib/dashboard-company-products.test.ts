@@ -48,3 +48,25 @@ describe("dashboard uses the active company's catalogue", () => {
     expect(summary.slices.some(s => s.label.includes("Riostop"))).toBe(false);
   });
 });
+describe("dashboard met een volledige productlijst", () => {
+  it("blijft vlot en geeft dezelfde bedragen bij 150 producten en 6000 factuurregels", async () => {
+    const { companyProductGroups, linkedProductLines, productRevenue } = await import("./product-revenue");
+    const products = Array.from({ length: 150 }, (_, i) => ({ id: `p${i}`, name: `Próduct  ${i}\nlange omschrijving` }));
+    products.push({ id: "dubbel-a", name: "Dubbel" }, { id: "dubbel-b", name: "dubbel" });
+    const lines = Array.from({ length: 6000 }, (_, i) => ({ name: i % 50 === 0 ? "Dubbel" : `product ${i % 150}`, quantity: 1, amount: 2, source: i % 2 ? "app" as const : "simpla" as const }));
+    const started = performance.now();
+    const groups = companyProductGroups(products, false);
+    const linked = linkedProductLines(lines, products);
+    const all = productRevenue(linked, groups);
+    const app = productRevenue(linked.filter(l => l.source === "app"), groups);
+    const elapsed = performance.now() - started;
+    // Dubbelzinnige naam koppelt niet: 120 van de 6000 regels vallen weg.
+    expect(linked).toHaveLength(5880);
+    expect(all.reduce((s, g) => s + g.amount, 0)).toBe(11760);
+    expect(all.find(g => g.key === "p1")?.amount).toBe(80);
+    expect(app.reduce((s, g) => s + g.amount, 0)).toBe(6000);
+    expect(all.find(g => g.key === "dubbel-a")?.amount).toBe(0);
+    // Vroeger duurde dit tientallen seconden; ruime marge tegen trage testmachines.
+    expect(elapsed).toBeLessThan(1500);
+  });
+});

@@ -1,7 +1,10 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { myTenant } from "./my-tenant";
 import { companyProductGroups, type DashboardProduct } from "./product-revenue";
+
+const NO_PRODUCTS: DashboardProduct[] = [];
 
 export function useDashboardProducts() {
   const tenant = useQuery({ queryKey: ["mijn-bedrijf"], queryFn: myTenant, staleTime: 300_000 });
@@ -20,10 +23,14 @@ export function useDashboardProducts() {
       }
     },
   });
+  // Stable references: the dashboard memoises its product totals on them.
+  const products = catalogue.data ?? NO_PRODUCTS;
+  const home = tenant.data?.isHome === true;
+  const groups = useMemo(() => companyProductGroups(products, home), [products, home]);
   return {
     tenant: tenant.data,
-    products: catalogue.data ?? [],
-    groups: companyProductGroups(catalogue.data ?? [], tenant.data?.isHome === true),
+    products,
+    groups,
     ready: !!tenant.data && catalogue.isSuccess,
     error: tenant.error ?? catalogue.error,
   };

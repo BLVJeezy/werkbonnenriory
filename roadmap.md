@@ -163,3 +163,7 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] Herhaalde aanmeldmelding voor hetzelfde account niet als nieuwe login behandelen; tijdelijke controlefouten vervangen de rol of ploeg niet.
 - [x] Mislukte kalendervernieuwing behoudt bestaande taken en toont een herhaalbare melding in plaats van een lege lijst.
 - [x] Zeven gerichte tests en mobiele browsercontrole met fictieve beheerder-, ploeg- en medewerkerlogin geslaagd: rol/taken blijven behouden tijdens leesfout, Opnieuw proberen herstelt. Echt iPhone-gesprek niet vanuit de sandbox te controleren.
+
+## Traag Dashboard (23 dec 2026)
+- [x] Productomzet één keer per gegevenswijziging berekenen (was per productkaart, tot 45 s vastlopen op telefoon).
+- [ ] Na publicatie op werkbonnen.riory.be nameten of het Dashboard vlot opent (wacht op publiceren door eigenaar).

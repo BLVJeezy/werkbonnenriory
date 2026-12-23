@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useOption } from "@/lib/use-modules";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -62,7 +62,7 @@ function Dashboard() {
   const home = catalogue.tenant?.isHome === true;
   const { data: groupSettings } = useQuery({ queryKey: ["dashboard-product-groups", catalogue.tenant?.id], enabled: role === "admin" && catalogue.ready, queryFn: async () => { const { data, error } = await ownSettings(supabase.from("settings").select("dashboard_product_groups"), catalogue.tenant?.id).single(); if (error) throw error; return data; } });
   const savedGroups = groupSettings?.dashboard_product_groups;
-  const groups = visibleCompanyProductGroups(catalogue.groups, savedGroups);
+  const groups = useMemo(() => visibleCompanyProductGroups(catalogue.groups, savedGroups), [catalogue.groups, savedGroups]);
   const chooseGroup = async (key: string, on: boolean) => {
     const selected = new Set(groups.map((group) => group.key));
     if (on) selected.add(key); else selected.delete(key);
@@ -163,8 +163,14 @@ function Dashboard() {
     },
   });
 
-  const linkedLines = linkedProductLines(prodLines, catalogue.products);
-  const unlinkedLines = prodLines.filter(l => !linkedDashboardProduct(l, catalogue.products));
+  // Computed once per data change, never per product card: with a full catalogue that froze phones.
+  const linkedLines = useMemo(() => linkedProductLines(prodLines, catalogue.products), [prodLines, catalogue.products]);
+  const unlinkedLines = useMemo(() => prodLines.filter(l => !linkedDashboardProduct(l, catalogue.products)), [prodLines, catalogue.products]);
+  const revenue = useMemo(() => productRevenue(linkedLines, groups), [linkedLines, groups]);
+  const sourceRevenue = useMemo(() => {
+    const amounts = (source: "simpla" | "app") => new Map(productRevenue(linkedLines.filter(l => l.source === source), groups).map(g => [g.key, g.amount]));
+    return { simpla: amounts("simpla"), app: amounts("app") };
+  }, [linkedLines, groups]);
 
   if (role !== "admin") return null;
 
@@ -305,7 +311,7 @@ function Dashboard() {
           <div className="mt-3 flex max-h-64 flex-wrap gap-x-5 gap-y-2 overflow-auto">{catalogue.groups.map((group) => <label key={group.key} className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-primary" checked={groups.some((selected) => selected.key === group.key)} disabled={groupsBusy} onChange={(event) => void chooseGroup(group.key, event.target.checked)} />{group.label}</label>)}</div>
         </details>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {productRevenue(linkedLines, groups).map((p) => (
+          {revenue.map((p) => (
             <div key={p.key} className="flex flex-col justify-between rounded-lg border border-border/80 bg-muted/25 p-3.5">
               <div>
                 <div className="flex items-baseline justify-between gap-2">
@@ -315,7 +321,7 @@ function Dashboard() {
                 <p className="mt-1 font-mono text-xl font-bold tracking-tight text-foreground">{productsLoading ? "…" : euro(p.amount)}</p>
               </div>
               <div className="mt-2.5 space-y-1 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                <p>{home && <>Simpla: {euro(productRevenue(linkedLines.filter(l => l.source === "simpla"), groups).find(g => g.key === p.key)?.amount ?? 0)} · </>}App: {euro(productRevenue(linkedLines.filter(l => l.source === "app"), groups).find(g => g.key === p.key)?.amount ?? 0)}</p>
+                <p>{home && <>Simpla: {euro(sourceRevenue.simpla.get(p.key) ?? 0)} · </>}App: {euro(sourceRevenue.app.get(p.key) ?? 0)}</p>
                 {home && (p.key === "regenput" || p.key === "septisch" || p.key === "riostop") && (() => {
                   const k = costs.filter((c) => c.key === p.key).reduce((s, c) => s + c.amount, 0);
                   const who = p.key === "regenput" ? "Rioclean" : p.key === "septisch" ? "leveranciers" : "IDBS";
