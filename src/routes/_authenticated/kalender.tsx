@@ -89,15 +89,16 @@ function Kalender() {
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, []);
   const [drag, setDrag] = useState<string | null>(null);
-  const { data = [] } = useQuery({
+  const { data = [], error: taskError, isPending: tasksPending, refetch: retryTasks } = useQuery({
     queryKey: ["work_orders", "calendar", restricted],
     refetchInterval: 10000,
-    enabled: role === "admin" || role === "technician",
+    enabled: (role === "admin" || role === "technician") && restricted !== null,
     queryFn: async () => {
       // Een ploeg met verborgen prijzen of klantgegevens krijgt haar taken zonder die velden (en zonder materiaalprijzen).
-      const { data: list } = restricted
+      const { data: list, error } = restricted
         ? await supabase.rpc("crew_work_orders").select("*, technicians(name, color, manual_time_entry, external_planning), time_entries(id, started_at, ended_at)").neq("status", "offerte").eq("quote_pending", false).order("sort_order").order("number")
         : await supabase.from("work_orders").select("*, technicians(name, color, manual_time_entry, external_planning), time_entries(id, started_at, ended_at), materials(quantity, unit_price)").neq("status", "offerte").eq("quote_pending", false).order("sort_order").order("number");
+      if (error) throw error;
       return taskListRows((list ?? []) as unknown as Row[]) as Row[];
     },
   });
@@ -259,13 +260,16 @@ function Kalender() {
   );
   const unplanned = pinFirstCustomer(sortRows(visible.filter((w) => w.status !== "afgetekend" && !isFullyPlanned(w)), w => taskSort === "klant" ? w.customer_name : taskSort === "plaats" ? w.site_city || w.city : taskSort === "datum" ? w.scheduled_date : w.created_at, taskDir).sort((a,b) => Number(isUrgentOpen(b)) - Number(isUrgentOpen(a))));
   if (!role) return <p className="text-muted-foreground">Laden…</p>;
-  if (role === "technician") return <CrewTasks rows={data} />;
+  const connectionNotice = taskError ? <div role="alert" className="rounded-xl border p-4"><p>Taken konden niet worden vernieuwd. Je blijft aangemeld; eerder geladen taken blijven zichtbaar.</p><Button variant="outline" onClick={() => retryTasks()}>Opnieuw proberen</Button></div> : null;
+  if (tasksPending) return <p role="status">Taken laden…</p>;
+  if (role === "technician") return <div className="space-y-4">{connectionNotice}{(data.length > 0 || !taskError) && <CrewTasks rows={data} />}</div>;
   if (role !== "admin") return null;
   const crewPicker = <label className="flex flex-wrap items-center gap-2 text-sm font-bold">Ploegweergave<SearchableSelect aria-label="Ploegweergave" className="h-9 rounded border bg-background px-2 text-foreground" value={crewView} onChange={e => setCrewView(e.target.value)}><option value="">Uit (beheer)</option>{opts?.techs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</SearchableSelect></label>;
-  if (crewView) return <div className="space-y-4">{crewPicker}<CrewTasks rows={data.filter(w => w.technician_id === crewView)} /></div>;
+  if (crewView) return <div className="space-y-4">{connectionNotice}{crewPicker}<CrewTasks rows={data.filter(w => w.technician_id === crewView)} /></div>;
 
   return (
     <div className="space-y-5">
+      {connectionNotice}
       <PageHeader
         title="Kalender"
         subtitle="Plan taken in per dag en ploeg, sleep opdrachten en volg lopende interventies."

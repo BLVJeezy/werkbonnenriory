@@ -158,3 +158,8 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 ## Factuurreferentie apart
 - [x] Referentie in een afzonderlijk blok op standaardfacturen en facturen met eigen huisstijl.
 - [x] Beide PDF-stijlen met een lange referentie visueel gecontroleerd: leesbaar, geen overlap; 29 gerichte controles geslaagd. Bestaande verzonden exemplaren niet gewijzigd.
+
+## Aangemeld blijven na telefoongesprek
+- [x] Herhaalde aanmeldmelding voor hetzelfde account niet als nieuwe login behandelen; tijdelijke controlefouten vervangen de rol of ploeg niet.
+- [x] Mislukte kalendervernieuwing behoudt bestaande taken en toont een herhaalbare melding in plaats van een lege lijst.
+- [x] Zeven gerichte tests en mobiele browsercontrole met fictieve beheerder-, ploeg- en medewerkerlogin geslaagd: rol/taken blijven behouden tijdens leesfout, Opnieuw proberen herstelt. Echt iPhone-gesprek niet vanuit de sandbox te controleren.

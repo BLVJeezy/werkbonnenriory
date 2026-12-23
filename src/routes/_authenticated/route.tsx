@@ -63,7 +63,9 @@ export const Route = createFileRoute("/_authenticated")({
     if (!s.session) throw redirect({ to: "/auth" });
     const { data, error } = await supabase.auth.getUser();
     if (data.user) {
-      const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", data.user.id);
+      const { data: roles, error: roleError } = await supabase.from("user_roles").select("role").eq("user_id", data.user.id);
+      // A network failure is not proof that this account has no staff access.
+      if (roleError) throw roleError;
       const isInternal = roles?.some((r) => r.role === "admin" || r.role === "technician" || r.role === "marketing");
       if (!isInternal) {
         // Een globale beheerder die in geen bedrijf werkt, hoort in het beheerportaal.

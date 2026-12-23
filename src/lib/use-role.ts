@@ -10,9 +10,11 @@ function useMe() {
   return useQuery({
     queryKey: ["my_role"],
     queryFn: async () => {
-      const { data: u } = await supabase.auth.getUser();
+      const { data: u, error: userError } = await supabase.auth.getUser();
+      // A failed refresh must retain the last successfully verified role, not cache a fake crew.
+      if (userError) throw userError;
       const emptyCrews = { activeCrewId: null as string | null, allowedCrews: [] as AllowedCrew[], isEmployee: false, marketing: false, planningUntil: null as string | null };
-      if (!u.user) return { role: "technician" as const, perms: { ...ALL, showPrices: false, showContact: false, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
+      if (!u.user) throw new Error("Je aanmelding kon niet worden gecontroleerd. Probeer opnieuw.");
       const { data: roles, error } = await supabase.from("user_roles").select("role").eq("user_id", u.user.id);
       // A failed role read must not silently downgrade someone to crew.
       if (error) throw error;
@@ -28,28 +30,31 @@ function useMe() {
       const employee = emp?.active ? emp : null;
       if (hasMarketing && !emp) return { role: "marketing" as const, perms: { showPrices: false, showContact: true, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
       if (!employee && roles?.some((r) => r.role === "customer")) return { role: "customer" as const, perms: { showPrices: false, showContact: false, canPayment: false, showSigned: false }, largeText: false, ...emptyCrews };
-      const { data: t } = await supabase
+      const { data: t, error: crewError } = await supabase
         .from("technicians")
         .select("show_prices, show_contact, can_payment, show_signed, large_text")
         .eq("user_id", u.user.id)
         .maybeSingle();
+      if (crewError) throw crewError;
       let crew = t;
       let activeCrewId: string | null = null;
       let allowedCrews: AllowedCrew[] = [];
       if (!crew && employee) {
         activeCrewId = employee.current_technician_id;
-        const { data: links } = await supabase
+        const { data: links, error: linksError } = await supabase
           .from("tk_employee_crews")
           .select("technician_id")
           .eq("employee_id", employee.id);
+        if (linksError) throw linksError;
         const ids = [...new Set((links ?? []).map((l) => l.technician_id))];
         if (ids.length > 0) {
-          const { data: list } = await supabase
+          const { data: list, error: listError } = await supabase
             .from("technicians")
             .select("id, name, color, show_prices, show_contact, can_payment, show_signed, large_text")
             .in("id", ids)
             .eq("external_planning", false)
             .order("name");
+          if (listError) throw listError;
           allowedCrews = (list ?? []).map((c) => ({ id: c.id, name: c.name, color: c.color }));
           crew = (list ?? []).find((c) => c.id === employee.current_technician_id) ?? null;
           if (!crew) activeCrewId = null;
