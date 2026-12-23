@@ -11,53 +11,54 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { euro } from '@/lib/billing';
-import { creditOffsetCandidates, creditOffsetPreview, purchaseOpenAmount, type PurchaseDoc, type PurchasePaymentState } from '@/lib/purchase-credit';
+import { invoiceCreditCandidates, creditOffsetPreview, purchaseOpenAmount, type PurchaseDoc, type PurchasePaymentState } from '@/lib/purchase-credit';
 import { offsetPurchaseCreditNote, undoPurchaseCreditOffset } from '@/lib/purchase-credit.functions';
 
 type Row = PurchaseDoc & { invoice_number: string | null; invoice_date: string | null; due_date: string | null };
 const day = (v: string | null) => (v ? new Date(v).toLocaleDateString('nl-BE') : '—');
 const parse = (v: string) => Number(v.replace(',', '.'));
 
-/** Aankoopcreditnota afboeken tegen een open factuur van dezelfde leverancier; het saldo blijft over voor het betaalbestand. */
-export function PurchaseCreditOffset({ credit, rows, states, disabled = false, onSaved }: { credit: Row; rows: Row[]; states: Map<string, PurchasePaymentState>; disabled?: boolean; onSaved: () => Promise<unknown> }) {
+/** Vanuit een aankoopfactuur een creditnota kiezen; het saldo blijft over voor het betaalbestand. */
+export function PurchaseCreditOffset({ invoice, rows, states, disabled = false, onSaved }: { invoice: Row; rows: Row[]; states: Map<string, PurchasePaymentState>; disabled?: boolean; onSaved: () => Promise<unknown> }) {
   const offset = useServerFn(offsetPurchaseCreditNote);
   const undo = useServerFn(undoPurchaseCreditOffset);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [invoiceId, setInvoiceId] = useState('');
+  const [creditId, setCreditId] = useState('');
   const [amount, setAmount] = useState('');
   const [replaceFile, setReplaceFile] = useState(false);
   const [undoId, setUndoId] = useState<string | null>(null);
-  const creditOpen = purchaseOpenAmount(credit, states.get(credit.id));
-  const candidates = useMemo(() => creditOffsetCandidates(credit, rows, states), [credit, rows, states]);
-  const chosen = candidates.find((c) => c.row.id === invoiceId);
-  const staged = chosen?.row.status === 'betaling_klaargezet';
-  const preview = chosen ? creditOffsetPreview(creditOpen, chosen.open, parse(amount)) : null;
+  const invoiceOpen = purchaseOpenAmount(invoice, states.get(invoice.id));
+  const candidates = useMemo(() => invoiceCreditCandidates(invoice, rows, states), [invoice, rows, states]);
+  const chosen = candidates.find((c) => c.row.id === creditId);
+  const staged = invoice.status === 'betaling_klaargezet';
+  const creditOpen = chosen?.open ?? 0;
+  const preview = chosen ? creditOffsetPreview(creditOpen, invoiceOpen, parse(amount)) : null;
   const { data: applied = [], refetch } = useQuery({
-    queryKey: ['purchase_credit_allocations', credit.id], enabled: open,
+    queryKey: ['purchase_credit_allocations', invoice.id], enabled: open,
     queryFn: async () => {
-      const { data, error } = await supabase.from('purchase_credit_allocations').select('id,invoice_id,amount,created_at').eq('credit_id', credit.id).order('created_at');
+      const { data, error } = await supabase.from('purchase_credit_allocations').select('id,credit_id,amount,created_at').eq('invoice_id', invoice.id).order('created_at');
       if (error) throw new Error(error.message);
       return data ?? [];
     },
   });
-  const hasApplied = Number(states.get(credit.id)?.credited ?? 0) > 0;
-  if (credit.status === 'te_controleren' || (creditOpen <= 0 && !hasApplied)) return null;
+  const hasApplied = Number(states.get(invoice.id)?.credited ?? 0) > 0;
+  if (invoice.status === 'te_controleren' || (invoiceOpen <= 0 && !hasApplied)) return null;
 
   function pick(id: string) {
-    setInvoiceId(id); setReplaceFile(false);
+    setCreditId(id); setReplaceFile(false);
     const c = candidates.find((x) => x.row.id === id);
-    setAmount(c ? String(Math.min(creditOpen, c.open).toFixed(2)) : '');
+    setAmount(c ? String(Math.min(invoiceOpen, c.open).toFixed(2)) : '');
   }
   async function save() {
     if (!chosen || !preview || preview.error || busy) return;
     setBusy(true);
     try {
-      const r = await offset({ data: { creditId: credit.id, invoiceId: chosen.row.id, amount: Math.round(parse(amount) * 100) / 100, replacePaymentFile: staged && replaceFile, confirmed: true } });
+      const r = await offset({ data: { creditId: chosen.row.id, invoiceId: invoice.id, amount: Math.round(parse(amount) * 100) / 100, replacePaymentFile: staged && replaceFile, confirmed: true } });
       await Promise.all([onSaved(), refetch()]);
       toast.success(r.invoiceRemaining > 0 ? `${euro(r.amount)} afgeboekt; ${euro(r.invoiceRemaining)} blijft te betalen` : `${euro(r.amount)} afgeboekt; de factuur is volledig voldaan`);
-      setInvoiceId(''); setAmount(''); setReplaceFile(false);
-      if (r.creditRemaining <= 0) setOpen(false);
+      setCreditId(''); setAmount(''); setReplaceFile(false);
+      if (r.invoiceRemaining <= 0) setOpen(false);
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Afboeken mislukt'); }
     finally { setBusy(false); }
   }
@@ -72,21 +73,21 @@ export function PurchaseCreditOffset({ credit, rows, states, disabled = false, o
   }
 
   return <>
-    <Button size="sm" variant={creditOpen > 0 ? 'default' : 'outline'} disabled={disabled || busy} onClick={() => setOpen(true)}><Scale className="size-4" />{creditOpen > 0 ? 'Afboeken met factuur' : 'Afboeking bekijken'}</Button>
+    <Button size="sm" variant={invoiceOpen > 0 ? 'default' : 'outline'} disabled={disabled || busy} onClick={() => setOpen(true)}><Scale className="size-4" />{invoiceOpen > 0 ? 'Afboeken met creditnota' : 'Afboeking bekijken'}</Button>
     <Dialog open={open} onOpenChange={(value) => { if (!busy) setOpen(value); }}>
       <DialogContent className="max-h-[90dvh] w-[calc(100vw_-_1rem)] max-w-lg overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Creditnota afboeken</DialogTitle>
-          <DialogDescription>{credit.supplier_name} · {credit.invoice_number ?? 'zonder nummer'} · nog {euro(creditOpen)} van {euro(Math.abs(Number(credit.total)))} beschikbaar</DialogDescription>
+          <DialogTitle>Factuur afboeken met creditnota</DialogTitle>
+          <DialogDescription>{invoice.supplier_name} · {invoice.invoice_number ?? 'zonder nummer'} · nog {euro(invoiceOpen)} van {euro(Math.abs(Number(invoice.total)))} te betalen</DialogDescription>
         </DialogHeader>
         {applied.length > 0 && (
           <div className="space-y-2 rounded border border-border p-3 text-sm">
             <p className="font-bold">Al afgeboekt</p>
             {applied.map((a) => {
-              const inv = rows.find((r) => r.id === a.invoice_id);
+              const inv = rows.find((r) => r.id === a.credit_id);
               return (
                 <div key={a.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                  <span className="min-w-0 truncate">{euro(Number(a.amount))} op factuur <span className="font-mono">{inv?.invoice_number ?? '—'}</span> · {day(a.created_at)}</span>
+                  <span className="min-w-0 truncate">{euro(Number(a.amount))} met creditnota <span className="font-mono">{inv?.invoice_number ?? '—'}</span> · {day(a.created_at)}</span>
                   {undoId === a.id
                     ? <span className="flex gap-1"><Button size="sm" variant="destructive" disabled={busy} onClick={() => undoOne(a.id)}>Bevestigen</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => setUndoId(null)}>Annuleren</Button></span>
                     : <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => setUndoId(a.id)}>Ongedaan maken</Button>}
@@ -95,19 +96,19 @@ export function PurchaseCreditOffset({ credit, rows, states, disabled = false, o
             })}
           </div>
         )}
-        {creditOpen > 0 && (candidates.length ? (
+        {invoiceOpen > 0 && (candidates.length ? (
           <fieldset disabled={busy} className="min-w-0 space-y-3">
             <div className="space-y-1">
-              <Label htmlFor={`offset-invoice-${credit.id}`}>Openstaande factuur van {credit.supplier_name}</Label>
-              <SearchableSelect id={`offset-invoice-${credit.id}`} className="w-full rounded border border-border bg-background p-2 text-sm" value={invoiceId} onChange={(e) => pick(e.target.value)}>
-                <option value="">Kies een factuur…</option>
-                {candidates.map((c) => <option key={c.row.id} value={c.row.id}>{c.row.invoice_number ?? 'zonder nummer'} · {day(c.row.invoice_date)} · open {euro(c.open)}{c.row.status === 'betaling_klaargezet' ? ' · betaalbestand gemaakt' : ''}</option>)}
+              <Label htmlFor={`offset-credit-${invoice.id}`}>Beschikbare creditnota van {invoice.supplier_name}</Label>
+              <SearchableSelect id={`offset-credit-${invoice.id}`} className="w-full rounded border border-border bg-background p-2 text-sm" value={creditId} onChange={(e) => pick(e.target.value)}>
+                <option value="">Kies een creditnota…</option>
+                {candidates.map((c) => <option key={c.row.id} value={c.row.id}>{c.row.invoice_number ?? 'zonder nummer'} · {day(c.row.invoice_date)} · beschikbaar {euro(c.open)}</option>)}
               </SearchableSelect>
             </div>
             {chosen && <>
               <div className="space-y-1">
-                <Label htmlFor={`offset-amount-${credit.id}`}>Af te boeken bedrag (€)</Label>
-                <Input id={`offset-amount-${credit.id}`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <Label htmlFor={`offset-amount-${invoice.id}`}>Af te boeken bedrag (€)</Label>
+                <Input id={`offset-amount-${invoice.id}`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </div>
               {preview?.error
                 ? <p className="text-sm font-bold text-destructive">{preview.error}</p>
@@ -123,10 +124,10 @@ export function PurchaseCreditOffset({ credit, rows, states, disabled = false, o
               )}
             </>}
           </fieldset>
-        ) : <p className="text-sm text-muted-foreground">Er is geen goedgekeurde, openstaande factuur van deze leverancier. Keur de factuur eerst goed om ze hier te kunnen kiezen.</p>)}
+        ) : <p className="text-sm text-muted-foreground">Er is geen goedgekeurde creditnota met beschikbaar saldo van deze leverancier. Keur de creditnota eerst goed om ze hier te kunnen kiezen.</p>)}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Sluiten</Button>
-          {creditOpen > 0 && candidates.length > 0 && <Button disabled={busy || !chosen || !preview || !!preview.error || (staged && !replaceFile)} onClick={save}>{busy ? 'Afboeken…' : 'Afboeken'}</Button>}
+          {invoiceOpen > 0 && candidates.length > 0 && <Button disabled={busy || !chosen || !preview || !!preview.error || (staged && !replaceFile)} onClick={save}>{busy ? 'Afboeken…' : 'Afboeken'}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

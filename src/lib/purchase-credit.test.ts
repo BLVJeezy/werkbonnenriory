@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { creditOffsetCandidates, creditOffsetPreview, paymentStateMap, purchaseOpenAmount } from './purchase-credit';
+import { creditOffsetCandidates, invoiceCreditCandidates, creditOffsetPreview, paymentStateMap, purchaseOpenAmount } from './purchase-credit';
 
 const invoice = { id: 'f', kind: 'factuur', status: 'goedgekeurd', total: 1000, supplier_id: 's', supplier_name: 'Facq' };
 const credit = { id: 'c', kind: 'creditnota', status: 'goedgekeurd', total: 250, supplier_id: 's', supplier_name: 'Facq' };
 
 describe('aankoopcreditnota afboeken', () => {
+  it('kiest vanuit de factuur alleen beschikbare goedgekeurde creditnota’s van dezelfde leverancier', () => {
+    const rows = [invoice, credit, { ...credit, id: 'other', supplier_id: 'x' }, { ...credit, id: 'review', status: 'te_controleren' }, { ...credit, id: 'paid', status: 'betaald' }, { ...credit, id: 'full' }, { ...credit, id: 'partial', total: -300 }];
+    const states = paymentStateMap([{ id: 'full', paid: 250, credited: 250 }, { id: 'partial', paid: 100, credited: 100 }]);
+    expect(invoiceCreditCandidates(invoice, rows, states).map((x) => [x.row.id, x.open])).toEqual([['c', 250], ['partial', 200]]);
+  });
   it('laat na afboeking alleen het saldo over om te betalen', () => {
     expect(purchaseOpenAmount(invoice, { paid: 250 })).toBe(750);
     expect(purchaseOpenAmount(invoice)).toBe(1000);

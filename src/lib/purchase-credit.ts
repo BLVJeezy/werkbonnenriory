@@ -24,6 +24,14 @@ export function creditOffsetCandidates<T extends PurchaseDoc>(credit: PurchaseDo
     .filter((x) => x.open > 0);
 }
 
+/** Creditnota's waarmee deze factuur kan worden afgeboekt. */
+export function invoiceCreditCandidates<T extends PurchaseDoc>(invoice: PurchaseDoc, rows: T[], states: Map<string, PurchasePaymentState>) {
+  return rows
+    .filter((r) => r.id !== invoice.id && r.kind === 'creditnota' && r.status === 'goedgekeurd' && sameSupplier(invoice, r))
+    .map((r) => ({ row: r, open: purchaseOpenAmount(r, states.get(r.id)) }))
+    .filter((x) => x.open > 0);
+}
+
 export function creditOffsetPreview(creditOpen: number, invoiceOpen: number, amount: number) {
   const value = r2(amount);
   if (!Number.isFinite(amount) || value <= 0) return { error: 'Vul een bedrag groter dan 0 in' as string | null, creditRemaining: creditOpen, invoiceRemaining: invoiceOpen };
