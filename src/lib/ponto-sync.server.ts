@@ -60,6 +60,8 @@ async function recentTransactions(token: string, accountId: string): Promise<(Po
   return transactions;
 }
 
+const consumedByRebill = (message: string) => message.includes('volledig gebruikt voor een historische herfacturatie');
+
 /** Fetches recent bank transactions via Ponto and marks matching open invoices as paid. */
 export async function syncPontoPayments(supabase: any) {
   const creds = await getCredentials(supabase);
@@ -97,12 +99,15 @@ export async function syncPontoPayments(supabase: any) {
       if (purchase && inv) continue;
       if (purchase) {
         const { data: applied, error } = await supabase.rpc('reconcile_purchase_payment', { p_id: purchase.id, p_key: tx.key, p_amount: tx.amount, p_ref: tx.remittanceInformation, p_date: tx.executionDate ?? new Date().toISOString() });
+        if (error && consumedByRebill(error.message)) { usedKeys.add(tx.key); continue; }
         if (error) throw new Error(error.message);
         if (applied) { purchaseMatched.push(purchase.invoice_number ?? purchase.id); purchase.status = 'betaald'; usedKeys.add(tx.key); }
         continue;
       }
       if (!inv) continue;
       const { data: applied, error } = await supabase.rpc('reconcile_sales_payment', { p_id: inv.id, p_key: tx.key, p_amount: tx.amount, p_ref: tx.remittanceInformation, p_date: tx.executionDate ?? new Date().toISOString() });
+      // Een ontvangst die al volledig herverdeeld is, wordt door de database geweigerd: overslaan, niet de hele synchronisatie stoppen.
+      if (error && consumedByRebill(error.message)) { usedKeys.add(tx.key); continue; }
       if (error) throw new Error(error.message);
       if (applied) { matched.push(inv.number); usedKeys.add(tx.key); }
     }

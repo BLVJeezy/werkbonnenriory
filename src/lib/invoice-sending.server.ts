@@ -2,7 +2,8 @@ import { companyProfile } from "./company-profile";
 import { documentLayout } from "./document-layout";
 import { peppolIdFromVat, type InvoiceCustomer, type InvoiceLine } from './invoice';
 import type { InvoicePdfData } from './invoice-pdf';
-import { deliverInvoice,invoiceMail,invoiceMailWithCc,OKIOKI_INVOICE_EMAIL } from './invoice-delivery';
+import { deliverInvoice,invoiceMail,customerDocumentMail,OKIOKI_INVOICE_EMAIL } from './invoice-delivery';
+import { creditAllocationTotals, creditReference, type CreditInfo } from './credit-note-document';
 import { ownSettings } from "@/lib/tenant-settings";
 const SENDER_PEPPOL_ID='0208:0840931404';
 const PEPPYRUS_BASE = () => process.env['PEPPYRUS_LIVE'] === 'true' ? 'https://api.peppyrus.be/v1' : 'https://api.test.peppyrus.be/v1';
@@ -19,14 +20,29 @@ async function peppyrusSenderId(key: string): Promise<string> {
 const b64 = (bytes: Uint8Array) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
 
 export async function pdfData(supabase: any, inv: any): Promise<InvoicePdfData> {
-  const [{ data: s }, { data: wo }] = await Promise.all([
+  const [{ data: s, error: settingsError }, { data: wo, error: workOrderError }] = await Promise.all([
     ownSettings(supabase.from("settings").select("*")).single(),
-    inv.work_order_id ? supabase.from("work_orders").select("number").eq("id", inv.work_order_id).maybeSingle() : Promise.resolve({ data: null }),
+    inv.work_order_id ? supabase.from("work_orders").select("number").eq("id", inv.work_order_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
   ]);
-  let extra: { title: string; reference: string } | null = null;
+  if (settingsError || !s) throw new Error("Bedrijfsinstellingen konden niet gelezen worden");
+  if (workOrderError) throw new Error("De gekoppelde werkbon kon niet gelezen worden");
+  let extra: { title: string; reference: string; credit?: CreditInfo } | null = null;
   if (inv.kind === "creditnota") {
-    const { data: orig } = inv.credit_for ? await supabase.from("invoices").select("number").eq("id", inv.credit_for).maybeSingle() : { data: null };
-    extra = { title: "CREDITNOTA", reference: `Creditnota voor factuur ${orig?.number ?? "onbekend"}` };
+    // Oorsprong: een factuur uit deze app, of de uitdrukkelijk gekoppelde geïmporteerde factuur (nummer en datum bij het koppelen bewaard).
+    let originNumber: string | undefined, originDate: string | undefined;
+    if (inv.credit_for) {
+      const { data: orig, error } = await supabase.from("invoices").select("number, issue_date").eq("id", inv.credit_for).maybeSingle();
+      if (error || !orig?.number) throw new Error("De oorspronkelijke factuur van deze creditnota kon niet gelezen worden");
+      originNumber = orig.number; originDate = orig.issue_date ?? undefined;
+    } else if (inv.credit_for_fin_invoice_id) {
+      if (!inv.credit_origin_number) throw new Error("De gekoppelde oorspronkelijke factuur heeft geen nummer");
+      originNumber = inv.credit_origin_number; originDate = inv.credit_origin_date ?? undefined;
+    }
+    // Alleen geregistreerde afletteringen bepalen wat verrekend of terugbetaald heet; een leesfout stopt het document.
+    const { data: allocations, error: allocationError } = await supabase.from("credit_note_allocations").select("allocation_type, amount").eq("credit_note_id", inv.id).is("reversed_at", null);
+    if (allocationError) throw new Error("De verrekening van deze creditnota kon niet gelezen worden");
+    const credit: CreditInfo = { ...creditAllocationTotals(allocations ?? []), ...(originNumber ? { originNumber } : {}), ...(originDate ? { originDate } : {}) };
+    extra = { title: "CREDITNOTA", reference: creditReference({ originNumber, originDate, fallback: inv.contract_reference }), credit };
   } else if (inv.contract_reference) {
     extra = { title: 'FACTUUR', reference: inv.contract_reference };
   } else if (!wo) {
@@ -87,8 +103,7 @@ export async function sendOne(supabase: any, inv: any) {
         }
         const { prepareDocument } = await import('./document-tracking.server');
         const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, to, pdf, inv.tenant_id);
-        const { isFullyPaid } = await import("@/lib/invoice");
-        const payload = invoiceMailWithCc(to, d.number, pdf, ubl, label, tracking.url, isFullyPaid(d.total, d.paidAmount), !peppolActive, d.company.profile);
+        const payload = customerDocumentMail({ to, kind: inv.kind, number: d.number, total: d.total, paidAmount: d.paidAmount, credit: d.credit, pdf, ubl, docUrl: tracking.url, okioki: !peppolActive, profile: d.company.profile });
         await tracking.send(() => sendMail(inv.tenant_id, to, d.number, pdf, "pdf", label, payload));
       },
       sendUbl: (to) => sendMail(inv.tenant_id, to, d.number, ubl, "ubl", label),

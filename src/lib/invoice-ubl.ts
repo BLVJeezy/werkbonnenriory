@@ -1,3 +1,4 @@
+import { invoiceBalance } from '@/lib/invoice-balance';
 import { DEFAULT_COMPANY_PROFILE, companyStreetLine } from "./company-profile";
 import type { InvoicePdfData } from "./invoice-pdf";
 import { invoiceTaxGroups } from './contract-billing';
@@ -17,10 +18,16 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
   const vatClean = (c.vatNumber ?? "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
   const customerCountry = /^[A-Z]{2}/.test(vatClean) ? vatClean.slice(0, 2) : /^\d{4}\s?[A-Za-z]{2}$/.test(c.postalCode ?? "") ? "NL" : "BE";
   const totalAbs = Math.round(Math.abs(d.total) * 100) / 100;
-  const prepaid = o.creditNote ? 0 : Math.round(Math.max(0, Math.min(d.paidAmount, totalAbs)) * 100) / 100;
-  const open = Math.round((totalAbs - prepaid) * 100) / 100;
+  const allocated = o.creditNote ? (d.credit?.settled ?? 0) + (d.credit?.refunded ?? 0) : d.paidAmount;
+  const prepaid = Math.round(Math.max(0, Math.min(allocated, totalAbs)) * 100) / 100;
+  const open = invoiceBalance(totalAbs, prepaid);
   const buyerRef = d.reference || (d.workOrderNumber ? `Werkbon ${d.workOrderNumber}` : d.number);
   const root = o.creditNote ? "CreditNote" : "Invoice";
+  // Een creditnota verwijst naar de oorspronkelijke factuur zodra die uitdrukkelijk gekoppeld is: zelfde nummer en datum als op de PDF.
+  const origin = o.creditNote ? d.credit?.originNumber?.trim() : undefined;
+  const billingReference = origin
+    ? `  <cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>${esc(origin)}</cbc:ID>${d.credit?.originDate ? `<cbc:IssueDate>${esc(d.credit.originDate.slice(0, 10))}</cbc:IssueDate>` : ""}</cac:InvoiceDocumentReference></cac:BillingReference>\n`
+    : "";
   const qtyTag = o.creditNote ? "CreditedQuantity" : "InvoicedQuantity";
   const lines = d.lines.map((l, i) => {
     const rate = l.vatRate ?? d.vatRate;
@@ -52,7 +59,7 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
   ${invoiceVatNotices(d).map(notice => `<cbc:Note>${esc(notice.text)}</cbc:Note>`).join('\n  ')}
   <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
   <cbc:BuyerReference>${esc(buyerRef)}</cbc:BuyerReference>
-  ${o.pdfBase64 ? `<cac:AdditionalDocumentReference>
+${billingReference}  ${o.pdfBase64 ? `<cac:AdditionalDocumentReference>
     <cbc:ID>${esc(d.number)}</cbc:ID>
     <cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="Factuur-${esc(d.number)}.pdf">${o.pdfBase64}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment>
   </cac:AdditionalDocumentReference>` : ""}
@@ -68,7 +75,7 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
     ${c.vatNumber ? `<cac:PartyTaxScheme><cbc:CompanyID>${esc(c.vatNumber.replace(/[^A-Z0-9]/gi, "").toUpperCase())}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : ""}
     <cac:PartyLegalEntity><cbc:RegistrationName>${esc(c.name)}</cbc:RegistrationName></cac:PartyLegalEntity>
   </cac:Party></cac:AccountingCustomerParty>
-  ${d.company.iban ? `<cac:PaymentMeans><cbc:PaymentMeansCode>30</cbc:PaymentMeansCode><cbc:PaymentID>${esc(invoicePaymentReference(d.number))}</cbc:PaymentID><cac:PayeeFinancialAccount><cbc:ID>${esc(d.company.iban.replace(/\s/g, ""))}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>` : ""}
+  ${d.company.iban && !o.creditNote ? `<cac:PaymentMeans><cbc:PaymentMeansCode>30</cbc:PaymentMeansCode><cbc:PaymentID>${esc(invoicePaymentReference(d.number))}</cbc:PaymentID><cac:PayeeFinancialAccount><cbc:ID>${esc(d.company.iban.replace(/\s/g, ""))}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>` : ""}
   <cac:TaxTotal>
     <cbc:TaxAmount currencyID="EUR">${a(Math.abs(d.vat))}</cbc:TaxAmount>
     ${subtotals}
@@ -78,7 +85,7 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
     <cbc:TaxExclusiveAmount currencyID="EUR">${a(Math.abs(d.net))}</cbc:TaxExclusiveAmount>
     <cbc:TaxInclusiveAmount currencyID="EUR">${a(totalAbs)}</cbc:TaxInclusiveAmount>
     <cbc:PrepaidAmount currencyID="EUR">${a(prepaid)}</cbc:PrepaidAmount>
-    <cbc:PayableAmount currencyID="EUR">${a(o.creditNote ? totalAbs : open)}</cbc:PayableAmount>
+    <cbc:PayableAmount currencyID="EUR">${a(open)}</cbc:PayableAmount>
   </cac:LegalMonetaryTotal>${lines}
 </${root}>`;
 }

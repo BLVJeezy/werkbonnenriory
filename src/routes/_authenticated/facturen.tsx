@@ -29,6 +29,7 @@ import { sendWerkbonEmail } from '@/lib/werkbon-mail.functions';
 import { InvoicePaymentDetails } from '@/components/InvoicePaymentDetails';
 import { invoicePaymentReference } from '@/lib/invoice-payment-reference';
 import { CreditNoteSettle } from '@/components/CreditNoteSettle';
+import { HistoricalRebill } from '@/components/HistoricalRebill';
 import { ownSettings } from "@/lib/tenant-settings";
 
 export const Route = createFileRoute("/_authenticated/facturen")({
@@ -449,7 +450,7 @@ function Facturen() {
                               const otherId = al.credit_note_id === i.id ? al.invoice_id : al.credit_note_id;
                               const other = otherId ? data.invoices.find((x) => x.id === otherId) : null;
                               const label = al.credit_note_id === i.id
-                                ? (other ? `Verrekend met factuur ${other.number}` : "Terugbetaald")
+                                ? (other ? `Verrekend met factuur ${other.number}` : al.allocation_type === "bank_refund" || al.allocation_type === "manual_refund" ? "Terugbetaald" : "Verrekend met oorspronkelijke factuur")
                                 : (other ? `Verrekend met CN ${other.number}` : "Verrekend met creditnota");
                               return <span key={al.id} className="rounded bg-accent/60 px-1.5 font-medium text-accent-foreground">{label}: {euro(Number(al.amount))} ({new Date(al.allocated_date).toLocaleDateString("nl-BE")})</span>;
                             })}
@@ -467,7 +468,7 @@ function Facturen() {
                             {i.work_order_id && <WorkOrderPreview workOrderId={i.work_order_id} size="sm" />}
                             {i.work_order_id && <Button variant="outline" size="sm" disabled={busy} onClick={() => sendWerkbon(i.work_order_id!)}>Werkbon verzenden</Button>}
                             {i.kind !== "creditnota" && <Button variant="outline" size="sm" disabled={busy} onClick={() => makeCreditNote(i.id)}>Creditnota</Button>}
-                            {i.kind === "creditnota" && <CreditNoteSettle credit={i} invoices={data.invoices} onDone={refresh} />}
+                            {i.kind === "creditnota" && <><HistoricalRebill credit={i} onDone={refresh} /><CreditNoteSettle credit={i} invoices={data.invoices} onDone={refresh} /></>}
                             {i.kind !== "creditnota" && open && <PaymentReminders invoiceId={i.id} />}
                             {i.kind !== "creditnota" && open && <InvoicePaymentDetails invoice={i} company={{ name: s?.company_name ?? "Riory bv", iban: s?.company_iban ?? null, bic: s?.company_bic ?? null }} />}
                             {i.kind !== "creditnota" && <NewInvoice copyFrom={i} copyLabel={data.invoices.some((c) => c.credit_for === i.id) ? "Nieuwe factuur (gecorrigeerd)" : "Kopie als nieuwe factuur"} onCreated={refresh} />}

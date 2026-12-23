@@ -35,8 +35,8 @@ describe('Betalingsherinneringen – voorwaarden 11.3 en 11.5–11.7', () => {
   it('onderneming 10 procent minimum 150', () => { expect(businessCompensation(500)).toBe(150); expect(businessCompensation(2000)).toBe(200); });
   it('betaalde factuur blokkeren', () => { expect(() => buildReminder({ ...base, invoice: { ...invoice, paid_amount: 500 } })).toThrow('Geen openstaand'); });
   it('creditnota is geen te innen schuld', () => { expect(() => buildReminder({ ...base, invoice: { ...invoice, kind: 'creditnota' } })).toThrow('Geen openstaand'); });
-  it('verrekent gedeeltelijke betaling en creditnota', () => { expect(buildReminder({ ...base, invoice: { ...invoice, paid_amount: 100 }, creditAmount: 50 }).principal).toBe(350); });
-  it('volledig gecrediteerd blokkeert', () => { expect(() => buildReminder({ ...base, creditAmount: 500 })).toThrow('Geen openstaand'); });
+  it('trekt een gekoppelde creditnota niet opnieuw af: alleen de echte allocatie telt', () => { expect(buildReminder({ ...base, invoice: { ...invoice, paid_amount: 100 }, creditAmount: 50 }).principal).toBe(400); });
+  it('een niet-verrekende creditnota sluit het saldo niet fictief', () => { expect(buildReminder({ ...base, creditAmount: 500 }).principal).toBe(500); });
   it('kosteloze stap 3 na gratis stap 2 vereist geen voorwaardenbevestiging en blijft €0', () => {
     const freeSecond = { stage: 2, status: 'accepted', sent_at: '2026-11-01T09:00:00Z', document: { debtorKind: 'consumer', compensation: 0 } };
     const doc = buildReminder({ ...base, today: '2026-11-30', stage: 3, history: [freeSecond], termsAccepted: false });

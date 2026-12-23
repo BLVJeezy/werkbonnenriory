@@ -1,3 +1,4 @@
+import { invoiceBalance } from '@/lib/invoice-balance';
 import type { PDFDocument } from "pdf-lib";
 import QRCode from "qrcode";
 import { companyStreetLine, DEFAULT_COMPANY_PROFILE } from "./company-profile";
@@ -9,6 +10,7 @@ import { invoiceVatNotices } from "./invoice-vat-notices";
 import { splitLineText } from "./line-text";
 import type { PdfTheme } from "./pdf-theme";
 import { buildSepaQr } from "./sepa-qr";
+import { creditSummary } from "./credit-note-document";
 
 const W = 595.28, H = 841.89, M = 48;
 const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("nl-BE", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -40,7 +42,8 @@ export async function drawStyledInvoice(doc: PDFDocument, d: InvoicePdfData, t: 
   const raw = (d.title ?? "FACTUUR").trim();
   const title = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
   const isInvoice = title === "Factuur";
-  y = t.titleBlock(page, title, [[`${title}nummer`, d.number], [isInvoice ? "Factuurdatum" : "Datum", date(d.issueDate)], ...(d.total >= 0 ? [["Vervaldatum", date(d.dueDate)] as [string, string]] : [])]);
+  y = t.titleBlock(page, title, [[`${title}nummer`, d.number], [isInvoice ? "Factuurdatum" : "Datum", date(d.issueDate)], ...(d.total >= 0 && d.credit === undefined ? [["Vervaldatum", date(d.dueDate)] as [string, string]] : [])]);
+  const credit = d.total < 0 || d.credit !== undefined ? creditSummary(d.total, d.credit) : null;
 
   // Afzender en klant naast elkaar
   const colW = 230, cx = 314;
@@ -134,12 +137,12 @@ export async function drawStyledInvoice(doc: PDFDocument, d: InvoicePdfData, t: 
   if (exempt) tot("BTW (vrijgesteld)", money(0));
   else if (d.lines.some((l) => l.vatRate !== undefined)) for (const g of invoiceTaxGroups(d.lines, d.vatRate)) tot(`BTW ${g.rate}%`, money(g.vat));
   else tot(`BTW ${d.vatRate}%`, money(d.vat));
-  const open = Math.max(0, r2(d.total - d.paidAmount));
+  const open = invoiceBalance(d.total, d.paidAmount);
   const partly = d.total > 0 && d.paidAmount > 0.005 && open > 0.005;
   if (partly) { tot(exempt ? "Totaal" : "Totaal incl. btw", money(d.total)); tot("Reeds betaald", `- ${money(d.paidAmount)}`); }
   ensure(52);
   page.drawRectangle({ x: tx - 12, y: y - 28, width: W - M - tx + 12, height: 40, color: t.bar });
-  left(partly ? "Nog te betalen" : d.total < 0 ? "Totaal terug te betalen" : open <= 0.005 ? "Totaal" : "Totaal te betalen", tx, y - 12, 10.5, bold, t.white);
+  left(partly ? "Nog te betalen" : credit ? "Creditbedrag" : open <= 0.005 ? "Totaal" : "Totaal te betalen", tx, y - 12, 10.5, bold, t.white);
   right(money(partly ? open : d.total), cols.amt, y - 14, 15, bold, t.white);
   y -= 50;
 
@@ -161,19 +164,25 @@ export async function drawStyledInvoice(doc: PDFDocument, d: InvoicePdfData, t: 
 
   // Betaalgegevens
   const reference = invoicePaymentReference(d.number);
-  const due = d.total > 0 && open > 0.005;
+  const due = !credit && d.total > 0 && open > 0.005;
   const qr = due && d.company.iban
     ? await doc.embedPng(await QRCode.toDataURL(buildSepaQr({ serviceName: d.company.name, iban: d.company.iban, bic: d.company.bic, amount: open, reference: d.number }), { width: 320, margin: 2, errorCorrectionLevel: "M" }))
     : null;
   const rows: [string, string][] = due
     ? ([["IBAN", d.company.iban ?? ""], ["BIC", d.company.bic ?? ""], ["Begunstigde", d.company.name], ["Mededeling", reference], ["Te betalen vóór", date(d.dueDate)], ...(partly ? [["Bedrag", money(open)]] : [])] as [string, string][]).filter(([, v]) => v)
-    : [[d.total < 0 ? "Terugbetaling aan de klant" : "Reeds betaald", money(d.total < 0 ? -d.total : d.paidAmount)], ["Mededeling", reference]];
+    : credit
+      // Geen betaalgegevens en geen belofte van terugbetaling: alleen het creditbedrag en wat werkelijk geregistreerd is.
+      ? [...credit.rows.map(([label, value]) => [label, pr(value)] as [string, string]), ["", credit.closing]]
+      : [["Reeds betaald", money(d.paidAmount)], ["Mededeling", reference]];
   const boxH = Math.max(36 + rows.length * 14, qr ? 100 : 0);
   ensure(boxH + 16);
   y -= 4;
   page.drawRectangle({ x: M, y: y - boxH, width: W - 2 * M, height: boxH, color: t.panel });
-  left("BETAALGEGEVENS", M + 14, y - 20, 9, bold, t.bar);
-  rows.forEach(([label, value], i) => { left(label, M + 14, y - 38 - i * 14, 9, font, t.muted); left(value, M + (due ? 128 : 170), y - 38 - i * 14, 9, bold, t.ink); });
+  left(credit ? "VERREKENING" : "BETAALGEGEVENS", M + 14, y - 20, 9, bold, t.bar);
+  rows.forEach(([label, value], i) => {
+    if (!label) { left(value, M + 14, y - 38 - i * 14, 9, font, t.text); return; }
+    left(label, M + 14, y - 38 - i * 14, 9, font, t.muted); left(value, M + (due ? 128 : credit ? 230 : 170), y - 38 - i * 14, 9, bold, t.ink);
+  });
   if (qr) page.drawImage(qr, { x: W - M - 94, y: y - boxH + (boxH - 80) / 2, width: 80, height: 80 });
   y -= boxH + 22;
 

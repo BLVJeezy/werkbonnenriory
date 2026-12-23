@@ -1,3 +1,4 @@
+import { invoiceBalance } from './invoice-balance';
 import { companyProfile } from "./company-profile";
 import type { Json } from '@/integrations/supabase/types';
 import { brandedBody } from './mail-html';
@@ -20,10 +21,8 @@ export async function processAutoReminders(supabaseAdmin: any) {
   if (error) throw new Error(error.message);
   const ids = (invoices ?? []).map((i: any) => i.id);
   if (!ids.length) return { checked: 0, sent: [], skipped: [] };
-  const [{ data: reminders }, { data: credits }] = await Promise.all([
-    supabaseAdmin.from('invoice_reminders').select('invoice_id,stage,status,sent_at,document').in('invoice_id', ids),
-    supabaseAdmin.from('invoices').select('credit_for,total').eq('kind', 'creditnota').in('credit_for', ids),
-  ]);
+  const { data: reminders, error: reminderError } = await supabaseAdmin.from('invoice_reminders').select('invoice_id,stage,status,sent_at,document').in('invoice_id', ids);
+  if (reminderError) throw new Error(reminderError.message);
   const historyOf = (id: string) => (reminders ?? []).filter((r: any) => r.invoice_id === id);
   const nextStage = (id: string): 1 | 2 | 3 | null => {
     const h = historyOf(id);
@@ -31,7 +30,7 @@ export async function processAutoReminders(supabaseAdmin: any) {
     const max = Math.max(0, ...h.map((r: any) => Number(r.stage)));
     return max >= 3 ? null : ((max + 1) as 1 | 2 | 3);
   };
-  const candidates = (invoices ?? []).filter((i: any) => nextStage(i.id) && Number(i.total) - Number(i.paid_amount) > 0.005);
+  const candidates = (invoices ?? []).filter((i: any) => nextStage(i.id) && invoiceBalance(Number(i.total), Number(i.paid_amount)) > 0.005);
   if (!candidates.length) return { checked: ids.length, sent: [], skipped: [] };
 
   const { getConnectionKeyForUser } = await import('./appUserConnections.server');
@@ -50,7 +49,8 @@ export async function processAutoReminders(supabaseAdmin: any) {
   for (const inv of candidates.slice(0, 20)) {
     let document;
     try {
-      const creditAmount = (credits ?? []).filter((c: any) => c.credit_for === inv.id).reduce((s: number, c: any) => s + Math.abs(Number(c.total)), 0);
+      // Aflettering zit al in paid_amount: geen tweede aftrek van gekoppelde creditnota's.
+      const creditAmount = 0;
       const customer = inv.customer as ReminderInvoice['customer'];
       const history = historyOf(inv.id);
       const stage = nextStage(inv.id)!;

@@ -1,3 +1,4 @@
+import { invoiceBalance } from '@/lib/invoice-balance';
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,19 +13,23 @@ const KEY = "riory-notice-alert-seen";
 export function OverdueAfterNoticeAlert() {
   const [rows, setRows] = useState<Row[]>([]);
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
   useEffect(() => {
     (async () => {
-      const { data: rem } = await supabase.from("invoice_reminders").select("invoice_id,sent_at").eq("stage", 3).eq("status", "accepted");
+      const { data: rem, error: reminderError } = await supabase.from("invoice_reminders").select("invoice_id,sent_at").eq("stage", 3).eq("status", "accepted");
+      if (reminderError) throw new Error(reminderError.message);
       const today = brusselsDate();
       const ids = (rem ?? []).filter(r => r.sent_at && addDays(brusselsDate(new Date(r.sent_at)), 15) <= today).map(r => r.invoice_id);
       if (!ids.length) return;
-      const { data: inv } = await supabase.from("invoices").select("id,number,total,paid_amount,customer").in("id", ids);
-      const open = (inv ?? []).map(i => ({ id: i.id, number: i.number, balance: Number(i.total) - Number(i.paid_amount), name: (i.customer as any)?.name ?? "" })).filter(i => i.balance > 0.005);
+      const { data: inv, error: invoiceError } = await supabase.from("invoices").select("id,number,total,paid_amount,customer").in("id", ids);
+      if (invoiceError) throw new Error(invoiceError.message);
+      const open = (inv ?? []).map(i => ({ id: i.id, number: i.number, balance: invoiceBalance(Number(i.total), Number(i.paid_amount)), name: (i.customer as any)?.name ?? "" })).filter(i => i.balance > 0.005);
       if (!open.length) return;
       setRows(open);
       if (sessionStorage.getItem(KEY) !== today) setOpen(true);
-    })();
+    })().catch((e: unknown) => setError(e instanceof Error ? e.message : "Saldo kon niet gelezen worden"));
   }, []);
+  if (error) return <p role="alert" className="text-sm text-destructive">Controle na ingebrekestelling kon niet geladen worden: {error}</p>;
   if (!rows.length) return null;
   const close = () => { sessionStorage.setItem(KEY, brusselsDate()); setOpen(false); };
   return (

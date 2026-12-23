@@ -1,3 +1,4 @@
+import { invoiceBalance } from '@/lib/invoice-balance';
 import { DEFAULT_COMPANY_PROFILE, companyAddressLine, type CompanyProfile } from './company-profile';
 import { addDays, type InvoiceCustomer } from './invoice';
 import { invoicePaymentReference } from './invoice-payment-reference';
@@ -32,7 +33,7 @@ export function buildReminder(o: {
 }): ReminderDocument {
   const cp = o.companyProfile ?? DEFAULT_COMPANY_PROFILE;
   const { invoice: i, stage, debtorKind, today } = o;
-  const balance = round(Math.max(0, Number(i.total) - Number(i.paid_amount) - o.creditAmount));
+  const balance = invoiceBalance(Number(i.total), Number(i.paid_amount));
   if (i.kind === 'creditnota' || balance <= .005) throw new Error('Geen openstaand factuursaldo om aan te manen.');
   if (i.due_date >= today) throw new Error('De vervaldag is nog niet verstreken.');
   if (!i.pdf_sent_at) throw new Error('Verzend eerst de oorspronkelijke factuur.');

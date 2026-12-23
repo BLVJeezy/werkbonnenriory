@@ -622,6 +622,17 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
   const { data: accounts = [] } = useAccounts(c);
   const { data: paymentAllocations = [] } = useQuery({ queryKey: ['fin', 'bank-allocations', c], queryFn: async () => fetchAll<any>((a, b) => db.from('fin_bank_allocations').select('*').eq('company_id', c).order('id').range(a, b)) });
   const { data: rawTx = [] } = useQuery({ queryKey: ["fin", "bank", c], queryFn: async () => (await fetchAll((a, b) => db.from("fin_bank_tx").select("*").eq("company_id", c).order("tx_date", { ascending: false }).order("id").range(a, b))) as any[], refetchInterval: 30_000 });
+  const rebillQuery = useQuery({ queryKey: ['fin', 'historical-rebills', c], queryFn: async () => {
+    const rows: any[] = []; let offset = 0;
+    for (;;) {
+      const { data, error } = await db.from('sales_rebills').select('bank_tx_id,original_fin_invoice_id,replacement_invoice_id,credit_note_id,surplus_invoice_id,bank_amount,replacement_amount,surplus_amount,receipt_mode,evidence_document').eq('company_id', c).order('id').range(offset,offset+199);
+      if (error) throw error;
+      if (!data?.length) break;
+      rows.push(...data); offset += data.length;
+    }
+    return rows;
+  } });
+  const historical = new Map((rebillQuery.data ?? []).map(r => [r.bank_tx_id,r]));
   // Verrichtingen van 0,00 zijn bankmeldingen (bv. nieuw domiciliëringsmandaat), geen betalingen.
   const tx = rawTx.filter((t) => Math.abs(Number(t.amount)) >= 0.005).map((t) => { const allocated = r2(paymentAllocations.filter((a) => a.transaction_id === t.id).reduce((sum, a) => sum + Number(a.amount), 0)); return { ...t, original_amount: Number(t.amount), allocated_amount: allocated, amount: !t.entry_id && allocated > 0 ? Math.sign(Number(t.amount)) * r2(Math.abs(Number(t.amount)) - allocated) : Number(t.amount) }; });
   const { data: open = [] } = useQuery({ queryKey: ["fin", "open-inv", c], queryFn: async () => (await db.from("fin_invoices").select("*, fin_invoice_lines(ex_vat, vat)").eq("company_id", c).neq("status", "betaald")).data ?? [] });
@@ -636,7 +647,11 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
     const add = (k: string | null | undefined, v: number) => { if (k) credited.set(k, r2((credited.get(k) ?? 0) + Math.abs(v))); };
     ((await fetchAll((a, b) => db.from("invoices").select("credit_for, total").eq("kind", "creditnota").not("credit_for", "is", null).order("id").range(a, b))) as any[]).forEach((r) => add(`wb-${r.credit_for}`, Number(r.total)));
     ((await fetchAll((a, b) => db.from("fin_invoices").select("original_invoice_id, fin_invoice_lines(ex_vat, vat)").eq("company_id", c).eq("doc_type", "creditnota").not("original_invoice_id", "is", null).order("id").range(a, b))) as any[]).forEach((r) => add(r.original_invoice_id, (r.fin_invoice_lines ?? []).reduce((s: number, l: any) => s + Number(l.ex_vat) + Number(l.vat), 0)));
-    return paid.map((i) => ({ ...i, credited: r2((credited.get(i.id) ?? 0) + (i.source_ref ? credited.get(i.source_ref) ?? 0 : 0)) })).filter((i) => !linked.has(i.id) && !(i.number && nums.has(i.number)) && total(i) - i.credited > 0.005);
+    const { data: rebills, error: rebillError } = await db.from('sales_rebills').select('original_fin_invoice_id,replacement_invoice_id,credit_note_id,surplus_invoice_id').eq('company_id', c);
+    if (rebillError) throw rebillError;
+    const historicalOrigins = new Set((rebills ?? []).map((r: any) => r.original_fin_invoice_id));
+    const historicalRefs = new Set((rebills ?? []).flatMap((r: any) => [r.replacement_invoice_id, r.credit_note_id].map((id: string) => `wb-${id}`)));
+    return paid.filter(i => !historicalOrigins.has(i.id) && !historicalRefs.has(i.source_ref)).map((i) => ({ ...i, credited: r2((credited.get(i.id) ?? 0) + (i.source_ref ? credited.get(i.source_ref) ?? 0 : 0)) })).filter((i) => !linked.has(i.id) && !(i.number && nums.has(i.number)) && total(i) - i.credited > 0.005);
   } });
   const [bankAcc, setBankAcc] = useState("550200");
   const ctl = controlAccounts(accounts.map((a) => a.number));
@@ -1243,6 +1258,7 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
         <p className="mt-1 text-xs text-muted-foreground">Deze facturen staan nog open op Klanten/Leveranciers tot er een betaling aan gekoppeld wordt.</p>
       </Card>
       <Card title={`Verwerkt (${tx.filter((t) => t.entry_id || t.matched_purchase_invoice_id).length})`}>
+        {rebillQuery.isError && <p role="alert" className="text-destructive">Historische herfacturaties konden niet geladen worden. {rebillQuery.error.message}</p>}
         <Input className="mb-2 max-w-sm" aria-label="Zoek verwerkte betaling" placeholder="Zoek betaling (naam, mededeling, bedrag, factuur)…" value={zoekVerwerkt} onChange={(e) => setZoekVerwerkt(e.target.value)} />
         <div className="max-h-[50dvh] space-y-1 overflow-y-auto text-sm">
           {tx.filter((t) => { if (!t.entry_id && !t.matched_purchase_invoice_id) return false; const q = zoekVerwerkt.trim().toLowerCase(); if (!q) return true; const m = t.matched_invoice_id ? invById.get(t.matched_invoice_id) : null; return `${t.counterparty ?? ""} ${t.description ?? ""} ${t.amount} ${t.tx_date} ${m?.number ?? ""} ${m?.counterparty ?? ""}`.toLowerCase().includes(q); }).slice(0, 300).map((t) => {
@@ -1250,7 +1266,8 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
             return (
             <div key={t.id} className="flex items-center justify-between gap-2 rounded border border-border p-2">
               <span>{t.tx_date} · {t.counterparty}{t.counterparty_account ? <span className="text-xs text-muted-foreground"> · {t.counterparty_account}</span> : null} {t.bank_account ? <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{t.bank_account}</span> : null}{" "}
-                {inv ? <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs">Factuur {inv.number} · {inv.counterparty} · {inv.invoice_date}</span>
+                {historical.has(t.id) ? <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs">Historische herfacturatie · {eur(Number(historical.get(t.id)!.replacement_amount))} naar vervangfactuur · {eur(Number(historical.get(t.id)!.surplus_amount))} op saldofactuur · dezelfde bankboeking behouden{historical.get(t.id)!.receipt_mode === 'ongekoppeld' ? ` · ontvangst zonder factuurkoppeling, bewijs: ${historical.get(t.id)!.evidence_document}` : ''}</span>
+                  : inv ? <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs">Factuur {inv.number} · {inv.counterparty} · {inv.invoice_date}</span>
                   : t.matched_purchase_invoice_id ? <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs">Aankoopfactuur {appPurchases.find((p) => p.purchase_id === t.matched_purchase_invoice_id)?.number} · {appPurchases.find((p) => p.purchase_id === t.matched_purchase_invoice_id)?.counterparty}</span>
                   : t.matched_invoice_id ? <span className="text-xs text-muted-foreground">afgeletterd</span>
                   : paymentAllocations.some((a) => a.transaction_id === t.id) ? <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs">Verdeeld: {paymentAllocations.filter((a) => a.transaction_id === t.id).map((a) => { const i = invoiceChoices.find((i) => a.purchase_invoice_id ? i.purchase_id === a.purchase_invoice_id : i.id === a.invoice_id); return `${i?.counterparty ?? ''} ${i?.number ?? ''} ${eur(Number(a.amount))}`; }).join(' · ')}</span>
@@ -1258,7 +1275,7 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
                   : <span className="text-xs text-muted-foreground">geboekt zonder factuur</span>}
               </span>
               <span className="flex items-center gap-2"><span className={Number(t.amount) < 0 ? "text-destructive" : ""}>{eur(Number(t.amount))}</span>
-                <Button size="sm" variant="outline" disabled={wachtIds.has(t.id) && t.allocated_amount > 0} onClick={async () => { if (!confirm("Koppeling en boeking van deze betaling ongedaan maken?")) return; try { if (t.entry_id) await undoEntry(c, t.entry_id); else await undoPurchaseBankTx(t.id); toast.success("Losgekoppeld"); refresh(); } catch (e: any) { toast.error(e.message); } }}>Ongedaan maken</Button></span>
+                <Button size="sm" variant="outline" disabled={historical.has(t.id) || (wachtIds.has(t.id) && t.allocated_amount > 0)} onClick={async () => { if (!confirm("Koppeling en boeking van deze betaling ongedaan maken?")) return; try { if (t.entry_id) await undoEntry(c, t.entry_id); else await undoPurchaseBankTx(t.id); toast.success("Losgekoppeld"); refresh(); } catch (e: any) { toast.error(e.message); } }}>Ongedaan maken</Button></span>
             </div>
             );
           })}

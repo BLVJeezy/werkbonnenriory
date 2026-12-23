@@ -16,17 +16,16 @@ async function admin(ctx: Ctx) {
   if (error || !data) throw new Error('Alleen voor beheerder.');
 }
 async function documentFor(ctx: Ctx, i: Input) {
-  const [inv, settings, credit, history] = await Promise.all([
+  const [inv, settings, history] = await Promise.all([
     ctx.supabase.from('invoices').select('*').eq('id', i.invoiceId).single(),
     ownSettings(ctx.supabase.from('settings').select('*')).single(),
-    ctx.supabase.from('invoices').select('total').eq('credit_for', i.invoiceId).eq('kind', 'creditnota'),
     ctx.supabase.from('invoice_reminders').select('*').eq('invoice_id', i.invoiceId).order('stage'),
   ]);
-  for (const result of [inv, settings, credit, history]) { if (result.error) throw new Error(result.error.message); }
+  for (const result of [inv, settings, history]) { if (result.error) throw new Error(result.error.message); }
   if (!inv.data || !settings.data) throw new Error('Factuur of instellingen ontbreken.');
   const s = settings.data;
   return buildReminder({ invoice: inv.data as unknown as ReminderInvoice, history: history.data ?? [],
-    creditAmount: (credit.data ?? []).reduce((sum, c) => sum + Math.abs(Number(c.total)), 0),
+    creditAmount: 0, // De echte aflettering zit al in het betaalde bedrag.
     ...i, today: brusselsDate(), companyName: s.company_name, companyVat: s.company_vat, iban: s.company_iban ?? '', companyProfile: companyProfile(s) });
 }
 const b64 = (bytes: Uint8Array) => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };

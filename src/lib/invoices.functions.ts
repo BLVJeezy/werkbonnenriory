@@ -251,11 +251,10 @@ export const sendInvoiceCopy = createServerFn({ method: "POST" })
     const ubl = b64(new TextEncoder().encode(invoiceUbl(d, { senderId: copyHome ? '0208:0840931404' : (peppolIdFromVat(d.company.vat) ?? ''), receiverId: peppolIdFromVat(d.customer.vatNumber), pdfBase64: pdf, creditNote: inv.kind === "creditnota" })));
     const { prepareDocument } = await import('./document-tracking.server');
     const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, data.to, pdf, inv.tenant_id);
-    const { invoiceMailWithCc, OKIOKI_INVOICE_EMAIL } = await import('./invoice-delivery');
-    const { isFullyPaid } = await import("@/lib/invoice");
+    const { customerDocumentMail, OKIOKI_INVOICE_EMAIL } = await import('./invoice-delivery');
     const { data: st } = await ownSettings(context.supabase.from("settings").select("peppol_active")).maybeSingle();
     const peppolActive = copyHome ? Boolean(st?.peppol_active) : true;
-    const payload = invoiceMailWithCc(data.to, d.number, pdf, ubl, label, tracking.url, isFullyPaid(d.total, d.paidAmount), !peppolActive, d.company.profile);
+    const payload = customerDocumentMail({ to: data.to, kind: inv.kind, number: d.number, total: d.total, paidAmount: d.paidAmount, credit: d.credit, pdf, ubl, docUrl: tracking.url, okioki: !peppolActive, profile: d.company.profile });
     const { sendFromTenantMailbox } = await import('./tenant-mailbox.server');
     const copyTenant = await (await import('./tenant.server')).resolveTenantId({ tenantId: inv.tenant_id, userId: context.userId });
     await tracking.send(() => sendFromTenantMailbox(copyTenant, payload));
