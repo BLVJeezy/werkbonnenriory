@@ -73,9 +73,9 @@ export async function syncPontoPayments(supabase: any) {
   const open = (invoices ?? [])
     .map((i: any) => ({ id: i.id as string, number: i.number as string, total: Number(i.total), paidAmount: Number(i.paid_amount) }))
     .filter((i: { total: number; paidAmount: number }) => i.total > 0 && i.paidAmount + 0.005 < i.total);
-  const { data: purchases, error: purchaseError } = await supabase.from('purchase_invoices').select('id,invoice_number,payment_ref,total,kind,status').in('status', ['goedgekeurd','betaling_klaargezet']);
+  const { data: purchases, error: purchaseError } = await supabase.from('purchase_invoices').select('id,invoice_number,payment_ref,total,kind,status,bank_paid_base').in('status', ['goedgekeurd','betaling_klaargezet']);
   if (purchaseError) throw new Error(purchaseError.message);
-  const payable = (purchases ?? []).map((r: any) => ({ ...r, total: Number(r.total) }));
+  const payable = (purchases ?? []).map((r: any) => ({ ...r, total: Number(r.total), open: Math.round((Math.abs(Number(r.total)) - Number(r.bank_paid_base ?? 0)) * 100) / 100 }));
   const { data: used, error: usedError } = await supabase.from('ponto_reconciliations').select('transaction_key');
   if (usedError) throw new Error(usedError.message);
   const usedKeys = new Set((used ?? []).map((r: any) => r.transaction_key));

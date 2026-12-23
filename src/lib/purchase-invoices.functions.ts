@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizePurchaseInvoice, type ParsedPurchaseInvoice } from "@/lib/purchase-invoice";
 import { canExportPurchase } from '@/lib/purchase-payment';
+import { paymentStateMap, purchaseOpenAmount } from '@/lib/purchase-credit';
 import { paymentCommunication, creditorBank } from '@/lib/purchase-booking';
 import { syncSupplierPaymentMethod } from './supplier-payment';
 import { z } from 'zod';
@@ -13,6 +14,18 @@ type Ctx = { supabase: any; userId: string };
 async function assertAdmin({ supabase, userId }: Ctx) {
   const { data } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" });
   if (!data) throw new Error("Alleen voor beheerder");
+}
+
+/** Bedrag dat op elk document al met een creditnota is afgeboekt (0 wanneer er geen afboeking is). */
+async function creditedAmounts(supabase: any, ids: string[]) {
+  const out = new Map<string, number>();
+  if (!ids.length) return out;
+  const read = (column: 'credit_id' | 'invoice_id') => supabase.from('purchase_credit_allocations').select('id,credit_id,invoice_id,amount').in(column, ids);
+  const [asCredit, asInvoice] = await Promise.all([read('credit_id'), read('invoice_id')]);
+  if (asCredit.error || asInvoice.error) throw new Error((asCredit.error ?? asInvoice.error).message);
+  const data = [...new Map([...(asCredit.data ?? []), ...(asInvoice.data ?? [])].map((a: any) => [a.id, a])).values()];
+  for (const a of data) for (const id of [a.credit_id, a.invoice_id]) if (ids.includes(id)) out.set(id, Math.round(((out.get(id) ?? 0) + Number(a.amount)) * 100) / 100);
+  return out;
 }
 
 /** Manual trigger: Peppol first, then the accounting mailbox. */
@@ -59,6 +72,12 @@ export const updatePurchaseInvoice = createServerFn({ method: "POST" })
       invoiceNumber: data.invoiceNumber, invoiceDate: data.invoiceDate, dueDate: data.dueDate,
       lines: data.lines, net: data.net, vat: data.vat, total: data.total, paymentRef: data.paymentRef,
     });
+    const credited = (await creditedAmounts(context.supabase, [data.id])).get(data.id) ?? 0;
+    if (credited > 0) {
+      const { data: current } = await context.supabase.from('purchase_invoices').select('kind').eq('id', data.id).single();
+      if (data.kind && current && data.kind !== current.kind) throw new Error('Dit document is met een creditnota afgeboekt; maak de afboeking eerst ongedaan om het documenttype te wijzigen');
+      if (Math.abs(n.total) + 0.005 < credited) throw new Error('Het bedrag kan niet kleiner worden dan wat al met een creditnota is afgeboekt');
+    }
     const { error } = await context.supabase.from("purchase_invoices").update({
       supplier_name: n.supplierName, supplier_vat: n.supplierVat, supplier_iban: n.supplierIban, supplier_bic: n.supplierBic,
       invoice_number: n.invoiceNumber, invoice_date: n.invoiceDate, due_date: n.dueDate,
@@ -116,9 +135,11 @@ export const undoPurchaseInvoicePayment = createServerFn({ method: 'POST' })
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), confirmed: z.literal(true) }).parse(input))
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
-    const { data: row, error } = await context.supabase.from('purchase_invoices').select('id,status,paid_at').eq('id', data.id).single();
+    const { data: row, error } = await context.supabase.from('purchase_invoices').select('id,status,paid_at,total').eq('id', data.id).single();
     if (error || !row) throw new Error('Factuur niet gevonden');
     if (row.status !== 'betaald' && !row.paid_at) throw new Error('Deze factuur staat niet als betaald gemarkeerd');
+    const credited = (await creditedAmounts(context.supabase, [data.id])).get(data.id) ?? 0;
+    if (credited > 0 && credited >= Math.abs(Number(row.total)) - 0.005) throw new Error('Dit document is volledig met een creditnota afgeboekt; maak de afboeking ongedaan via Afboeking bekijken');
     const { data: allocs, error: allocError } = await context.supabase.from('fin_bank_allocations').select('transaction_id').eq('purchase_invoice_id', data.id);
     if (allocError) throw new Error(allocError.message);
     const allocTxIds = [...new Set<string>((allocs ?? []).map((a: { transaction_id: string }) => a.transaction_id))];
@@ -147,6 +168,7 @@ export const setPurchaseInvoiceStatus = createServerFn({ method: "POST" })
   .inputValidator((i: { ids: string[]; status: "te_controleren" | "goedgekeurd" }) => i)
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
+    if (data.status === 'te_controleren' && (await creditedAmounts(context.supabase, data.ids.slice(0, 200))).size) throw new Error('Een document met een afgeboekte creditnota kan niet terug naar te controleren; maak de afboeking eerst ongedaan');
     const { error } = await context.supabase.from("purchase_invoices").update({ status: data.status }).in("id", data.ids.slice(0, 200)).neq('status', 'betaald').neq('status', 'betaling_klaargezet');
     if (error) throw new Error(error.message);
     return { ok: true as const };
@@ -169,8 +191,13 @@ export const paymentFile = createServerFn({ method: "POST" })
     const { data: sups } = await context.supabase.from('suppliers').select('id,iban,bic').in('id', rows.map((r: any) => r.supplier_id).filter(Boolean));
     const supById = new Map((sups ?? []).map((x: any) => [x.id, x]));
     const bankOf = (r: any) => creditorBank(r, supById.get(r.supplier_id) as any);
-    const missing = rows.filter((r: any) => !bankOf(r).iban || !r.due_date || !(Number(r.total) > 0));
-    if (missing.length) throw new Error(`Onvolledige facturen: ${missing.map((r: any) => r.invoice_number ?? r.supplier_name).join(", ")} (IBAN, vervaldag en bedrag vereist)`);
+    // Alleen het saldo wordt betaald: wat via bank of creditnota al voldaan is, gaat eraf.
+    const { data: states, error: stateError } = await context.supabase.rpc('purchase_payment_state');
+    if (stateError) throw new Error(stateError.message);
+    const stateById = paymentStateMap(states);
+    const openOf = (r: any) => purchaseOpenAmount(r, stateById.get(r.id));
+    const missing = rows.filter((r: any) => !bankOf(r).iban || !r.due_date || !(openOf(r) > 0));
+    if (missing.length) throw new Error(`Onvolledige facturen: ${missing.map((r: any) => r.invoice_number ?? r.supplier_name).join(", ")} (IBAN, vervaldag en een openstaand saldo vereist)`);
     const { data: s } = await ownSettings(context.supabase.from("settings").select("company_name, company_iban, company_bic")).single();
     if (!s?.company_iban) throw new Error("Vul eerst het IBAN van Riory in bij de factuurinstellingen");
     const { buildPain001 } = await import("@/lib/pain001");
@@ -178,7 +205,7 @@ export const paymentFile = createServerFn({ method: "POST" })
     const xml = buildPain001(
       { name: s.company_name ?? "Riory bv", iban: s.company_iban, bic: s.company_bic ?? null },
       rows.map((r: any, i: number) => ({
-        creditorName: r.supplier_name, creditorIban: bankOf(r).iban as string, creditorBic: bankOf(r).bic, amount: Number(r.total),
+        creditorName: r.supplier_name, creditorIban: bankOf(r).iban as string, creditorBic: bankOf(r).bic, amount: openOf(r),
         remittance: paymentCommunication(r.payment_ref, r.invoice_number),
         executionDate: execDate(r.due_date), endToEndId: `${messageId}-${i + 1}`,
       })),
@@ -197,7 +224,8 @@ export const deletePurchaseInvoices = createServerFn({ method: 'POST' })
     await assertAdmin(context);
     const { data: rows, error } = await context.supabase.from('purchase_invoices').select('id,pdf_path,status,booked_at').in('id', data.ids);
     if (error) throw new Error(error.message);
-    const ok = (rows ?? []).filter((r: any) => !['betaald', 'betaling_klaargezet'].includes(r.status));
+    const offset = await creditedAmounts(context.supabase, data.ids);
+    const ok = (rows ?? []).filter((r: any) => !['betaald', 'betaling_klaargezet'].includes(r.status) && !offset.has(r.id));
     if (!ok.length) throw new Error('Betaalde of klaargezette facturen kunnen niet verwijderd worden');
     const { error: delErr } = await context.supabase.from('purchase_invoices').delete().in('id', ok.map((r: any) => r.id));
     if (delErr) throw new Error(delErr.message);

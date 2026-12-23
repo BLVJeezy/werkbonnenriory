@@ -23,6 +23,8 @@ import { canSendPeppolTest, creditorBank, daysUntilDue, dueLabel, paymentCommuni
 import { deletePurchaseInvoices, attachPurchasePdf, importReceipt, importPurchaseInvoices, paymentFile, setPurchaseInvoiceStatus, updatePurchaseInvoice } from "@/lib/purchase-invoices.functions";
 import { downloadInvoiceUbl, sendInvoiceToAccountant } from "@/lib/accountant-package.functions";
 import { MarkPurchasePaid, UndoPurchasePaid } from '@/components/MarkPurchasePaid';
+import { PurchaseCreditOffset } from '@/components/PurchaseCreditOffset';
+import { paymentStateMap, purchaseOpenAmount } from '@/lib/purchase-credit';
 import { SortTh, Th, rowTint, tableCls, tableWrap, useSort } from "@/components/SortTable";
 import { cn } from "@/lib/utils";
 
@@ -130,7 +132,16 @@ function Aankoopfacturen() {
     queryKey: ["purchase_invoices"],
     queryFn: async () => (await supabase.from("purchase_invoices").select("*").order("created_at", { ascending: false })).data ?? [],
   });
+  // Wat per document al voldaan is (bank, verdeling of creditnota), zodat lijst en betaalbestand hetzelfde saldo tonen.
+  const { data: paymentStates } = useQuery({
+    queryKey: ["purchase_invoices", "payment-state"],
+    queryFn: async () => { const { data, error } = await supabase.rpc("purchase_payment_state"); if (error) throw new Error(error.message); return paymentStateMap(data); },
+  });
+  const states = paymentStates ?? new Map();
+  const openOf = (r: { id: string; status: string; total: number | string }) => purchaseOpenAmount(r, states.get(r.id));
   const refresh = () => qc.invalidateQueries({ queryKey: ["purchase_invoices"] });
+  // Een afboeking verandert ook wat Bank en Boekhouding als openstaand tonen.
+  const refreshFinance = () => Promise.all([refresh(), ...["purchase_queue", "fin", "bank-link-invoices"].map((key) => qc.invalidateQueries({ queryKey: [key] }))]);
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   async function importeer() {
@@ -169,7 +180,7 @@ function Aankoopfacturen() {
     const locked = rows.filter((r) => sel.includes(r.id) && paymentMethodLock(r.payment_method, r.status));
     if (locked.length) toast.warning(`${locked.length} factuur/facturen overgeslagen: domiciliëring, kaart of cash wordt nooit manueel betaald`);
     if (!chosen.length) { toast.error("Selecteer goedgekeurde facturen met betaalwijze overschrijving"); return; }
-    if (!confirm(`Betaalbestand maken voor ${chosen.length} facturen (${euro(chosen.reduce((s, r) => s + Number(r.total), 0))})? ${onDue ? 'Elke factuur wordt op zijn vervaldag betaald (vervallen facturen vandaag).' : 'Alle facturen worden zo snel mogelijk betaald.'} Laad het bestand daarna in je banktoepassing.`)) return;
+    if (!confirm(`Betaalbestand maken voor ${chosen.length} facturen (${euro(chosen.reduce((s, r) => s + openOf(r), 0))})? ${onDue ? 'Elke factuur wordt op zijn vervaldag betaald (vervallen facturen vandaag).' : 'Alle facturen worden zo snel mogelijk betaald.'} Laad het bestand daarna in je banktoepassing.`)) return;
     setBusy(true);
     try {
       const r = await payFile({ data: { ids: chosen.map((x) => x.id), onDueDate: onDue } });
@@ -396,7 +407,10 @@ function Aankoopfacturen() {
                 <td className="whitespace-nowrap font-mono text-sm">{r.invoice_number ?? "—"}</td>
                 <td className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{d(r.invoice_date)}</td>
                 <td className="whitespace-nowrap">{d(r.due_date)}{!paid && <span className={`block text-xs font-bold ${due.overdue ? 'text-overdue-foreground' : due.soon ? 'text-foreground' : 'text-muted-foreground'}`} title={due.text}>{due.soon && <span className="text-primary">●</span>} {dueShort(daysUntilDue(r.due_date, today))}</span>}</td>
-                <td className="whitespace-nowrap text-right font-mono">{euro(r.kind === 'creditnota' ? -Math.abs(Number(r.total)) : Number(r.total))}</td>
+                <td className="whitespace-nowrap text-right font-mono">{euro(r.kind === 'creditnota' ? -Math.abs(Number(r.total)) : Number(r.total))}
+                  {Number(states.get(r.id)?.credited ?? 0) > 0 && <span className={`block font-sans text-xs ${sub}`}>Creditnota {euro(Number(states.get(r.id)?.credited))}</span>}
+                  {!paid && r.status !== 'te_controleren' && Number(states.get(r.id)?.paid ?? 0) > 0 && <span className="block font-sans text-xs font-bold">Saldo {euro(r.kind === 'creditnota' ? -openOf(r) : openOf(r))}</span>}
+                </td>
                 <td className="whitespace-nowrap">
                   <span className={`rounded px-2 py-0.5 text-xs font-bold ${paid ? "bg-accent text-accent-foreground" : r.status === "goedgekeurd" ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
                     {paid ? '✓ BETAALD' : STATUS[r.status] ?? r.status}
@@ -411,6 +425,7 @@ function Aankoopfacturen() {
                     <Button variant="outline" size="sm" disabled={busy || !r.pdf_path} title={r.pdf_path ? undefined : 'Geen PDF in het systeem'} onClick={() => downloadPdf(r)}>Download PDF</Button>
                     <Button variant="outline" size="sm" disabled={busy || !r.pdf_path} title={r.pdf_path ? undefined : 'Geen PDF in het systeem'} onClick={() => downloadUbl(r)}>Download .xml</Button>
                     <Button variant="outline" size="sm" disabled={busy} title={r.accountant_sent_at ? `Al verzonden op ${new Date(r.accountant_sent_at).toLocaleDateString('nl-BE')}` : undefined} onClick={() => sendToAccountant(r)}>{r.accountant_sent_at ? 'Opnieuw naar boekhouder' : 'Naar boekhouder'}</Button>
+                    {r.kind === 'creditnota' && <PurchaseCreditOffset credit={r} rows={rows} states={states} disabled={busy} onSaved={async () => { setSel(s => s.filter(id => id !== r.id)); await refreshFinance(); }} />}
                     {!paid && r.kind === 'factuur' && <MarkPurchasePaid id={r.id} staged={r.status === 'betaling_klaargezet'} disabled={busy} onSaved={async () => { setSel(s => s.filter(id => id !== r.id)); await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['purchase_queue'] })]); }} />}
                     {paid && <UndoPurchasePaid id={r.id} bankLinked={!!r.bank_payment_ref} disabled={busy} onSaved={async () => { await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['purchase_queue'] })]); }} />}
                   </span>

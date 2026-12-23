@@ -1618,6 +1618,13 @@
       "when": 1797866165946,
       "tag": "0230_policy_speed",
       "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1798045051299,
+      "tag": "0231_purchase_credit_offset",
+      "breakpoints": true
     }
   ]
 }

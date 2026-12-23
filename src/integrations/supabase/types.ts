@@ -4314,6 +4314,59 @@ export type Database = {
           },
         ]
       }
+      purchase_credit_allocations: {
+        Row: {
+          amount: number
+          created_at: string
+          created_by: string | null
+          credit_id: string
+          id: string
+          invoice_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          created_at?: string
+          created_by?: string | null
+          credit_id: string
+          id?: string
+          invoice_id: string
+          tenant_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          created_by?: string | null
+          credit_id?: string
+          id?: string
+          invoice_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "purchase_credit_allocations_credit_id_fkey"
+            columns: ["credit_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_credit_allocations_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_credit_allocations_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       purchase_invoices: {
         Row: {
           accountant_sent_at: string | null
@@ -4352,8 +4405,9 @@ export type Database = {
           upload_hash: string | null
           vat: number
           vat_deductible_percent: number
+          purchase_paid_amount: number | null
         }
-        ComputedFields: never
+        ComputedFields: "purchase_paid_amount"
         Insert: {
           accountant_sent_at?: string | null
           bank_paid_base?: number
@@ -8603,6 +8657,15 @@ export type Database = {
         Args: { p_name: string; p_tenant: string }
         Returns: number
       }
+      offset_purchase_credit_note: {
+        Args: {
+          p_amount: number
+          p_credit: string
+          p_invoice: string
+          p_replace_payment_file?: boolean
+        }
+        Returns: Json
+      }
       owns_company: { Args: { _company: string }; Returns: boolean }
       owns_competitor: { Args: { _c: string }; Returns: boolean }
       owns_fin_invoice: { Args: { _inv: string }; Returns: boolean }
@@ -8702,6 +8765,23 @@ export type Database = {
       platform_update_tenant: {
         Args: { p_id: string; p_locked_modules: string[]; p_status: string }
         Returns: undefined
+      }
+      purchase_paid_amount: {
+        Args: {
+          p: Omit<
+            Database["public"]["Tables"]["purchase_invoices"]["Row"],
+            Database["public"]["Tables"]["purchase_invoices"]["ComputedFields"]
+          >
+        }
+        Returns: number
+      }
+      purchase_payment_state: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          credited: number
+          id: string
+          paid: number
+        }[]
       }
       reconcile_purchase_payment: {
         Args: {
@@ -8941,6 +9021,10 @@ export type Database = {
       tk_set_kiosk_clock_enforcement: {
         Args: { p_enabled: boolean; p_undecided: number }
         Returns: undefined
+      }
+      undo_purchase_credit_offset: {
+        Args: { p_allocation: string }
+        Returns: Json
       }
       unsubscribe_newsletter: { Args: { p_hash: string }; Returns: boolean }
     }

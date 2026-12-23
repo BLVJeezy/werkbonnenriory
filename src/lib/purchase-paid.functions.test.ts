@@ -59,17 +59,18 @@ describe('Aankoopfactuur al betaald', () => {
 });
 
 describe('Betaling aankoopfactuur ongedaan maken', () => {
-  function undoFixture(opts: { status?: string; paidAt?: string | null; admin?: boolean; bankTxIds?: string[]; allocTxIds?: string[] } = {}) {
-    const row = { id, status: opts.status ?? 'betaald', paid_at: opts.paidAt === undefined ? '2026-11-10T12:00:00.000Z' : opts.paidAt };
+  function undoFixture(opts: { status?: string; paidAt?: string | null; admin?: boolean; bankTxIds?: string[]; allocTxIds?: string[]; credited?: number } = {}) {
+    const row = { id, total: 100, status: opts.status ?? 'betaald', paid_at: opts.paidAt === undefined ? '2026-11-10T12:00:00.000Z' : opts.paidAt };
     const patches: unknown[] = [];
     const rpcs: Array<{ fn: string; args: unknown }> = [];
     const from = vi.fn((table: string) => {
       const q = {
-        select: () => q, eq: () => q, or: () => q,
+        select: () => q, eq: () => q, or: () => q, in: () => q,
         update: (patch: Record<string, unknown>) => { patches.push(patch); Object.assign(row, patch); return q; },
         single: async () => ({ data: row, error: null }),
         then: (resolve: (result: unknown) => unknown) => {
           if (table === 'fin_bank_allocations') return resolve({ data: (opts.allocTxIds ?? []).map(transaction_id => ({ transaction_id })), error: null });
+          if (table === 'purchase_credit_allocations') return resolve({ data: opts.credited ? [{ id: 'a', credit_id: 'cn', invoice_id: id, amount: opts.credited }] : [], error: null });
           if (table === 'fin_bank_tx') return resolve({ data: (opts.bankTxIds ?? []).map(txId => ({ id: txId })), error: null });
           return resolve({ data: [row], error: null });
         },
@@ -90,6 +91,18 @@ describe('Betaling aankoopfactuur ongedaan maken', () => {
     expect(res).toEqual({ ok: true, bankTransactionsUndone: 0, splitAllocationsUndone: 0 });
     expect(f.rpcs).toEqual([]);
     expect(f.patches).toEqual([{ status: 'goedgekeurd', paid_at: null, bank_payment_ref: null, bank_transaction_key: null }]);
+  });
+
+  it('weigert de betaling terug te draaien wanneer het document volledig met een creditnota is afgeboekt', async () => {
+    const f = undoFixture({ credited: 100 });
+    await expect((undoPurchaseInvoicePayment as unknown as Run)({ context: f.context, data: { id, confirmed: true } })).rejects.toThrow(/creditnota afgeboekt/);
+    expect(f.patches).toEqual([]);
+  });
+
+  it('laat een deels afgeboekte factuur wel heropenen', async () => {
+    const f = undoFixture({ credited: 40 });
+    await (undoPurchaseInvoicePayment as unknown as Run)({ context: f.context, data: { id, confirmed: true } });
+    expect(f.patches).toHaveLength(1);
   });
 
   it('draait gekoppelde bankverrichtingen en verdeelde betalingen mee terug', async () => {
