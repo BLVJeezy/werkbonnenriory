@@ -1625,6 +1625,20 @@
       "when": 1798045051299,
       "tag": "0231_purchase_credit_offset",
       "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1798046828196,
+      "tag": "0232_purchase_ponto_bookkeeping_bridge",
+      "breakpoints": true
+    },
+    {
+      "idx": 233,
+      "version": "7",
+      "when": 1798047037123,
+      "tag": "0233_purchase_bridge_after_document_update",
+      "breakpoints": true
     }
   ]
 }

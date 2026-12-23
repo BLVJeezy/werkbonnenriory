@@ -167,3 +167,9 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 ## Traag Dashboard (23 dec 2026)
 - [x] Productomzet één keer per gegevenswijziging berekenen (was per productkaart, tot 45 s vastlopen op telefoon).
 - [ ] Na publicatie op werkbonnen.riory.be nameten of het Dashboard vlot opent (wacht op publiceren door eigenaar).
+
+## Ponto-betalingen aansluiten op Boekhouding
+- [x] Negen exact herkende aankoopbetalingen zonder boekhoudkoppeling hersteld (€6.084,11); elke verrichting heeft één gebalanceerde bankboeking en één bestaande betaling.
+- [x] Automatisch aansluiten bij bankimport of na opslaan van de aankoopbetaling; bedrijf, eigenaar, bedragen, bestaande boekingen en verdelingen bewaakt. Handmatige koppelingen krijgen geen tussentijdse tweede boeking.
+- [x] 34 gerichte tests en live balans-/dubbeltelling geslaagd; nul resterende exact herkende aankopen zonder boekhoudkoppeling. Verkoop, SEPA, beide Ponto-paden, Bank/Boekhouding, handmatig koppelen, verdelen en ongedaan maken gelezen.
+- [ ] Herstelde betalingen in het bankscherm van de eigenaar bekijken — blokkade: beschikbare globale aanmelding heeft geen toegankelijke eigen boekhouding; geen rechten gewijzigd.
