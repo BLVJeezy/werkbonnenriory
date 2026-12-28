@@ -104,7 +104,7 @@ function Detail() {
   const [completion, setCompletion] = useState<{ id: string; choice: CompletionChoice }>({ id, choice: null });
   const completionChoice = completion.id === id ? completion.choice : null;
   const basePerms = usePerms() ?? { showPrices: false, showContact: false, canPayment: false, showSigned: false };
-  const { perms, showSigning } = completionView(basePerms, completionChoice, data?.wo?.status === "afgetekend");
+  const { perms, showSigning } = completionView(basePerms, completionChoice, data?.wo?.status === "afgetekend", signing);
   const money = (n: number) => (perms.showPrices ? euro(n) : "");
   const [mat, setMat] = useState({ productId: "", quantity: "1" });
   const [signature, setSignature] = useState<string | null>(null);
