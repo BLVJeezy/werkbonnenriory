@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import migration from "../../drizzle/migrations/0263_invoice_service_dates.sql?raw";
 import issueReview from "../../drizzle/migrations/0264_invoice_issue_review_and_year_series.sql?raw";
 import issueReviewFix from "../../drizzle/migrations/0265_invoice_issue_review_fix.sql?raw";
+import issueReviewCopy from "../../drizzle/migrations/0266_review_bookkeeping_copy_only.sql?raw";
 import salesOrderInvoice from "../../drizzle/migrations/0221_sales_order_invoice.sql?raw";
 import deleteUnsent from "../../drizzle/migrations/0208_role_and_tenant_guards.sql?raw";
 import { proposedService } from "@/lib/service-date";
@@ -51,6 +52,7 @@ beforeAll(async () => {
   await db.exec(migration);
   await db.exec(issueReview);
   await db.exec(issueReviewFix);
+  await db.exec(issueReviewCopy);
   await db.exec(salesOrderInvoice);
 });
 afterAll(async () => { await db.close(); });
@@ -225,6 +227,20 @@ describe("uitreiking nakijken", () => {
     await review(id, false); expect(await row(id)).toMatchObject({ status: "concept", auto_send_started_at: null });
     await sys(`UPDATE public.invoices SET okioki_sent_at=now() WHERE id='${id}'`); await login();
     await expect(db.exec(`SELECT public.delete_unsent_invoice('${id}')`)).rejects.toThrow(/niet verzonden/);
+  });
+  it.each([true, false])("status verzonden met alleen een boekhoudkopie: nakijken kan, de kopie blijft (uitgereikt: %s)", async (issued) => {
+    const id = await old(); await sys(`UPDATE public.invoices SET status='verzonden', sent_via='okioki', sent_at='2026-12-31T10:00Z', okioki_sent_at='2026-12-31T10:00Z' WHERE id='${id}'`);
+    await login(CREW); await expect(review(id, issued)).rejects.toThrow(/forbidden/);
+    await login(ADMIN, OTHER); await expect(review(id, issued)).rejects.toThrow(/niet gevonden/);
+    await login(); await review(id, issued);
+    expect(await row(id)).toMatchObject({ status: issued ? "verzonden" : "concept", issue_review: issued ? "uitgereikt" : "niet_uitgereikt", number: "20261088", issue_date: "2026-12-31", total: "121" });
+    expect((await db.query<{ k: boolean }>(`SELECT okioki_sent_at='2026-12-31T10:00Z' AS k FROM public.invoices WHERE id='${id}'`)).rows[0]!.k).toBe(true);
+    await expect(db.exec(`SELECT public.delete_unsent_invoice('${id}')`)).rejects.toThrow(/niet verzonden/);
+    if (issued) await expect(review(id, false)).rejects.toThrow(/al aan de klant uitgereikt/);
+  });
+  it.each(["pdf_sent_at", "peppol_sent_at", "post_sent_at", "geen"])("echt verzonden blijft gesloten voor nazicht: %s", async (col) => {
+    const id = await old(); await sys(`UPDATE public.invoices SET status='verzonden'${col === "geen" ? "" : `, okioki_sent_at=now(), ${col}=now()`} WHERE id='${id}'`); await login();
+    await expect(review(id, false)).rejects.toThrow(/al aan de klant uitgereikt/);
   });
   it("vraagt uitleg, een beheerder van het eigen bedrijf en geen lopende verzending", async () => {
     const id = await old();

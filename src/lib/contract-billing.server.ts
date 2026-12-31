@@ -1,6 +1,7 @@
 import { contractTotals } from './contract-billing';
 import { formatAddress } from './address';
 import { sendOne } from './invoice-sending.server';
+import { customerIssued } from './invoice-issue';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/integrations/supabase/types';
 export async function processContractBilling(sb: SupabaseClient<Database>, send = true) {
@@ -31,6 +32,8 @@ export async function processContractBilling(sb: SupabaseClient<Database>, send 
       if(send){
         const {data:inv,error:ie}=await sb.from('invoices').select('*').eq('id',invoiceId).single();
         if(ie||!inv)throw new Error('Factuur niet gevonden');
+        // Na een nazicht 'niet uitgereikt' beslist de beheerder zelf wanneer ze vertrekt; de cron verstuurt ze nooit alsnog.
+        if(inv.issue_review==='niet_uitgereikt'&&!customerIssued(inv))throw new Error('Nagekeken als niet uitgereikt: verzend ze zelf bij Facturen');
         const result=await sendOne(sb,inv);
         if(!result.ok)throw new Error(result.error);
         sent++;

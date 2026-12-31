@@ -70,7 +70,7 @@ async function sendMail(tenantId: string | null | undefined, to: string, number:
 }
 
 export async function sendOne(supabase: any, inv: any) {
-  if (inv.status === "verzonden") return { id: inv.id, ok: true as const, via: inv.sent_via };
+  if (inv.status === "verzonden" && customerIssued(inv)) return { id: inv.id, ok: true as const, via: inv.sent_via };
   // Een document dat de klant nog nooit kreeg, vertrekt alleen op zijn factuurdatum en alleen als er geen onzekere verzending openstaat.
   const early = issueBlock(inv);
   if (early) return { id: inv.id, ok: false as const, error: early.text };
@@ -83,7 +83,7 @@ export async function sendOne(supabase: any, inv: any) {
   if (claimError) throw new Error(claimError.message);
   if (!claimed) return { id: inv.id, ok: false as const, error: "Deze factuur wordt al verzonden; probeer later opnieuw" };
   inv = claimed;
-  let started = false, issued = customerIssued(inv);
+  let started = false, mailAttempted = false, issued = customerIssued(inv);
   /** Vlak vóór de eerste aanbieding aan de klant: datum opnieuw nakijken en de poging vastleggen, zodat een onzekere uitkomst nooit blind herhaald wordt. */
   const beginIssue = async () => {
     if (issued) return;
@@ -130,6 +130,7 @@ export async function sendOne(supabase: any, inv: any) {
       peppolRoute,
       customer: d.customer, pdfSent: Boolean(inv.pdf_sent_at), okiokiSent: Boolean(inv.okioki_sent_at), peppolActive,
       sendWithCc: async (to) => {
+        mailAttempted = true;
         const { prepareDocument } = await import('./document-tracking.server');
         const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, to, pdf, inv.tenant_id);
         const payload = customerDocumentMail({ to, kind: inv.kind, number: d.number, total: d.total, paidAmount: d.paidAmount, credit: d.credit, pdf, ubl, docUrl: tracking.url, okioki: !peppolActive && !inv.okioki_sent_at, profile: d.company.profile });
@@ -205,7 +206,10 @@ export async function sendOne(supabase: any, inv: any) {
     }
     const uncertain = started && !issued && !(e instanceof DeliveryRejected);
     const msg = uncertain ? `${CHECK_ISSUED}. Uitkomst onzeker: ${raw}` : raw;
-    await supabase.from("invoices").update({ status: "fout", send_error: msg, delivery_lock_until: null, ...(started && !issued && !uncertain ? { auto_send_started_at: null } : {}) }).eq("id", inv.id);
+    // Een contractfactuur wordt elke vijf minuten verwerkt: na één mislukte mailpoging blijft de markering staan, zoals vroeger, zodat de cron niet blijft proberen.
+    const hold = Boolean(inv.contract_id) && mailAttempted && !issued;
+    const marker = hold ? { auto_send_started_at: new Date().toISOString() } : started && !issued && !uncertain ? { auto_send_started_at: null } : {};
+    await supabase.from("invoices").update({ status: "fout", send_error: msg, delivery_lock_until: null, ...marker }).eq("id", inv.id);
     return { id: inv.id, ok: false as const, error: msg };
   }
 }

@@ -192,5 +192,6 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 ## Prestatiedatum en jaargrens (31 dec 2026)
 - [x] Prestatiedatum per werkbon los van de factuurdatum, in formulier, PDF, UBL en jaargrensoverzicht met CSV.
 - [x] Jaargrens per werkelijke dag, eerste klantuitreiking met bewijs en jaarreeks alleen na eigen keuze.
+- [x] Status verzonden met alleen boekhoudkopie nakijkbaar; contractcron en bedrijfswissel gecontroleerd.
 - [ ] Yordi: jaarreeks 2027 aanzetten of laten doorlopen; akkoord voor overname en publicatie.
 - [ ] Eindcontrole en uitdrukkelijke goedkeuring door de eigenaar vóór overname en publicatie.

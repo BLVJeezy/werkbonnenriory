@@ -1716,6 +1716,13 @@
       "when": 1798737475760,
       "tag": "0265_invoice_issue_review_fix",
       "breakpoints": true
+    },
+    {
+      "idx": 266,
+      "version": "7",
+      "when": 1798739330219,
+      "tag": "0266_review_bookkeeping_copy_only",
+      "breakpoints": true
     }
   ]
 }

@@ -33,6 +33,8 @@ export function customerIssued(inv: IssueState): boolean {
 export function issueBlock(inv: IssueState, today = brusselsDay()): IssueBlock | null {
   if (customerIssued(inv)) return null;
   const okioki = inv.okioki_sent_at ? " De kopie naar OkiOki telt niet als uitreiking aan de klant." : "";
+  // Status "verzonden" met enkel een boekhoudkopie: ook op de factuurdatum zelf eerst nakijken, nooit vanzelf alsnog versturen.
+  if (inv.status === "verzonden") return { kind: "onzeker", text: `${CHECK_ISSUED}. Dit document staat als verzonden, maar er is geen bewijs dat de klant het kreeg.${okioki}` };
   if (inv.auto_send_started_at) return { kind: "onzeker", text: `${CHECK_ISSUED}. De verzending is gestart, maar de ontvangst door het mail- of Peppol-kanaal is niet bevestigd. Kijk in Verzonden items en Peppyrus.${okioki}` };
   if (inv.issue_date === today) return null;
   const dated = `Factuurdatum ${formatDay(inv.issue_date)}`;

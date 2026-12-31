@@ -34,7 +34,7 @@ import { ownSettings } from "@/lib/tenant-settings";
 import { InvoiceServiceDialog } from "@/components/InvoiceServiceDialog";
 import { YearCutoff } from "@/components/YearCutoff";
 import { InvoiceIssueReview } from "@/components/InvoiceIssueReview";
-import { issueBlock } from "@/lib/invoice-issue";
+import { customerIssued, issueBlock } from "@/lib/invoice-issue";
 import { invoiceService, serviceText, type ServiceRange } from "@/lib/service-date";
 
 export const Route = createFileRoute("/_authenticated/facturen")({
@@ -428,7 +428,7 @@ function Facturen() {
                       </td>
                       <td>
                         <div className="flex flex-wrap gap-1">
-                          <span className={`rounded px-2 py-0.5 text-xs font-bold ${i.status === "verzonden" ? "bg-accent text-accent-foreground" : i.status === "fout" ? "bg-destructive text-destructive-foreground" : "bg-muted"}`}>{STATUS[i.status] ?? i.status}</span>
+                          <span className={`rounded px-2 py-0.5 text-xs font-bold ${i.status === "verzonden" && customerIssued(i) ? "bg-accent text-accent-foreground" : i.status === "fout" ? "bg-destructive text-destructive-foreground" : "bg-muted"}`}>{i.status === "verzonden" && !customerIssued(i) ? "Niet bevestigd" : STATUS[i.status] ?? i.status}</span>
                           {paid && <span className="rounded bg-accent px-2 py-0.5 text-xs font-bold text-accent-foreground">{i.kind === "creditnota" ? "Verrekend" : "Betaald"}</span>}
                           {i.kind === "creditnota" && !paid && <span className="rounded bg-primary/15 px-2 py-0.5 text-xs font-bold text-foreground">Klanttegoed open</span>}
                           {state === "overdue" && <span className="rounded bg-overdue-foreground px-2 py-0.5 text-xs font-bold text-background">Vervallen</span>}
@@ -469,7 +469,7 @@ function Facturen() {
                                 : (other ? `Verrekend met CN ${other.number}` : "Verrekend met creditnota");
                               return <span key={al.id} className="rounded bg-accent/60 px-1.5 font-medium text-accent-foreground">{label}: {euro(Number(al.amount))} ({new Date(al.allocated_date).toLocaleDateString("nl-BE")})</span>;
                             })}
-                            {i.sent_via && <span>Via {i.sent_via === "peppol" ? "Peppol" : i.sent_via === "bevestigd" ? "bevestiging door beheerder" : "e-mail"}</span>}
+                            {i.sent_via && <span>Via {i.sent_via === "peppol" ? "Peppol" : i.sent_via === "bevestigd" ? "bevestiging door beheerder" : i.okioki_sent_at && !customerIssued(i) ? "OkiOki (alleen boekhoudkopie)" : "e-mail"}</span>}
                             {i.pdf_sent_at && <span>PDF gemaild</span>}
                             {i.pdf_sent_at && (data.opens?.[i.id]
                               ? <span className="rounded bg-primary/15 px-1.5 font-semibold text-foreground">Geopend {new Date(data.opens[i.id]!.last).toLocaleString("nl-BE", { dateStyle: "short", timeStyle: "short" })}{data.opens[i.id]!.count > 1 ? ` · ${data.opens[i.id]!.count}×` : ""}</span>
@@ -490,7 +490,7 @@ function Facturen() {
                             {i.kind === "creditnota" && i.credit_for && (() => { const o = data.invoices.find((x) => x.id === i.credit_for); return o ? <NewInvoice copyFrom={o} copyLabel={`Nieuwe factuur i.p.v. ${o.number}`} onCreated={refresh} /> : null; })()}
                             {isInvoiceEditable(i) && <NewInvoice invoice={i} creditNote={i.kind === "creditnota"} onCreated={refresh} />}
                             {i.kind !== "creditnota" && !i.post_sent_at && <Button variant="outline" size="sm" disabled={busy} onClick={() => sendPost(i.id, i.number)}>Per post</Button>}
-                            {i.status === "verzonden" && <Button variant="outline" size="sm" disabled={busy} onClick={() => sendCopy(i.id, i.number, (i.customer as { email?: string | null } | null)?.email ?? null)}>Kopie mailen</Button>}
+                            {i.status === "verzonden" && customerIssued(i) && <Button variant="outline" size="sm" disabled={busy} onClick={() => sendCopy(i.id, i.number, (i.customer as { email?: string | null } | null)?.email ?? null)}>Kopie mailen</Button>}
                             <Button variant="outline" size="sm" disabled={busy} onClick={() => sendToAccountant(i.id, `${i.kind === "creditnota" ? "Creditnota" : "Factuur"} ${i.number}`)}>{i.accountant_sent_at ? "Opnieuw naar boekhouder" : "Naar boekhouder"}</Button>
                           </div>
                         </div>

@@ -128,6 +128,24 @@ describe("verzenden", () => {
     const r = put({ status: "fout" }); store.tables["document_deliveries"] = [{ id: "d", document_id: "i", document_type: "factuur", status: "uncertain", created_at: "2026-12-31T08:00:00Z" }];
     expect(await send()).toMatchObject({ ok: false, error: expect.stringContaining("niet bevestigd") }); expect(mail.posted).toBe(0); expect(r["auto_send_started_at"]).toBe("2026-12-31T08:00:00Z");
   });
+  it.each([["factuurdatum zelf", T31], ["1 januari", T1]])("status verzonden met alleen een boekhoudkopie: geblokkeerd en ongewijzigd op %s", async (_n, now) => {
+    const before = { ...put({ status: "verzonden", sent_via: "okioki", okioki_sent_at: T31, sent_at: T31 }) }; at(now);
+    expect(issueBlock(before as never)).toMatchObject({ kind: "onzeker", text: expect.stringContaining("geen bewijs") });
+    expect(await send()).toMatchObject({ ok: false, error: expect.stringContaining("Controleer eerst") });
+    expect(store.tables["invoices"]![0]).toEqual(before); expect(mail.posted).toBe(0); expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("gewone verzending bereikt die toestand niet: OkiOki wordt pas na de klantmail genoteerd", async () => {
+    setPeppol(false); const r = put(); store.fail = (_t, p) => "pdf_sent_at" in p;
+    expect(await send()).toMatchObject({ ok: false }); expect(r["okioki_sent_at"] ?? null).toBeNull(); expect(r["status"]).toBe("fout");
+  });
+  it.each(["voor", "geweigerd", "onzeker"] as const)("contractfactuur na mislukking (%s): de cron probeert niet opnieuw", async (outcome) => {
+    const r = put({ contract_id: "c" }); mail.outcome = outcome; await send(); const n = mail.posted; expect(r["auto_send_started_at"]).toBeTruthy();
+    mail.outcome = "ok"; expect(await send()).toMatchObject({ ok: false }); expect(mail.posted).toBe(n);
+  });
+  it("contractfactuur met aanvaarde mail blijft gewoon afwerken, ook met markering", async () => {
+    const r = put({ contract_id: "c", status: "fout", pdf_sent_at: T31, auto_send_started_at: T31 });
+    expect(await send()).toMatchObject({ ok: true }); expect(mail.posted).toBe(0); expect(r["status"]).toBe("verzonden");
+  });
   it("OkiOki kreeg al een kopie: de klant krijgt zijn eerste mail, OkiOki geen tweede", async () => {
     setPeppol(false); const r = put({ okioki_sent_at: "2026-12-31T08:00:00Z" });
     expect(await send()).toMatchObject({ ok: true }); expect(mail.posted).toBe(1); expect(JSON.stringify(mail.payloads)).not.toContain("okioki.app"); expect(r["okioki_sent_at"]).toBe("2026-12-31T08:00:00Z");

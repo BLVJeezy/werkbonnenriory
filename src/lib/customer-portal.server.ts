@@ -1,3 +1,4 @@
+import { customerIssued } from "./invoice-issue";
 import { loadCompanyProfile } from "./company-profile";
 // Server-only helpers for the customer portal. Every caller has already authenticated
 // (or, for the login request, only ever gets a generic answer back).
@@ -17,7 +18,7 @@ type Db = any;
 const WO_FIELDS =
   "id, number, status, activity_id, customer_name, email, billing_email, scheduled_date, scheduled_from, scheduled_until, description, street, house_number, postal_code, city, use_site_address, site_street, site_house_number, site_postal_code, site_city, project_name, urgent, created_at, signed_at, customer_id, not_needed";
 const INVOICE_FIELDS =
-  "id, number, kind, status, issue_date, due_date, total, paid_amount, paid_at, work_order_id, sent_at, customer";
+  "id, number, kind, status, issue_date, due_date, total, paid_amount, paid_at, work_order_id, sent_at, pdf_sent_at, okioki_sent_at, peppol_sent_at, post_sent_at, issue_review, customer";
 const QUOTE_FIELDS =
   "id, number, kind, status, total, net, vat, vat_rate, intro, lines, created_at, sent_at, signed_at, signed_name, token, customer";
 const SCOPE_LIMIT = 200;
@@ -197,6 +198,8 @@ export async function loadPortalScope(db: Db, rawEmail: string, customerIds: rea
   const invMap = new Map<string, any>();
   const addInvoice = (inv: any) => {
     const sent = !!inv.sent_at || inv.status === "verzonden" || inv.status === "betaald";
+    // Alleen een boekhoudkopie: het portaal mag nooit de eerste uitreiking worden.
+    if (inv.okioki_sent_at && !customerIssued(inv)) return;
     if (sent && inv.status !== "concept" && inv.status !== "draft") invMap.set(inv.id, inv);
   };
   for (const inv of check<any[]>(i1, "invoices")) addInvoice(inv);

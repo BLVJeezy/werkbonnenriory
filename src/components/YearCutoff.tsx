@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Th, tableCls } from "@/components/SortTable";
 import { euro } from "@/lib/billing";
+import { myTenant } from "@/lib/my-tenant";
 import { downloadCsv } from "@/lib/list-export";
 import { brusselsDay, cutoffCsv, cutoffMixed, cutoffRows, defaultCutoffYear, formatDay, type CutoffInvoice } from "@/lib/service-date";
 
@@ -21,17 +22,17 @@ async function allRows(page: (from: number, to: number) => PromiseLike<{ data: u
   }
 }
 
-async function loadCutoff(year: number) {
+async function loadCutoff(tenantId: string, year: number) {
   const first = `${year}-01-01`, last = `${year}-12-31`;
-  const invoices = await allRows((from, to) => supabase.from("invoices").select(COLUMNS).eq("kind", "factuur").lte("service_start", last).gte("service_end", first).gt("issue_date", last).order("id").range(from, to));
+  const invoices = await allRows((from, to) => supabase.from("invoices").select(COLUMNS).eq("tenant_id", tenantId).eq("kind", "factuur").lte("service_start", last).gte("service_end", first).gt("issue_date", last).order("id").range(from, to));
   // Alleen creditnota's op facturen die echt in de lijst staan.
   const ids = cutoffRows(invoices, year).map((r) => r.id).sort();
   const credits: CutoffInvoice[] = [];
   for (let i = 0; i < ids.length; i += 100) {
     const batch = ids.slice(i, i + 100);
-    credits.push(...await allRows((from, to) => supabase.from("invoices").select(COLUMNS).eq("kind", "creditnota").in("credit_for", batch).order("id").range(from, to)));
+    credits.push(...await allRows((from, to) => supabase.from("invoices").select(COLUMNS).eq("tenant_id", tenantId).eq("kind", "creditnota").in("credit_for", batch).order("id").range(from, to)));
   }
-  const { data: unknown, count, error } = await supabase.from("invoices").select("number", { count: "exact" }).eq("kind", "factuur").is("service_start", null).gt("issue_date", last).lte("issue_date", `${year + 1}-12-31`).order("number").limit(20);
+  const { data: unknown, count, error } = await supabase.from("invoices").select("number", { count: "exact" }).eq("tenant_id", tenantId).eq("kind", "factuur").is("service_start", null).gt("issue_date", last).lte("issue_date", `${year + 1}-12-31`).order("number").limit(20);
   if (error) throw error;
   return { rows: cutoffRows([...invoices, ...credits], year), unknown: unknown.map((x) => x.number), unknownCount: count ?? 0 };
 }
@@ -41,7 +42,13 @@ export function YearCutoff() {
   const [open, setOpen] = useState(false);
   const [year, setYear] = useState(() => defaultCutoffYear());
   const current = Number(brusselsDay().slice(0, 4));
-  const { data, error, isFetching, refetch } = useQuery({ queryKey: ["facturen", "jaargrens", year], enabled: open, queryFn: () => loadCutoff(year) });
+  // Per bedrijf in de cache; zolang het bedrijf (opnieuw) bepaald wordt, tonen we geen eerdere cijfers.
+  const tenant = useQuery({ queryKey: ["mijn-bedrijf"], queryFn: myTenant, staleTime: 300_000 });
+  const ready = !!tenant.data && !tenant.isFetching;
+  const cutoff = useQuery({ queryKey: ["facturen", "jaargrens", tenant.data?.id, year], enabled: open && ready, queryFn: () => loadCutoff(tenant.data!.id, year) });
+  const data = ready ? cutoff.data : undefined;
+  const error = tenant.error ?? cutoff.error, isFetching = tenant.isFetching || cutoff.isFetching;
+  const refetch = () => (tenant.error ? tenant.refetch() : cutoff.refetch());
   return (
     <details className="rounded-md border px-3 py-2" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer text-sm font-bold">Jaargrens: werk van {year}, gefactureerd in {year + 1} of later</summary>
