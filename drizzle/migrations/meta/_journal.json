@@ -1702,6 +1702,20 @@
       "when": 1798735204327,
       "tag": "0263_invoice_service_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 264,
+      "version": "7",
+      "when": 1798737261402,
+      "tag": "0264_invoice_issue_review_and_year_series",
+      "breakpoints": true
+    },
+    {
+      "idx": 265,
+      "version": "7",
+      "when": 1798737475760,
+      "tag": "0265_invoice_issue_review_fix",
+      "breakpoints": true
     }
   ]
 }

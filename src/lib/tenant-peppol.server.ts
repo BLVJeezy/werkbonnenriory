@@ -1,3 +1,4 @@
+import { DeliveryRejected, isRejection } from "./invoice-issue";
 import { peppolBase, enterpriseNumber, keyHint, participantMatchesVat, pickTestMessage, type InboxDocument, type PeppolEnvironment, type TenantPeppolStatus } from "./tenant-peppol";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -7,13 +8,13 @@ type Fetch = typeof fetch;
 
 const b64 = (bytes: Uint8Array) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
 
-class KeyRejected extends Error {}
+class KeyRejected extends DeliveryRejected {}
 
 /** Enige plek die met Peppyrus praat voor een bedrijf: altijd de omgeving van zijn eigen koppeling, altijd de sleutel van dat bedrijf. */
 async function call(key: string, env: PeppolEnvironment, path: string, init: RequestInit | undefined, doFetch: Fetch) {
   const res = await doFetch(`${peppolBase(env)}${path}`, { ...init, headers: { "X-Api-Key": key, Accept: "application/json", ...(init?.headers ?? {}) }, signal: AbortSignal.timeout(30000) });
   if (res.status === 401 || res.status === 403) throw new KeyRejected("Peppyrus weigert de sleutel van je bedrijf. Koppel de sleutel opnieuw bij Peppol-koppeling.");
-  if (!res.ok) throw new Error(`Peppyrus antwoordt met een fout (HTTP ${res.status}).`);
+  if (!res.ok) { const message = `Peppyrus antwoordt met een fout (HTTP ${res.status}).`; throw isRejection(res.status) ? new DeliveryRejected(message) : new Error(message); }
   return res;
 }
 
@@ -171,7 +172,7 @@ export async function livePeppolLinkForTenant(tenantId: string): Promise<TenantP
 
 /** Verstuurt één document over Peppol met de sleutel en vanaf het adres van het bedrijf zelf. */
 export async function sendPeppolDocument(link: TenantPeppolLink, message: { recipient: string; processType: string; documentType: string; fileContent: string }, doFetch: Fetch = fetch) {
-  if (!link.senderId) throw new Error("Peppyrus heeft nog geen verzendadres voor deze account.");
+  if (!link.senderId) throw new DeliveryRejected("Peppyrus heeft nog geen verzendadres voor deze account.");
   await call(link.key, link.environment, "/message", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sender: link.senderId, ...message }) }, doFetch);
 }
 

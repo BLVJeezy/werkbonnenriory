@@ -1,3 +1,4 @@
+import { DeliveryRejected } from './invoice-issue';
 import { documentLink, tokenHash, type DocumentType } from './document-tracking';
 
 /**
@@ -21,7 +22,7 @@ export async function prepareDocument(type: DocumentType, id: string, label: str
         const { error: saveError } = await supabaseAdmin.from('document_deliveries').update({ status: 'accepted', sent_at: new Date().toISOString() }).eq('id', data.id);
         if (saveError) console.error('Documentrapport opslaan mislukt', saveError.code);
       } catch (e) {
-        await supabaseAdmin.from('document_deliveries').update({ status: accepted ? 'accepted' : 'uncertain' }).eq('id', data.id);
+        await supabaseAdmin.from('document_deliveries').update({ status: accepted ? 'accepted' : e instanceof DeliveryRejected ? 'failed' : 'uncertain' }).eq('id', data.id);
         throw e;
       }
     },

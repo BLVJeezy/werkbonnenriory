@@ -3649,6 +3649,10 @@ export type Database = {
           extra_work_order_ids: string[]
           id: string
           issue_date: string
+          issue_review: string | null
+          issue_review_at: string | null
+          issue_review_by: string | null
+          issue_review_note: string | null
           kind: string
           lines: Json
           net: number
@@ -3694,6 +3698,10 @@ export type Database = {
           extra_work_order_ids?: string[]
           id?: string
           issue_date?: string
+          issue_review?: string | null
+          issue_review_at?: string | null
+          issue_review_by?: string | null
+          issue_review_note?: string | null
           kind?: string
           lines: Json
           net: number
@@ -3739,6 +3747,10 @@ export type Database = {
           extra_work_order_ids?: string[]
           id?: string
           issue_date?: string
+          issue_review?: string | null
+          issue_review_at?: string | null
+          issue_review_by?: string | null
+          issue_review_note?: string | null
           kind?: string
           lines?: Json
           net?: number
@@ -4986,6 +4998,7 @@ export type Database = {
           id: number
           insurance_report_ai_denial: Json | null
           invoice_prefix: string
+          invoice_year_series: boolean
           km_rate: number
           mailbox_appointment: string | null
           mailbox_general: string | null
@@ -5028,6 +5041,7 @@ export type Database = {
           id?: number
           insurance_report_ai_denial?: Json | null
           invoice_prefix?: string
+          invoice_year_series?: boolean
           km_rate?: number
           mailbox_appointment?: string | null
           mailbox_general?: string | null
@@ -5070,6 +5084,7 @@ export type Database = {
           id?: number
           insurance_report_ai_denial?: Json | null
           invoice_prefix?: string
+          invoice_year_series?: boolean
           km_rate?: number
           mailbox_appointment?: string | null
           mailbox_general?: string | null
@@ -8202,6 +8217,7 @@ export type Database = {
           id: number
           insurance_report_ai_denial: Json | null
           invoice_prefix: string
+          invoice_year_series: boolean
           km_rate: number
           mailbox_appointment: string | null
           mailbox_general: string | null
@@ -8273,6 +8289,10 @@ export type Database = {
           extra_work_order_ids: string[]
           id: string
           issue_date: string
+          issue_review: string | null
+          issue_review_at: string | null
+          issue_review_by: string | null
+          issue_review_note: string | null
           kind: string
           lines: Json
           net: number
@@ -8340,6 +8360,10 @@ export type Database = {
           extra_work_order_ids: string[]
           id: string
           issue_date: string
+          issue_review: string | null
+          issue_review_at: string | null
+          issue_review_by: string | null
+          issue_review_note: string | null
           kind: string
           lines: Json
           net: number
@@ -9002,6 +9026,10 @@ export type Database = {
           email: string
           id: string
         }[]
+      }
+      review_invoice_issue: {
+        Args: { p_invoice: string; p_issued: boolean; p_note: string }
+        Returns: undefined
       }
       same_invoice_customer: { Args: { a: Json; b: Json }; Returns: boolean }
       save_sales_order: {

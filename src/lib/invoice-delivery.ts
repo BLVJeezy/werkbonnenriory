@@ -87,7 +87,7 @@ export async function deliverInvoice(o: {
   if (!o.pdfSent) {
     await o.sendWithCc(o.customer.email);
     await o.record("pdf");
-    if (okioki) await o.record("okioki");
+    if (okioki && !o.okiokiSent) await o.record("okioki");
     return;
   }
   if (okioki && !o.okiokiSent) {

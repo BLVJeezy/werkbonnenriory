@@ -36,7 +36,7 @@ export function InvoiceServiceDialog({ rows, merge, autoSend, busy, onCancel, on
           <DialogDescription>Controleer wanneer het werk echt is uitgevoerd. Je kunt de prestatiedatum per werkbon aanpassen.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-2 sm:grid-cols-2">
-          <div className="rounded-md border bg-muted/40 p-3"><p className="text-xs font-semibold text-muted-foreground">Factuurdatum vandaag</p><p className="font-mono text-lg font-bold">{formatDay(today)}</p><p className="text-xs text-muted-foreground">Vast. Bepaalt het factuurnummer en de vervaldag.</p></div>
+          <div className="rounded-md border bg-muted/40 p-3"><p className="text-xs font-semibold text-muted-foreground">Factuurdatum vandaag</p><p className="font-mono text-lg font-bold">{formatDay(today)}</p><p className="text-xs text-muted-foreground">Vast. Bepaalt de vervaldag. Verzend de factuur ook vandaag.</p></div>
           <div className="rounded-md border border-primary/50 p-3"><p className="text-xs font-semibold text-muted-foreground">Prestatiedatum</p><p className="text-sm">De dag waarop het werk gebeurde. Komt apart op de factuur en verandert de factuurdatum niet.</p></div>
         </div>
         <div className="space-y-3">

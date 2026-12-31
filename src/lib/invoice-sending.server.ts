@@ -4,7 +4,8 @@ import { peppolIdFromVat, type InvoiceCustomer, type InvoiceLine } from './invoi
 import type { InvoicePdfData } from './invoice-pdf';
 import { deliverInvoice,invoiceMail,customerDocumentMail,OKIOKI_INVOICE_EMAIL } from './invoice-delivery';
 import { creditAllocationTotals, creditReference, type CreditInfo } from './credit-note-document';
-import { invoiceService, staleDraftReason } from './service-date';
+import { invoiceService } from './service-date';
+import { CHECK_ISSUED, customerIssued, DeliveryRejected, issueBlock, IssueBlocked, isRejection } from './invoice-issue';
 import { ownSettings } from "@/lib/tenant-settings";
 const SENDER_PEPPOL_ID='0208:0840931404';
 const PEPPYRUS_BASE = () => process.env['PEPPYRUS_LIVE'] === 'true' ? 'https://api.peppyrus.be/v1' : 'https://api.test.peppyrus.be/v1';
@@ -62,27 +63,53 @@ export async function pdfData(supabase: any, inv: any): Promise<InvoicePdfData> 
 }
 
 // ---- Mail via the dedicated invoice mailbox ----
-async function sendMail(tenantId: string | null | undefined, to: string, number: string, contentBytes: string, format: "pdf" | "ubl", label = "Factuur", payload?: unknown) {
+async function sendMail(tenantId: string | null | undefined, to: string, number: string, contentBytes: string, format: "pdf" | "ubl", label = "Factuur", payload?: unknown, beforeSend?: () => Promise<void>) {
   const { resolveTenantId } = await import("./tenant.server");
   const { sendFromTenantMailbox } = await import("./tenant-mailbox.server");
-  await sendFromTenantMailbox(await resolveTenantId({ tenantId }), payload ?? invoiceMail(to, number, contentBytes, format, label));
+  await sendFromTenantMailbox(await resolveTenantId({ tenantId }), payload ?? invoiceMail(to, number, contentBytes, format, label), beforeSend);
 }
 
 export async function sendOne(supabase: any, inv: any) {
   if (inv.status === "verzonden") return { id: inv.id, ok: true as const, via: inv.sent_via };
-  // Geen enkel kanaal mag een nooit uitgereikt document van vorig jaar alsnog met de oude datum versturen; het concept zelf blijft ongewijzigd.
-  const stale = staleDraftReason(inv);
-  if (stale) return { id: inv.id, ok: false as const, error: stale };
-  if (inv.contract_id && inv.auto_send_started_at && !inv.pdf_sent_at) return { id: inv.id, ok: false as const, error: 'Verzending onzeker: controleer Verzonden items in Outlook vóór opnieuw verzenden.' };
+  // Een document dat de klant nog nooit kreeg, vertrekt alleen op zijn factuurdatum en alleen als er geen onzekere verzending openstaat.
+  const early = issueBlock(inv);
+  if (early) return { id: inv.id, ok: false as const, error: early.text };
   const now = new Date().toISOString();
+  const lock = new Date(Date.now() + 300000).toISOString();
   const { data: claimed, error: claimError } = await supabase.from("invoices")
-    .update({ delivery_lock_until: new Date(Date.now() + 300000).toISOString() })
+    .update({ delivery_lock_until: lock })
     .eq("id", inv.id).neq("status", "verzonden")
     .or(`delivery_lock_until.is.null,delivery_lock_until.lt.${now}`).select("*").maybeSingle();
   if (claimError) throw new Error(claimError.message);
   if (!claimed) return { id: inv.id, ok: false as const, error: "Deze factuur wordt al verzonden; probeer later opnieuw" };
   inv = claimed;
+  let started = false, issued = customerIssued(inv);
+  /** Vlak vóór de eerste aanbieding aan de klant: datum opnieuw nakijken en de poging vastleggen, zodat een onzekere uitkomst nooit blind herhaald wordt. */
+  const beginIssue = async () => {
+    if (issued) return;
+    const block = issueBlock(inv);
+    if (block) throw new IssueBlocked(block.text);
+    const { data: fresh, error } = await supabase.from("invoices").update({ auto_send_started_at: new Date().toISOString() })
+      .eq("id", inv.id).eq("delivery_lock_until", lock).eq("issue_date", inv.issue_date).neq("status", "verzonden").is("auto_send_started_at", null).is("pdf_sent_at", null).is("peppol_sent_at", null).select("id").maybeSingle();
+    if (error) throw new IssueBlocked(`De verzending kon niet veilig gestart worden: ${error.message}`);
+    if (!fresh) throw new IssueBlocked("Deze factuur is intussen gewijzigd of verzonden; vernieuw de lijst");
+    started = true;
+  };
   try {
+    if (!issued) {
+      const block = issueBlock(inv);
+      if (block) throw new IssueBlocked(block.text);
+      // Een eerdere poging zonder vastgelegde uitkomst telt als onzeker, tot de beheerder ze nakeek.
+      let earlier = supabase.from("document_deliveries").select("created_at").eq("document_id", inv.id).in("document_type", ["factuur", "creditnota"]).neq("status", "failed");
+      if (inv.issue_review_at) earlier = earlier.gt("created_at", inv.issue_review_at);
+      const { data: attempts, error } = await earlier.order("created_at", { ascending: false }).limit(1);
+      if (error) throw new IssueBlocked("Eerdere verzendingen konden niet gelezen worden; er is niets verstuurd");
+      if (attempts?.[0]) {
+        const { error: markError } = await supabase.from("invoices").update({ auto_send_started_at: attempts[0].created_at }).eq("id", inv.id);
+        if (markError) throw new IssueBlocked(markError.message);
+        throw new IssueBlocked(issueBlock({ ...inv, auto_send_started_at: attempts[0].created_at })?.text ?? CHECK_ISSUED);
+      }
+    }
     const d = await pdfData(supabase, inv);
     const { data: s } = await ownSettings(supabase.from("settings").select("peppol_active")).maybeSingle();
     // Het eerste bedrijf gebruikt de koppeling op serverniveau; een ander bedrijf verstuurt via zijn eigen Peppol-koppeling (echte omgeving), of anders alleen zijn klantmail.
@@ -103,33 +130,46 @@ export async function sendOne(supabase: any, inv: any) {
       peppolRoute,
       customer: d.customer, pdfSent: Boolean(inv.pdf_sent_at), okiokiSent: Boolean(inv.okioki_sent_at), peppolActive,
       sendWithCc: async (to) => {
-        if (inv.contract_id) {
-          const {error}=await supabase.from('invoices').update({auto_send_started_at:new Date().toISOString()}).eq('id',inv.id);
-          if(error) throw error;
-        }
         const { prepareDocument } = await import('./document-tracking.server');
         const tracking = await prepareDocument(inv.kind === 'creditnota' ? 'creditnota' : 'factuur', inv.id, `${label} ${d.number}`, to, pdf, inv.tenant_id);
-        const payload = customerDocumentMail({ to, kind: inv.kind, number: d.number, total: d.total, paidAmount: d.paidAmount, credit: d.credit, pdf, ubl, docUrl: tracking.url, okioki: !peppolActive, profile: d.company.profile });
-        await tracking.send(() => sendMail(inv.tenant_id, to, d.number, pdf, "pdf", label, payload));
+        const payload = customerDocumentMail({ to, kind: inv.kind, number: d.number, total: d.total, paidAmount: d.paidAmount, credit: d.credit, pdf, ubl, docUrl: tracking.url, okioki: !peppolActive && !inv.okioki_sent_at, profile: d.company.profile });
+        await tracking.send(async () => {
+          try { await sendMail(inv.tenant_id, to, d.number, pdf, "pdf", label, payload, beginIssue); }
+          // Vóór de aanbieding liep iets mis (bv. mailbox niet gekoppeld): zeker niets vertrokken.
+          catch (e) { throw started || e instanceof DeliveryRejected ? e : new DeliveryRejected(e instanceof Error ? e.message : String(e)); }
+        });
       },
       sendUbl: (to) => sendMail(inv.tenant_id, to, d.number, ubl, "ubl", label),
       record: async (leg) => {
         const { error } = await supabase.from("invoices").update({ [leg === "pdf" ? "pdf_sent_at" : "okioki_sent_at"]: new Date().toISOString() }).eq("id", inv.id);
         if (error) throw new Error(error.message);
+        if (leg === "pdf") issued = true;
       },
     });
     // Peppol leg: only for Belgian VAT customers, once (peppol_sent_at), and never blocks the mail that already went out.
-    let peppolNote: string | null = null;
+    let peppolNote: string | null = null, peppolError: unknown = null;
+    const peppolAccepted = async () => {
+      const at = new Date().toISOString();
+      const { error } = await supabase.from('invoices').update({ peppol_sent_at: at }).eq('id', inv.id);
+      if (error) throw new Error(`Aanvaard door Peppol, maar niet opgeslagen: ${error.message}`);
+      inv.peppol_sent_at = at; issued = true;
+    };
+    const peppolFailed = (e: unknown) => {
+      if (e instanceof IssueBlocked) throw e;
+      peppolError = e; peppolNote = `Mail verstuurd, maar Peppol mislukt: ${e instanceof Error ? e.message : String(e)}`;
+    };
     if (ownLink && receiverId && !inv.peppol_sent_at) {
       try {
         const { PEPPOL_INVOICE_PROCESS, PEPPOL_INVOICE_DOCUMENT, PEPPOL_CREDIT_NOTE_DOCUMENT } = await import('./peppol-test-invoice');
-        await (await import('./tenant-peppol.server')).sendPeppolDocument(ownLink, { recipient: receiverId, processType: PEPPOL_INVOICE_PROCESS, documentType: inv.kind === 'creditnota' ? PEPPOL_CREDIT_NOTE_DOCUMENT : PEPPOL_INVOICE_DOCUMENT, fileContent: ubl });
-        await supabase.from('invoices').update({ peppol_sent_at: new Date().toISOString() }).eq('id', inv.id);
-        inv.peppol_sent_at = new Date().toISOString();
-      } catch (e) { peppolNote = `Mail verstuurd, maar Peppol mislukt: ${e instanceof Error ? e.message : String(e)}`; }
+        const { sendPeppolDocument } = await import('./tenant-peppol.server');
+        await beginIssue();
+        await sendPeppolDocument(ownLink, { recipient: receiverId, processType: PEPPOL_INVOICE_PROCESS, documentType: inv.kind === 'creditnota' ? PEPPOL_CREDIT_NOTE_DOCUMENT : PEPPOL_INVOICE_DOCUMENT, fileContent: ubl });
+        await peppolAccepted();
+      } catch (e) { peppolFailed(e); }
     } else if (home && peppolActive && receiverId && !inv.peppol_sent_at) {
       try {
-        if (!peppyrusKey) throw new Error('Peppyrus-sleutel ontbreekt');
+        if (!peppyrusKey) throw new DeliveryRejected('Peppyrus-sleutel ontbreekt');
+        await beginIssue();
         const credit = inv.kind === 'creditnota';
         const res = await fetch(`${PEPPYRUS_BASE()}/message`, {
           method: 'POST', signal: AbortSignal.timeout(30000),
@@ -143,20 +183,29 @@ export async function sendOne(supabase: any, inv: any) {
             fileContent: ubl,
           }),
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
-        await supabase.from('invoices').update({ peppol_sent_at: new Date().toISOString() }).eq('id', inv.id);
-        inv.peppol_sent_at = new Date().toISOString();
-      } catch (e) { peppolNote = `Mail verstuurd, maar Peppol mislukt: ${e instanceof Error ? e.message : String(e)}`; }
+        if (!res.ok) { const message = `HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`; throw isRejection(res.status) ? new DeliveryRejected(message) : new Error(message); }
+        await peppolAccepted();
+      } catch (e) { peppolFailed(e); }
     }
-    if (!d.customer.email && !inv.peppol_sent_at) throw new Error(peppolNote ? peppolNote.replace('Mail verstuurd, maar Peppol', 'Peppol') : 'Geen facturatie- of klantmailadres: vul dit eerst in');
+    if (!d.customer.email && !inv.peppol_sent_at) {
+      const message = (peppolNote as string | null)?.replace('Mail verstuurd, maar Peppol', 'Peppol') ?? 'Geen facturatie- of klantmailadres: vul dit eerst in';
+      throw peppolError && !(peppolError instanceof DeliveryRejected) ? new Error(message) : new DeliveryRejected(message);
+    }
     const via = peppolActive ? (inv.peppol_sent_at ? "peppol" : "email") : "okioki";
     const to = !d.customer.email ? `Peppol ${receiverId}` : peppolActive ? d.customer.email : `${d.customer.email}; cc ${OKIOKI_INVOICE_EMAIL}`;
     const { error } = await supabase.from("invoices").update({ status: "verzonden", sent_via: via, sent_to: to, sent_at: new Date().toISOString(), send_error: null, delivery_lock_until: null }).eq("id", inv.id);
     if (error) throw new Error(error.message);
     return { id: inv.id, ok: true as const, via };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    await supabase.from("invoices").update({ status: "fout", send_error: msg, delivery_lock_until: null }).eq("id", inv.id);
+    const raw = e instanceof Error ? e.message : String(e);
+    if (e instanceof IssueBlocked) {
+      // Niets aangeboden: het document en zijn status blijven zoals ze waren.
+      await supabase.from("invoices").update({ delivery_lock_until: null }).eq("id", inv.id);
+      return { id: inv.id, ok: false as const, error: raw };
+    }
+    const uncertain = started && !issued && !(e instanceof DeliveryRejected);
+    const msg = uncertain ? `${CHECK_ISSUED}. Uitkomst onzeker: ${raw}` : raw;
+    await supabase.from("invoices").update({ status: "fout", send_error: msg, delivery_lock_until: null, ...(started && !issued && !uncertain ? { auto_send_started_at: null } : {}) }).eq("id", inv.id);
     return { id: inv.id, ok: false as const, error: msg };
   }
 }

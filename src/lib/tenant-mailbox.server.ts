@@ -1,4 +1,5 @@
 import { getConnectionKeyForUser } from "./appUserConnections.server";
+import { DeliveryRejected, isRejection } from "./invoice-issue";
 import { INVOICE_MAILBOX_KEY, assertInvoiceMailbox, mailboxAddress, type MailboxPurpose } from "./mail-senders";
 import { WERKBON_MAIL_SCOPES } from "./outlook-scopes";
 
@@ -34,20 +35,22 @@ export async function verifiedTenantMailKey(tenantId: string, purpose: MailboxPu
   return { key, address, home };
 }
 
-/** Sends one Graph sendMail payload from the company's verified mailbox. */
-export async function sendFromTenantMailbox(tenantId: string, payload: unknown): Promise<void> {
+/** Sends one Graph sendMail payload from the company's verified mailbox; `beforeSend` runs right before the message is handed over and may still stop it. */
+export async function sendFromTenantMailbox(tenantId: string, payload: unknown, beforeSend?: () => Promise<void>): Promise<void> {
   const { key, address } = await verifiedTenantMailKey(tenantId);
   const { callAsAppUser, appUserReconnectRequired } = await import("@/integrations/lovable/appUserConnector");
+  await beforeSend?.();
   const res = await callAsAppUser({
     gatewayBaseUrl: GATEWAY, connectionAPIKey: key, connectorId: "microsoft_outlook", path: "/me/sendMail",
     init: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) },
     requiredScopes: WERKBON_MAIL_SCOPES,
   });
-  if (await appUserReconnectRequired(res)) throw new Error(`Koppel de mailbox ${address} opnieuw`);
+  if (await appUserReconnectRequired(res)) throw new DeliveryRejected(`Koppel de mailbox ${address} opnieuw`);
   if (!res.ok) {
     const body = await res.text();
     console.error(`Mail versturen mislukt [${res.status}]: ${body}`);
-    throw new Error(`Mail versturen mislukt [${res.status}]: ${body}`);
+    const message = `Mail versturen mislukt [${res.status}]: ${body}`;
+    throw isRejection(res.status) ? new DeliveryRejected(message) : new Error(message);
   }
 }
 

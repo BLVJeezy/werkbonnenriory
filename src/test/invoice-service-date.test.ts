@@ -1,10 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { getDocumentProxy } from "unpdf";
 import { companyProfile } from "@/lib/company-profile";
 import { createInvoicePdf, type InvoicePdfData } from "@/lib/invoice-pdf";
 import { invoiceUbl } from "@/lib/invoice-ubl";
-import { sendOne } from "@/lib/invoice-sending.server";
-import { brusselsDay, cutoffCsv, cutoffRows, defaultCutoffYear, invoiceService, isCalendarDay, parseServiceRange, staleDraftReason, type CutoffInvoice } from "@/lib/service-date";
+import { brusselsDay, cutoffCsv, cutoffRows, defaultCutoffYear, invoiceService, isCalendarDay, parseServiceRange, type CutoffInvoice } from "@/lib/service-date";
 
 const ownStyle = { colors: { primary: "#59643C", title: "#39422B", text: "#35382F", muted: "#686A61", accent: "#B38638", soft: "#F4F0E7", banner: "#FCF2E6", panel: "#F9F1E5", line: "#E4E0D6" } };
 const profile = (styled: boolean) => companyProfile({ profile_fallback: !styled, ...(styled ? { company_name: "Fictief BV", company_vat: "BE0123456749", brand_style: ownStyle } : {}) });
@@ -69,39 +68,36 @@ describe("PDF", () => {
   });
 });
 
-describe("concept over de jaargrens", () => {
-  const draft = { id: "i", issue_date: "2026-12-31", status: "concept" };
-  it("mag op de dag zelf en later in hetzelfde jaar vertrekken, maar niet meer in het nieuwe jaar", () => {
-    expect(staleDraftReason(draft, "2026-12-31")).toBeNull(); expect(staleDraftReason(draft, "2027-01-01")).toMatch(/antedateren/);
-    expect(staleDraftReason({ ...draft, status: "fout" }, "2027-01-01")).toMatch(/creditnota/);
-  });
-  it("laat echt uitgereikte documenten en onderbroken verzendingen ongemoeid", () => {
-    expect(staleDraftReason({ ...draft, status: "verzonden" }, "2027-01-01")).toBeNull();
-    expect(staleDraftReason({ ...draft, status: "fout", pdf_sent_at: "2026-12-31T22:59:00Z" }, "2027-01-01")).toBeNull();
-    expect(staleDraftReason({ ...draft, peppol_sent_at: "2026-12-31T22:59:00Z" }, "2027-01-01")).toBeNull();
-  });
-  it("de verzending stopt vóór er iets gelezen, gewijzigd of verstuurd wordt", async () => {
-    vi.useFakeTimers({ now: new Date("2026-12-31T23:00:00Z") });
-    const from = vi.fn(); const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
-    try { expect(await sendOne({ from }, draft)).toMatchObject({ ok: false, error: expect.stringMatching(/antedateren/) }); expect(from).not.toHaveBeenCalled(); expect(fetchMock).not.toHaveBeenCalled(); }
-    finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
-  });
-});
-
 describe("overzicht jaargrens", () => {
   const inv = (o: Partial<CutoffInvoice>): CutoffInvoice => ({ id: "1", number: "20270001", kind: "factuur", status: "verzonden", issue_date: "2027-01-01", customer: { name: "=Klant" }, lines, net: 150, vat: 31.5, total: 181.5, paid_amount: 0, service_start: "2026-12-31", service_end: "2026-12-31", service_dates: null, ...o });
-  it("neemt alleen werk van 2026 met factuurdatum in 2027, plus de creditnota erop", () => {
+  const span = (id: string, start: string, end: string, o: Partial<CutoffInvoice> = {}) => inv({ id, number: id, service_start: start, service_end: end, ...o });
+  const wo = (number: number, start: string, end = start) => ({ workOrderId: String(number), number, start, end });
+  it("neemt alleen echte prestaties van 2026 met een factuurdatum na 2026", () => {
     const rows = cutoffRows([
-      inv({}), inv({ id: "2", number: "20261", issue_date: "2026-12-31" }), inv({ id: "3", number: "20270002", service_start: "2027-01-01", service_end: "2027-01-01" }),
-      inv({ id: "4", number: "20270003", service_start: null, service_end: null }), inv({ id: "5", number: "20270004", kind: "creditnota", credit_for: "1", net: -150, vat: -31.5, total: -181.5, service_start: null, service_end: null }),
-      inv({ id: "6", number: "20270005", service_start: "2026-12-30", service_end: "2027-01-01", service_dates: orders, paid_amount: 181.5 }),
+      span("alleen-2026", "2026-12-31", "2026-12-31"), span("zelfde-jaar", "2026-12-30", "2026-12-30", { issue_date: "2026-12-31" }), span("pas-2027", "2027-01-01", "2027-01-01"),
+      span("job-2025", "2025-12-29", "2025-12-30", { issue_date: "2027-01-02" }), span("vanaf-2025", "2025-12-30", "2026-01-02"), span("over-3112", "2026-12-31", "2027-01-01"),
+      span("eerste-dag", "2026-01-01", "2026-01-01"), span("onbekend", "", "", { service_start: null, service_end: null }),
     ], 2026);
-    expect(rows.map((r) => r.number)).toEqual(["20270001", "20270004", "20270005"]);
-    expect(rows[1]).toMatchObject({ creditOf: "20270001", net: -150, service: { end: "2026-12-31" } });
-    expect(rows[2]).toMatchObject({ crossesYear: true, status: "Verzonden, betaald", perOrder: "werkbon 12: 30/12/2026 (netto 100,00) | werkbon 13: 01/01/2027 (netto 50,00)" });
-    const csv = cutoffCsv(rows);
-    expect(csv).toContain('"Factuur";"20270001";"\'=Klant";"31/12/2026";"31/12/2026";"01/01/2027";"150,00";"31,50";"181,50";"Verzonden";"nee"');
-    // Negatieve bedragen blijven leesbaar als getal.
+    expect(rows.map((r) => [r.number, r.before, r.after])).toEqual([["alleen-2026", false, false], ["eerste-dag", false, false], ["over-3112", false, true], ["vanaf-2025", true, false]]);
+    expect(cutoffRows([span("job-2025", "2025-12-29", "2025-12-30", { issue_date: "2027-01-02" })], 2025)).toHaveLength(1);
+  });
+  it("kijkt per werkbon: 29/12/2025 en 2/1/2027 samen is geen werk van 2026", () => {
+    const gap = span("gat", "2025-12-29", "2027-01-02", { issue_date: "2027-01-03", service_dates: [wo(1, "2025-12-29"), wo(2, "2027-01-02")] });
+    expect(cutoffRows([gap], 2026)).toEqual([]);
+    const all = cutoffRows([{ ...gap, id: "drie", service_dates: [wo(12, "2025-12-29"), wo(13, "2026-06-01"), wo(14, "2027-01-02")] }], 2026)[0];
+    expect(all).toMatchObject({ before: true, after: true, total: 181.5, dates: ["werkbon 12: 29/12/2025 (netto 100,00), niet in 2026", "werkbon 13: 01/06/2026 (netto 50,00)", "werkbon 14: 02/01/2027, niet in 2026"] });
+  });
+  it("neemt een creditnota alleen mee met haar factuur in de lijst", () => {
+    const cn = (id: string, credit_for: string) => inv({ id, number: id, kind: "creditnota", credit_for, net: -150, vat: -31.5, total: -181.5, service_start: null, service_end: null });
+    const rows = cutoffRows([inv({ id: "a", number: "A" }), cn("CN-A", "a"), span("B", "2025-12-01", "2025-12-01"), cn("CN-B", "B"), cn("CN-los", "onbekend")], 2026);
+    expect(rows.map((r) => r.number)).toEqual(["A", "CN-A"]);
+    expect(rows[1]).toMatchObject({ creditOf: "A", net: -150, service: { end: "2026-12-31" } });
+  });
+  it("CSV: werkelijke datums, volledige bedragen en uitdrukkelijk geen toegerekend totaal", () => {
+    const csv = cutoffCsv(cutoffRows([inv({ paid_amount: 181.5 }), span("X", "2026-12-30", "2027-01-01", { service_dates: orders, net: -150 })], 2026), 2026);
+    expect(csv).toContain('"Ook werk buiten 2026";"Netto volledig document";"Btw volledig document";"Totaal volledig document";"Toegerekend aan 2026"');
+    expect(csv).toContain('"Factuur";"20270001";"\'=Klant";"31/12/2026";"01/01/2027";"nee";"150,00";"31,50";"181,50";"niet berekend";"Verzonden, betaald"');
+    expect(csv).toContain('"werkbon 12: 30/12/2026 (netto 100,00) | werkbon 13: 01/01/2027 (netto 50,00), niet in 2026";"01/01/2027";"na 2026"');
     expect(csv).toContain('"-150,00"'); expect(csv).not.toContain("'-150,00");
   });
   it("kiest in januari het vorige jaar en leest niets bij oude rijen", () => {

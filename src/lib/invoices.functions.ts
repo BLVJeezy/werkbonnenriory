@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { addDays, buildCreditNote, buildInvoice, buildManualCreditNote, buildManualInvoice, canInvoiceWorkOrder, invoiceMergeKey, mergeWorkOrderInvoices, isFullyPaid, isInvoiceEditable, peppolIdFromVat, type InvoiceCustomer, type InvoiceLine } from "@/lib/invoice";
 import { resolveCustomerPaymentTermFromRow, resolveInvoicePaymentTermDays } from "@/lib/payment-terms";
-import { brusselsDay, parseServiceRange, staleDraftReason, type ServiceOrder, type ServiceRange } from "@/lib/service-date";
+import { brusselsDay, parseServiceRange, type ServiceOrder, type ServiceRange } from "@/lib/service-date";
+import { customerIssued, issueBlock } from "@/lib/invoice-issue";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
 import { WERKBON_MAIL_SCOPES } from "@/lib/outlook-scopes";
 import { INVOICE_MAILBOX_KEY, INVOICE_MAILBOX_ADDRESS, assertInvoiceMailbox } from "@/lib/mail-senders";
@@ -214,7 +215,7 @@ export const updateInvoice = createServerFn({ method: "POST" })
       if (!same && !data.service && orders.length) throw new Error("Kies de prestatiedatum van de werkbon");
       if (!same) Object.assign(patch, { service_start: data.service?.start ?? null, service_end: data.service?.end ?? null, service_dates: data.service && orders[0] ? [{ ...orders[0], ...data.service }] : null });
     }
-    let query = supabase.from("invoices").update(patch).eq("id", inv.id).neq("status", "verzonden").is("sent_at", null).is("pdf_sent_at", null).is("okioki_sent_at", null).is("post_sent_at", null);
+    let query = supabase.from("invoices").update(patch).eq("id", inv.id).neq("status", "verzonden").is("sent_at", null).is("pdf_sent_at", null).is("okioki_sent_at", null).is("post_sent_at", null).is("auto_send_started_at", null);
     if (inv.kind === "creditnota") query = query.eq("paid_amount", 0);
     const { data: updated, error } = await query.select("id").maybeSingle();
     if (error) throw new Error(error.message);
@@ -259,8 +260,8 @@ export const sendInvoiceCopy = createServerFn({ method: "POST" })
     await assertAdmin(context);
     const { data: inv } = await context.supabase.from("invoices").select("*").eq("id", data.invoiceId).single();
     if (!inv) throw new Error("Factuur niet gevonden");
-    const stale = staleDraftReason(inv);
-    if (stale) throw new Error(stale);
+    // Een kopie vóór de eerste uitreiking zou zelf die uitreiking zijn.
+    if (!customerIssued(inv)) throw new Error(issueBlock(inv)?.text ?? "Verzend eerst de factuur zelf; een kopie mailen kan daarna.");
     const { pdfData } = await import('./invoice-sending.server');
     const d = await pdfData(context.supabase, inv);
     const label = inv.kind === "creditnota" ? "Creditnota" : "Factuur";

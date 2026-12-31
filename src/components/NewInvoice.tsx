@@ -224,7 +224,7 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
           <div className="space-y-1">
             <Label className="block">{editing ? "Factuurdatum" : "Factuurdatum vandaag"}</Label>
             <p className="flex h-11 items-center font-mono font-bold">{formatDay(invoice?.issue_date ?? brusselsDay())}</p>
-            <p className="text-xs text-muted-foreground">Vast; bepaalt nummer en vervaldag. Boekjaar en btw-opeisbaarheid beoordeelt de boekhouder.</p>
+            <p className="text-xs text-muted-foreground">Vast; bepaalt de vervaldag. Verzend ze ook vandaag. Boekjaar en btw-opeisbaarheid beoordeelt de boekhouder.</p>
           </div>
         </div>
       )}

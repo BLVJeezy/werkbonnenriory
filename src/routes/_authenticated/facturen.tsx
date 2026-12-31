@@ -33,7 +33,9 @@ import { HistoricalRebill } from '@/components/HistoricalRebill';
 import { ownSettings } from "@/lib/tenant-settings";
 import { InvoiceServiceDialog } from "@/components/InvoiceServiceDialog";
 import { YearCutoff } from "@/components/YearCutoff";
-import { invoiceService, serviceText, staleDraftReason, type ServiceRange } from "@/lib/service-date";
+import { InvoiceIssueReview } from "@/components/InvoiceIssueReview";
+import { issueBlock } from "@/lib/invoice-issue";
+import { invoiceService, serviceText, type ServiceRange } from "@/lib/service-date";
 
 export const Route = createFileRoute("/_authenticated/facturen")({
   head: () => ({ meta: [{ title: "Facturen — Riory Werkbonnen" }, { name: "description", content: "Riory-facturen opvolgen en verzenden via klantmail en Peppol." }, { property: "og:title", content: "Facturen — Riory Werkbonnen" }, { property: "og:description", content: "Riory-facturen opvolgen en verzenden via klantmail en Peppol." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -261,7 +263,7 @@ function Facturen() {
   const [showNoInvoice, setShowNoInvoice] = useState(false);
   if (!data) return <p className="text-muted-foreground">Laden…</p>;
   const s = data.settings;
-  const openIds = data.invoices.filter((i) => i.status !== "verzonden" && !staleDraftReason(i)).map((i) => i.id);
+  const openIds = data.invoices.filter((i) => i.status !== "verzonden" && !issueBlock(i)).map((i) => i.id);
   const today = new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, lokale tijd
   // Een ander bedrijf dan het eerste verstuurt niet vanuit de Riory-mailbox.
   const ownCompany = s?.profile_fallback === false;
@@ -296,7 +298,7 @@ function Facturen() {
             <Button size="sm" disabled={!selWo.length || busy} onClick={() => setAsking({ rows: data.todo.filter((w) => selWo.includes(w.id)), sub: false })}>Omzetten naar factuur ({selWo.length})</Button>
           </div>
         </div>
-        <p className="text-sm text-muted-foreground">Afgerekende bonnen worden meteen verzonden; openstaande facturen verzend je hieronder zelf. Bij het omzetten kies je de prestatiedatum; de factuurdatum is altijd vandaag.</p>
+        <p className="text-sm text-muted-foreground">Afgerekende bonnen worden meteen verzonden; openstaande facturen verzend je hieronder zelf, op de factuurdatum. Bij het omzetten kies je de prestatiedatum; de factuurdatum is altijd vandaag.</p>
         <div className="overflow-x-auto">
           <table className={tableCls}>
             <thead><tr>
@@ -410,7 +412,7 @@ function Facturen() {
                 return (
                   <Fragment key={i.id}>
                      <tr className={rowTint[state]}>
-                      <td><input type="checkbox" aria-label={`Selecteer factuur ${i.number}`} disabled={i.status === "verzonden" || !!staleDraftReason(i)} className="h-5 w-5 accent-primary" checked={selInv.includes(i.id)} onChange={() => toggle(selInv, setSelInv, i.id)} /></td>
+                      <td><input type="checkbox" aria-label={`Selecteer factuur ${i.number}`} disabled={i.status === "verzonden" || !!issueBlock(i)} className="h-5 w-5 accent-primary" checked={selInv.includes(i.id)} onChange={() => toggle(selInv, setSelInv, i.id)} /></td>
                       <td className="whitespace-nowrap font-mono font-bold"><span className="inline-flex items-center gap-1.5">{i.number}{i.pdf_sent_at && <OpenEye info={data.opens?.[i.id]} />}</span>{i.kind === "creditnota" && <div className="w-fit rounded bg-destructive px-1.5 py-0.5 font-sans text-[10px] font-bold text-destructive-foreground">Creditnota</div>}</td>
                       <td><div className="max-w-[180px] truncate">{(i.customer as { name?: string }).name}</div>{i.contract_reference && <div className="max-w-[180px] truncate text-xs text-muted-foreground" title={i.contract_reference}>{i.contract_reference}</div>}</td>
                       <td className="whitespace-nowrap text-muted-foreground">{new Date(i.issue_date ?? i.created_at).toLocaleDateString("nl-BE")}{(() => { const sv = invoiceService(i); return sv ? <div className="max-w-24 whitespace-normal text-xs">Prestatie {serviceText(sv)}</div> : null; })()}</td>
@@ -431,15 +433,15 @@ function Facturen() {
                           {i.kind === "creditnota" && !paid && <span className="rounded bg-primary/15 px-2 py-0.5 text-xs font-bold text-foreground">Klanttegoed open</span>}
                           {state === "overdue" && <span className="rounded bg-overdue-foreground px-2 py-0.5 text-xs font-bold text-background">Vervallen</span>}
                         </div>
-                        {staleDraftReason(i) && <div className="text-xs font-semibold text-destructive">Niet uitgereikt in {i.issue_date.slice(0, 4)}: zie Meer</div>}
-                        {i.send_error && <div className="max-w-xs truncate text-xs text-destructive" title={i.send_error}>{i.send_error}</div>}
+                        {issueBlock(i) && <div className="text-xs font-semibold text-destructive">Eerst nakijken: zie Meer</div>}
+                        {i.send_error && !issueBlock(i) && <div className="max-w-xs truncate text-xs text-destructive" title={i.send_error}>{i.send_error}</div>}
                       </td>
                       <td className="text-right">
                         <div className="flex flex-wrap justify-end gap-1">
                           <Button variant="outline" size="sm" onClick={() => download(i.id)}>PDF</Button>
                           <Button variant="outline" size="sm" disabled={busy} onClick={() => downloadUbl(i.id)}>UBL .xml</Button>
-                          {i.status !== "verzonden" && <Button size="sm" disabled={busy || !!staleDraftReason(i)} onClick={() => sendSel([i.id])}>Verzenden</Button>}
-                          {i.status !== "verzonden" && !i.pdf_sent_at && !i.okioki_sent_at && !i.post_sent_at && (
+                          {i.status !== "verzonden" && <Button size="sm" disabled={busy || !!issueBlock(i)} onClick={() => sendSel([i.id])}>Verzenden</Button>}
+                          {i.status !== "verzonden" && !i.pdf_sent_at && !i.okioki_sent_at && !i.post_sent_at && (!issueBlock(i) || issueBlock(i)?.kind === "niet_uitgereikt") && (
                             <Button variant="destructive" size="sm" disabled={busy} aria-label={`Factuur ${i.number} verwijderen`} onClick={async () => {
                               if (!window.confirm(`${i.kind === "creditnota" ? "Creditnota" : "Factuur"} ${i.number} definitief verwijderen? Dit nummer wordt niet hergebruikt.`)) return;
                               const { error } = await supabase.rpc("delete_unsent_invoice", { _invoice_id: i.id });
@@ -453,7 +455,9 @@ function Facturen() {
                     {expanded && (
                       <tr className="bg-muted/30"><td colSpan={7}>
                         <div className="space-y-2">
-                          {staleDraftReason(i) && <p className="max-w-2xl whitespace-normal text-sm font-semibold text-destructive">{staleDraftReason(i)}</p>}
+                          <InvoiceIssueReview invoice={i} onDone={refresh} />
+                          {i.issue_review === "uitgereikt" && i.issue_review_at && <p className="max-w-2xl whitespace-normal text-xs text-muted-foreground">Uitgereikt op {new Date(i.issue_date).toLocaleDateString("nl-BE")}, nagekeken op {new Date(i.issue_review_at).toLocaleDateString("nl-BE")}: {i.issue_review_note}</p>}
+                          {i.send_error && issueBlock(i) && <p className="max-w-2xl whitespace-normal text-xs text-destructive">{i.send_error}</p>}
                           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                             {i.kind !== "creditnota" && <span>Mededeling: <span className="font-mono">{invoicePaymentReference(i.number)}</span></span>}
                             {i.kind === "creditnota" && i.credit_for && (() => { const orig = data.invoices.find((x) => x.id === i.credit_for); return orig ? <span>Oorsprong: <span className="font-mono font-semibold text-foreground">Factuur {orig.number}</span></span> : null; })()}
@@ -465,7 +469,7 @@ function Facturen() {
                                 : (other ? `Verrekend met CN ${other.number}` : "Verrekend met creditnota");
                               return <span key={al.id} className="rounded bg-accent/60 px-1.5 font-medium text-accent-foreground">{label}: {euro(Number(al.amount))} ({new Date(al.allocated_date).toLocaleDateString("nl-BE")})</span>;
                             })}
-                            {i.sent_via && <span>Via {i.sent_via === "peppol" ? "Peppol" : "e-mail"}</span>}
+                            {i.sent_via && <span>Via {i.sent_via === "peppol" ? "Peppol" : i.sent_via === "bevestigd" ? "bevestiging door beheerder" : "e-mail"}</span>}
                             {i.pdf_sent_at && <span>PDF gemaild</span>}
                             {i.pdf_sent_at && (data.opens?.[i.id]
                               ? <span className="rounded bg-primary/15 px-1.5 font-semibold text-foreground">Geopend {new Date(data.opens[i.id]!.last).toLocaleString("nl-BE", { dateStyle: "short", timeStyle: "short" })}{data.opens[i.id]!.count > 1 ? ` · ${data.opens[i.id]!.count}×` : ""}</span>

@@ -77,19 +77,6 @@ export function lineService(line: InvoiceLine, s: InvoiceService | null | undefi
   return hits.length === 1 ? hits[0] ?? null : null;
 }
 
-/**
- * De factuurdatum ligt vast bij de nummering. Een document van een vorig jaar dat nog nooit is uitgereikt, mag niet
- * alsnog vertrekken met die oude datum: dat zou een geantedateerde factuur zijn. Een onderbroken verzending wel afwerken.
- */
-export function staleDraftReason(inv: { issue_date: string; status: string; kind?: string | null; sent_at?: string | null; pdf_sent_at?: string | null; okioki_sent_at?: string | null; peppol_sent_at?: string | null; post_sent_at?: string | null }, today = brusselsDay()): string | null {
-  if (inv.issue_date.slice(0, 4) >= today.slice(0, 4)) return null;
-  if (inv.status === "verzonden" || inv.sent_at || inv.pdf_sent_at || inv.okioki_sent_at || inv.peppol_sent_at || inv.post_sent_at) return null;
-  const how = inv.status === "concept"
-    ? "Verwijder dit concept en maak het opnieuw"
-    : "Maak een creditnota en een nieuwe factuur";
-  return `Genummerd op ${nl(inv.issue_date)} maar nooit uitgereikt: verzenden zou de factuur antedateren. ${how}; de nieuwe factuur krijgt de datum van vandaag en je kiest de prestatiedatum.`;
-}
-
 export type CutoffInvoice = {
   id: string; number: string; kind: string; status: string; issue_date: string; customer: unknown; lines: unknown;
   net: number; vat: number; total: number; paid_amount: number; credit_for?: string | null;
@@ -97,7 +84,9 @@ export type CutoffInvoice = {
 };
 export type CutoffRow = {
   id: string; number: string; kind: string; customer: string; service: InvoiceService; issueDate: string;
-  net: number; vat: number; total: number; status: string; crossesYear: boolean; perOrder: string; creditOf: string | null;
+  net: number; vat: number; total: number; status: string; creditOf: string | null;
+  /** Alle werkelijke dagen of periodes, ook die buiten het jaar. */
+  dates: string[]; before: boolean; after: boolean;
 };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Decimale komma, zodat Excel in het Nederlands er een getal van maakt. */
@@ -107,36 +96,47 @@ const STATUS: Record<string, string> = { concept: "Te verzenden", verzonden: "Ve
 /** Standaard het jaar dat het laatst is afgelopen in de eerste jaarhelft, anders het lopende jaar. */
 export const defaultCutoffYear = (today = brusselsDay()) => Number(today.slice(0, 4)) - (today.slice(5, 7) <= "06" ? 1 : 0);
 
+const overlaps = (r: ServiceRange, first: string, last: string) => r.start <= last && r.end >= first;
+
 /**
  * Prestaties van een jaar die pas in een later jaar gefactureerd zijn: leeslijst voor de boekhouder, geen boeking.
- * Creditnota's op zo'n factuur komen mee, met de prestatie van de oorspronkelijke factuur.
+ * Een verzamelfactuur telt alleen mee als één van haar werkbonnen echt in het jaar valt; de tussenruimte tussen twee bonnen is geen prestatie.
+ * Creditnota's komen alleen mee met hun factuur in deze lijst, met de prestatie daarvan. Bedragen zijn die van het volledige document.
  */
 export function cutoffRows(invoices: CutoffInvoice[], year: number): CutoffRow[] {
-  const last = `${year}-12-31`;
-  const inYear = invoices.filter((i) => i.kind !== "creditnota" && i.service_start && i.service_start <= last && i.issue_date > last);
-  const byId = new Map(inYear.map((i) => [i.id, i]));
+  const first = `${year}-01-01`, last = `${year}-12-31`;
+  const parts = (s: InvoiceService): ServiceRange[] => (s.orders.length ? s.orders : [s]);
+  const included = invoices.filter((i) => {
+    const s = i.kind !== "creditnota" && i.issue_date > last ? invoiceService(i) : null;
+    return !!s && parts(s).some((p) => overlaps(p, first, last));
+  });
+  const byId = new Map(included.map((i) => [i.id, i]));
   const credits = invoices.filter((i) => i.kind === "creditnota" && i.credit_for && byId.has(i.credit_for));
-  return [...inYear, ...credits].flatMap((i) => {
+  return [...included, ...credits].flatMap((i) => {
     const origin = i.kind === "creditnota" ? byId.get(i.credit_for ?? "") ?? null : null;
     const service = invoiceService(origin ?? i);
     if (!service) return [];
     const lines = (Array.isArray(i.lines) ? i.lines : []) as InvoiceLine[];
-    const perOrder = service.orders.length < 2 ? "" : service.orders.map((o) => {
+    const dates = service.orders.length < 2 ? [serviceText(service)] : service.orders.map((o) => {
       const own = lines.filter((l) => lineService(l, service)?.workOrderId === o.workOrderId);
-      return `werkbon ${o.number ?? "zonder nummer"}: ${serviceText(o)}${own.length ? ` (netto ${amount(own.reduce((s, l) => s + Number(l.amount), 0))})` : ""}`;
-    }).join(" | ");
+      return `werkbon ${o.number ?? "zonder nummer"}: ${serviceText(o)}${own.length ? ` (netto ${amount(own.reduce((s, l) => s + Number(l.amount), 0))})` : ""}${overlaps(o, first, last) ? "" : `, niet in ${year}`}`;
+    });
     return [{
       id: i.id, number: i.number, kind: i.kind, customer: (i.customer as { name?: string } | null)?.name ?? "", service, issueDate: i.issue_date,
       net: Number(i.net), vat: Number(i.vat), total: Number(i.total),
       status: `${STATUS[i.status] ?? i.status}${i.kind !== "creditnota" && Number(i.total) - Number(i.paid_amount) <= 0.005 ? ", betaald" : ""}`,
-      crossesYear: service.end > last, perOrder, creditOf: origin?.number ?? null,
+      dates, before: parts(service).some((p) => p.start < first), after: parts(service).some((p) => p.end > last), creditOf: origin?.number ?? null,
     }];
   }).sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.number.localeCompare(b.number, "nl", { numeric: true }));
 }
 
-export function cutoffCsv(rows: CutoffRow[]): string {
+/** Leeg wanneer al het werk in het jaar valt; anders moet de boekhouder het document zelf splitsen. */
+export const cutoffMixed = (r: Pick<CutoffRow, "before" | "after">, year: number) =>
+  [r.before ? `vóór ${year}` : "", r.after ? `na ${year}` : ""].filter(Boolean).join(" en ");
+
+export function cutoffCsv(rows: CutoffRow[], year: number): string {
   return listCsv(
-    ["Document", "Nummer", "Klant", "Prestatie van", "Prestatie t/m", "Factuurdatum", "Netto", "Btw", "Totaal", "Status", "Loopt over jaargrens", "Per werkbon", "Creditnota op factuur"],
-    rows.map((r) => [r.kind === "creditnota" ? "Creditnota" : "Factuur", r.number, r.customer, nl(r.service.start), nl(r.service.end), nl(r.issueDate), amount(r.net), amount(r.vat), amount(r.total), r.status, r.crossesYear ? "ja" : "nee", r.perOrder, r.creditOf]),
+    ["Document", "Nummer", "Klant", "Werkelijke prestatiedatums", "Factuurdatum", `Ook werk buiten ${year}`, "Netto volledig document", "Btw volledig document", "Totaal volledig document", `Toegerekend aan ${year}`, "Status", "Creditnota op factuur"],
+    rows.map((r) => [r.kind === "creditnota" ? "Creditnota" : "Factuur", r.number, r.customer, r.dates.join(" | "), nl(r.issueDate), cutoffMixed(r, year) || "nee", amount(r.net), amount(r.vat), amount(r.total), "niet berekend", r.status, r.creditOf]),
   );
 }

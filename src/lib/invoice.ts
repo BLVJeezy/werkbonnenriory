@@ -155,9 +155,9 @@ export function groupInvoiceLines(lines: InvoiceLine[]) {
   return sections;
 }
 
-/** An invoice may still be edited until any delivery leg (PDF mail, OkiOki, post) has gone out. */
-export function isInvoiceEditable(inv: { kind: string; status: string; sent_at: string | null; pdf_sent_at: string | null; okioki_sent_at: string | null; post_sent_at?: string | null; paid_amount?: number | null }) {
-  return !(inv.kind === "creditnota" && Number(inv.paid_amount ?? 0) !== 0) && inv.status !== "verzonden" && !inv.sent_at && !inv.pdf_sent_at && !inv.okioki_sent_at && !inv.post_sent_at;
+/** An invoice may still be edited until any delivery leg (PDF mail, OkiOki, post) has gone out or may have gone out. */
+export function isInvoiceEditable(inv: { kind: string; status: string; sent_at: string | null; pdf_sent_at: string | null; okioki_sent_at: string | null; post_sent_at?: string | null; paid_amount?: number | null; auto_send_started_at?: string | null }) {
+  return !(inv.kind === "creditnota" && Number(inv.paid_amount ?? 0) !== 0) && inv.status !== "verzonden" && !inv.sent_at && !inv.pdf_sent_at && !inv.okioki_sent_at && !inv.post_sent_at && !inv.auto_send_started_at;
 }
 
 /** Pure: a stand-alone credit note (no original invoice) from manual lines; all amounts negative. */
