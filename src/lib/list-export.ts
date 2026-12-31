@@ -2,7 +2,8 @@
 export function listCsv(headers: string[], rows: (string | number | null | undefined)[][]): string {
   const cell = (value: string | number | null | undefined) => {
     let text = String(value ?? "");
-    if (typeof value !== "number" && /^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
+    // Een gewoon (negatief) bedrag met decimale komma is geen formule en blijft een getal.
+    if (typeof value !== "number" && !/^-?\d+(,\d+)?$/.test(text) && /^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
     return `"${text.replaceAll('"', '""')}"`;
   };
   return "\uFEFF" + [headers, ...rows].map((row) => row.map(cell).join(";")).join("\r\n");

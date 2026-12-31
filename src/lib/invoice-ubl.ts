@@ -4,6 +4,7 @@ import type { InvoicePdfData } from "./invoice-pdf";
 import { invoiceTaxGroups } from './contract-billing';
 import { invoiceVatNotices, SMALL_BUSINESS_VAT_NOTICE } from './invoice-vat-notices';
 import { invoicePaymentReference } from './invoice-payment-reference';
+import { lineService } from './service-date';
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const a = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
@@ -29,6 +30,13 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
     ? `  <cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>${esc(origin)}</cbc:ID>${d.credit?.originDate ? `<cbc:IssueDate>${esc(d.credit.originDate.slice(0, 10))}</cbc:IssueDate>` : ""}</cac:InvoiceDocumentReference></cac:BillingReference>\n`
     : "";
   const qtyTag = o.creditNote ? "CreditedQuantity" : "InvoicedQuantity";
+  // Eén dag = leverdatum (BT-72); meerdere dagen = factuurperiode (BT-73/74). Nooit allebei, en nooit de btw-datum (BT-7).
+  const service = d.service;
+  const period = (s: { start: string; end: string }) => `<cac:InvoicePeriod><cbc:StartDate>${s.start}</cbc:StartDate><cbc:EndDate>${s.end}</cbc:EndDate></cac:InvoicePeriod>`;
+  const invoicePeriod = service && service.start !== service.end ? `  ${period(service)}\n` : "";
+  const delivery = service && service.start === service.end ? `  <cac:Delivery><cbc:ActualDeliveryDate>${service.start}</cbc:ActualDeliveryDate></cac:Delivery>\n` : "";
+  // Verzamelfactuur over meerdere dagen: elke lijn krijgt de periode van zijn eigen werkbon (BT-134/135).
+  const linePeriod = (l: InvoicePdfData["lines"][number]) => { const own = invoicePeriod ? lineService(l, service) : null; return own ? `\n    ${period(own)}` : ""; };
   const lines = d.lines.map((l, i) => {
     const rate = l.vatRate ?? d.vatRate;
     const lineCat = exempt ? 'E' : rate === 0 ? (c.vatNumber ? 'AE' : 'Z') : 'S';
@@ -36,7 +44,7 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
   <cac:${o.creditNote ? "CreditNoteLine" : "InvoiceLine"}>
     <cbc:ID>${i + 1}</cbc:ID>
     <cbc:${qtyTag} unitCode="${l.unit === "u" ? "HUR" : l.unit === "km" ? "KMT" : "C62"}">${Math.abs(l.quantity)}</cbc:${qtyTag}>
-    <cbc:LineExtensionAmount currencyID="EUR">${a(Math.abs(l.amount))}</cbc:LineExtensionAmount>
+    <cbc:LineExtensionAmount currencyID="EUR">${a(Math.abs(l.amount))}</cbc:LineExtensionAmount>${linePeriod(l)}
     <cac:Item><cbc:Name>${esc(l.description.slice(0, 200))}</cbc:Name>
       <cac:ClassifiedTaxCategory><cbc:ID>${lineCat}</cbc:ID><cbc:Percent>${rate}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory>
     </cac:Item>
@@ -59,7 +67,7 @@ export function invoiceUbl(d: InvoicePdfData, o: { senderId: string; receiverId:
   ${invoiceVatNotices(d).map(notice => `<cbc:Note>${esc(notice.text)}</cbc:Note>`).join('\n  ')}
   <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
   <cbc:BuyerReference>${esc(buyerRef)}</cbc:BuyerReference>
-${billingReference}  ${o.pdfBase64 ? `<cac:AdditionalDocumentReference>
+${invoicePeriod}${billingReference}  ${o.pdfBase64 ? `<cac:AdditionalDocumentReference>
     <cbc:ID>${esc(d.number)}</cbc:ID>
     <cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="Factuur-${esc(d.number)}.pdf">${o.pdfBase64}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment>
   </cac:AdditionalDocumentReference>` : ""}
@@ -75,7 +83,7 @@ ${billingReference}  ${o.pdfBase64 ? `<cac:AdditionalDocumentReference>
     ${c.vatNumber ? `<cac:PartyTaxScheme><cbc:CompanyID>${esc(c.vatNumber.replace(/[^A-Z0-9]/gi, "").toUpperCase())}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : ""}
     <cac:PartyLegalEntity><cbc:RegistrationName>${esc(c.name)}</cbc:RegistrationName></cac:PartyLegalEntity>
   </cac:Party></cac:AccountingCustomerParty>
-  ${d.company.iban && !o.creditNote ? `<cac:PaymentMeans><cbc:PaymentMeansCode>30</cbc:PaymentMeansCode><cbc:PaymentID>${esc(invoicePaymentReference(d.number))}</cbc:PaymentID><cac:PayeeFinancialAccount><cbc:ID>${esc(d.company.iban.replace(/\s/g, ""))}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>` : ""}
+${delivery}  ${d.company.iban && !o.creditNote ? `<cac:PaymentMeans><cbc:PaymentMeansCode>30</cbc:PaymentMeansCode><cbc:PaymentID>${esc(invoicePaymentReference(d.number))}</cbc:PaymentID><cac:PayeeFinancialAccount><cbc:ID>${esc(d.company.iban.replace(/\s/g, ""))}</cbc:ID></cac:PayeeFinancialAccount></cac:PaymentMeans>` : ""}
   <cac:TaxTotal>
     <cbc:TaxAmount currencyID="EUR">${a(Math.abs(d.vat))}</cbc:TaxAmount>
     ${subtotals}

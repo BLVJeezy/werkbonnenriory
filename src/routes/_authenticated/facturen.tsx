@@ -31,6 +31,9 @@ import { invoicePaymentReference } from '@/lib/invoice-payment-reference';
 import { CreditNoteSettle } from '@/components/CreditNoteSettle';
 import { HistoricalRebill } from '@/components/HistoricalRebill';
 import { ownSettings } from "@/lib/tenant-settings";
+import { InvoiceServiceDialog } from "@/components/InvoiceServiceDialog";
+import { YearCutoff } from "@/components/YearCutoff";
+import { invoiceService, serviceText, staleDraftReason, type ServiceRange } from "@/lib/service-date";
 
 export const Route = createFileRoute("/_authenticated/facturen")({
   head: () => ({ meta: [{ title: "Facturen — Riory Werkbonnen" }, { name: "description", content: "Riory-facturen opvolgen en verzenden via klantmail en Peppol." }, { property: "og:title", content: "Facturen — Riory Werkbonnen" }, { property: "og:description", content: "Riory-facturen opvolgen en verzenden via klantmail en Peppol." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -43,6 +46,7 @@ type TodoRow = {
   id: string;
   number: number | null;
   customer_name: string;
+  customer_id: string | null;
   signed_at: string | null;
   paid_amount: number | null;
   paid_at: string | null;
@@ -108,7 +112,7 @@ function Facturen() {
     refetchInterval: 10_000,
     queryFn: async () => {
       const [w, i, s, a, o, allocs] = await Promise.all([
-        supabase.from("work_orders").select("id, number, customer_name, signed_at, paid_amount, paid_at, vat_number, scheduled_date, scheduled_from, scheduled_until, activity_id, distance_km, vat_rate, warranty, no_invoice, subcontract_auto, time_entries(started_at, ended_at), materials(quantity, unit_price), technicians!work_orders_technician_id_fkey(name)").eq("status", "afgetekend").is("contract_id", null).order("signed_at", { ascending: false }),
+        supabase.from("work_orders").select("id, number, customer_name, customer_id, signed_at, paid_amount, paid_at, vat_number, scheduled_date, scheduled_from, scheduled_until, activity_id, distance_km, vat_rate, warranty, no_invoice, subcontract_auto, time_entries(started_at, ended_at), materials(quantity, unit_price), technicians!work_orders_technician_id_fkey(name)").eq("status", "afgetekend").is("contract_id", null).order("signed_at", { ascending: false }),
         supabase.from("invoices").select("*").order("created_at", { ascending: false }),
         ownSettings(supabase.from("settings").select("*")).single(),
         supabase.from("activities").select("id, hourly_rate"),
@@ -138,21 +142,24 @@ function Facturen() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["facturen"] });
   const toggle = (list: string[], set: (v: string[]) => void, id: string) => set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
-  async function convert() {
+  /** Bonnen waarvoor de prestatiedatum gecontroleerd wordt vóór er een factuur ontstaat. */
+  const [asking, setAsking] = useState<{ rows: TodoRow[]; sub: boolean } | null>(null);
+  async function convert(ids: string[], serviceDates: Record<string, ServiceRange>) {
     setBusy(true);
     try {
-      const r = await create({ data: { workOrderIds: selWo } });
-      toast.success(`${r.created.length} factuur/facturen gemaakt${r.sent ? `, ${r.sent} betaalde automatisch verzonden` : ""}${r.failed ? `, ${r.failed} verzending mislukt` : ""}`);
-      setSelWo([]);
+      const r = await create({ data: { workOrderIds: ids, serviceDates } });
+      if (r.skipped.length) toast.warning(`Al eerder gefactureerd en overgeslagen: ${r.skipped.map((n) => `werkbon ${werkbonNr(n)}`).join(", ")}`);
+      if (r.created.length) toast.success(`${r.created.length} factuur/facturen gemaakt${r.sent ? `, ${r.sent} betaalde automatisch verzonden` : ""}${r.failed ? `, ${r.failed} verzending mislukt` : ""}`);
+      setSelWo([]); setAsking(null);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Omzetten mislukt"); }
     setBusy(false);
     refresh();
   }
-  async function invoiceSub(ids: string[]) {
-    if (!confirm(`${ids.length} factuur/facturen maken volgens de goedgekeurde offerte? Ze worden nog niet verzonden.`)) return;
+  async function invoiceSub(ids: string[], serviceDates: Record<string, ServiceRange>) {
     setBusy(true);
     try {
-      const r = await createSub({ data: { workOrderIds: ids } });
+      const r = await createSub({ data: { workOrderIds: ids, serviceDates } });
+      setAsking(null);
       if (r.created.length) toast.success(`${r.created.length} factuur/facturen gemaakt volgens offerte`);
       if (r.problems.length) toast.error(r.problems.join(" · "));
     } catch (e) { toast.error(e instanceof Error ? e.message : "Factureren mislukt"); }
@@ -254,13 +261,14 @@ function Facturen() {
   const [showNoInvoice, setShowNoInvoice] = useState(false);
   if (!data) return <p className="text-muted-foreground">Laden…</p>;
   const s = data.settings;
-  const openIds = data.invoices.filter((i) => i.status !== "verzonden").map((i) => i.id);
+  const openIds = data.invoices.filter((i) => i.status !== "verzonden" && !staleDraftReason(i)).map((i) => i.id);
   const today = new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, lokale tijd
   // Een ander bedrijf dan het eerste verstuurt niet vanuit de Riory-mailbox.
   const ownCompany = s?.profile_fallback === false;
 
   return (
     <div className="space-y-6">
+      {asking && <InvoiceServiceDialog rows={asking.rows} merge={!asking.sub} autoSend={asking.sub ? 0 : asking.rows.filter((w) => w.paid_at).length} busy={busy} onCancel={() => setAsking(null)} onConfirm={(dates) => { const ids = asking.rows.map((w) => w.id); void (asking.sub ? invoiceSub(ids, dates) : convert(ids, dates)); }} />}
       <PageHeader
         title="Facturen"
         subtitle={ownCompany ? "Verkoopfacturen, creditnota’s en boekhouderexport." : "Verkoopfacturen, creditnota’s, Peppol-verzending en boekhouderexport vanuit boekhouding@riory.be."}
@@ -285,10 +293,10 @@ function Facturen() {
             </Button>
             <Button variant="destructive" size="sm" disabled={!selWo.length || busy} onClick={removeSelected}><Trash2 className="h-4 w-4" />Geselecteerde verwijderen ({selWo.length})</Button>
             <Button variant="outline" size="sm" disabled={!selWo.length || busy} onClick={() => labelNoInvoice(selWo, true)}>Niet factureren ({selWo.length})</Button>
-            <Button size="sm" disabled={!selWo.length || busy} onClick={convert}>Omzetten naar factuur ({selWo.length})</Button>
+            <Button size="sm" disabled={!selWo.length || busy} onClick={() => setAsking({ rows: data.todo.filter((w) => selWo.includes(w.id)), sub: false })}>Omzetten naar factuur ({selWo.length})</Button>
           </div>
         </div>
-        <p className="text-sm text-muted-foreground">Afgerekende bonnen worden meteen verzonden; openstaande facturen verzend je hieronder zelf.</p>
+        <p className="text-sm text-muted-foreground">Afgerekende bonnen worden meteen verzonden; openstaande facturen verzend je hieronder zelf. Bij het omzetten kies je de prestatiedatum; de factuurdatum is altijd vandaag.</p>
         <div className="overflow-x-auto">
           <table className={tableCls}>
             <thead><tr>
@@ -321,7 +329,7 @@ function Facturen() {
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-black uppercase">Onderaannemers – factureren volgens offerte</h2>
             <span className="text-sm text-muted-foreground">({data.sub.length})</span>
-            <Button size="sm" className="ml-auto" disabled={busy} onClick={() => invoiceSub(data.sub.map((w) => w.id))}>Alles factureren volgens offerte</Button>
+            <Button size="sm" className="ml-auto" disabled={busy} onClick={() => setAsking({ rows: data.sub, sub: true })}>Alles factureren volgens offerte</Button>
           </div>
           <p className="text-sm text-muted-foreground">Opdrachten van onderaannemers zonder login worden op het einde van de opdrachtdag automatisch afgesloten. Factureer zodra de aankoopfactuur van de onderaannemer binnen is.</p>
           <div className="overflow-x-auto">
@@ -334,7 +342,7 @@ function Facturen() {
                     <td>{w.customer_name}</td>
                     <td className="hidden sm:table-cell">{w.technicians?.name ?? "—"}</td>
                     <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">{woWhen(w)}</td>
-                    <td className="text-right"><Button size="sm" disabled={busy} onClick={() => invoiceSub([w.id])}>Factureren volgens offerte</Button></td>
+                    <td className="text-right"><Button size="sm" disabled={busy} onClick={() => setAsking({ rows: [w], sub: true })}>Factureren volgens offerte</Button></td>
                   </tr>
                 ))}
               </tbody>
@@ -380,6 +388,7 @@ function Facturen() {
             <InvoiceDownload />
           </div>
         </div>
+        <YearCutoff />
         <div className="overflow-x-auto">
           <table className={tableCls}>
             <thead><tr>
@@ -401,10 +410,10 @@ function Facturen() {
                 return (
                   <Fragment key={i.id}>
                      <tr className={rowTint[state]}>
-                      <td><input type="checkbox" aria-label={`Selecteer factuur ${i.number}`} disabled={i.status === "verzonden"} className="h-5 w-5 accent-primary" checked={selInv.includes(i.id)} onChange={() => toggle(selInv, setSelInv, i.id)} /></td>
+                      <td><input type="checkbox" aria-label={`Selecteer factuur ${i.number}`} disabled={i.status === "verzonden" || !!staleDraftReason(i)} className="h-5 w-5 accent-primary" checked={selInv.includes(i.id)} onChange={() => toggle(selInv, setSelInv, i.id)} /></td>
                       <td className="whitespace-nowrap font-mono font-bold"><span className="inline-flex items-center gap-1.5">{i.number}{i.pdf_sent_at && <OpenEye info={data.opens?.[i.id]} />}</span>{i.kind === "creditnota" && <div className="w-fit rounded bg-destructive px-1.5 py-0.5 font-sans text-[10px] font-bold text-destructive-foreground">Creditnota</div>}</td>
                       <td><div className="max-w-[180px] truncate">{(i.customer as { name?: string }).name}</div>{i.contract_reference && <div className="max-w-[180px] truncate text-xs text-muted-foreground" title={i.contract_reference}>{i.contract_reference}</div>}</td>
-                      <td className="whitespace-nowrap text-muted-foreground">{new Date(i.issue_date ?? i.created_at).toLocaleDateString("nl-BE")}</td>
+                      <td className="whitespace-nowrap text-muted-foreground">{new Date(i.issue_date ?? i.created_at).toLocaleDateString("nl-BE")}{(() => { const sv = invoiceService(i); return sv ? <div className="max-w-24 whitespace-normal text-xs">Prestatie {serviceText(sv)}</div> : null; })()}</td>
                       <td className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{(() => { const wd = woDateOf(i); return wd ? new Date(wd).toLocaleDateString("nl-BE") : "—"; })()}</td>
                       <td className={`whitespace-nowrap text-right font-mono ${i.kind === "creditnota" ? "font-bold text-destructive" : ""}`}>
                         {euro(i.kind === "creditnota" ? -Math.abs(Number(i.total)) : Number(i.total))}
@@ -422,13 +431,14 @@ function Facturen() {
                           {i.kind === "creditnota" && !paid && <span className="rounded bg-primary/15 px-2 py-0.5 text-xs font-bold text-foreground">Klanttegoed open</span>}
                           {state === "overdue" && <span className="rounded bg-overdue-foreground px-2 py-0.5 text-xs font-bold text-background">Vervallen</span>}
                         </div>
+                        {staleDraftReason(i) && <div className="text-xs font-semibold text-destructive">Niet uitgereikt in {i.issue_date.slice(0, 4)}: zie Meer</div>}
                         {i.send_error && <div className="max-w-xs truncate text-xs text-destructive" title={i.send_error}>{i.send_error}</div>}
                       </td>
                       <td className="text-right">
                         <div className="flex flex-wrap justify-end gap-1">
                           <Button variant="outline" size="sm" onClick={() => download(i.id)}>PDF</Button>
                           <Button variant="outline" size="sm" disabled={busy} onClick={() => downloadUbl(i.id)}>UBL .xml</Button>
-                          {i.status !== "verzonden" && <Button size="sm" disabled={busy} onClick={() => sendSel([i.id])}>Verzenden</Button>}
+                          {i.status !== "verzonden" && <Button size="sm" disabled={busy || !!staleDraftReason(i)} onClick={() => sendSel([i.id])}>Verzenden</Button>}
                           {i.status !== "verzonden" && !i.pdf_sent_at && !i.okioki_sent_at && !i.post_sent_at && (
                             <Button variant="destructive" size="sm" disabled={busy} aria-label={`Factuur ${i.number} verwijderen`} onClick={async () => {
                               if (!window.confirm(`${i.kind === "creditnota" ? "Creditnota" : "Factuur"} ${i.number} definitief verwijderen? Dit nummer wordt niet hergebruikt.`)) return;
@@ -443,6 +453,7 @@ function Facturen() {
                     {expanded && (
                       <tr className="bg-muted/30"><td colSpan={7}>
                         <div className="space-y-2">
+                          {staleDraftReason(i) && <p className="max-w-2xl whitespace-normal text-sm font-semibold text-destructive">{staleDraftReason(i)}</p>}
                           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                             {i.kind !== "creditnota" && <span>Mededeling: <span className="font-mono">{invoicePaymentReference(i.number)}</span></span>}
                             {i.kind === "creditnota" && i.credit_for && (() => { const orig = data.invoices.find((x) => x.id === i.credit_for); return orig ? <span>Oorsprong: <span className="font-mono font-semibold text-foreground">Factuur {orig.number}</span></span> : null; })()}

@@ -188,3 +188,7 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] Geboekte ontvangst zonder factuurkoppeling (oude factuur open): zelfde weg met uitdrukkelijke bevestiging en vastgelegd bewijs; oude factuur gesloten door de creditnota, geen nieuwe bankpost.
 - [x] Hernummerd na main 0234/0235 (incasso): historische migraties zijn nu 0236–0241; incassowijzigingen van main ongewijzigd behouden.
 - [x] 107 gerichte tests groen: synthetische integratiecasus 279,82 / 338,59 / 296,61 / 647,02, herhaling en veiligheidscontroles; PDF/UBL/reminders. Nieuw scherm op 1280/390 px met synthetische transportfixture gecontroleerd; geen echte aflettering/verzending, geen volledige aangemelde Banknavigatie of gelijktijdigheid op PostgreSQL getest.
+
+## Prestatiedatum en jaargrens (31 dec 2026)
+- [x] Prestatiedatum per werkbon los van de factuurdatum, in formulier, PDF, UBL en jaargrensoverzicht met CSV.
+- [ ] Eindcontrole en uitdrukkelijke goedkeuring door de eigenaar vóór overname en publicatie.

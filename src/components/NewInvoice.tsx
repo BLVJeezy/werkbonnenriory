@@ -22,6 +22,8 @@ import { SearchSelect } from "@/components/SearchSelect";
 import { QuickCustomer } from "@/components/QuickCustomer";
 import { useOption } from "@/lib/use-modules";
 import { ownSettings } from "@/lib/tenant-settings";
+import { ServiceDatePicker } from "@/components/ServiceDatePicker";
+import { brusselsDay, formatDay, invoiceService, serviceOrderText, type ServiceRange } from "@/lib/service-date";
 
 type Line = { kind: "line"; title: string; detail: string; quantity: string; unit: string; unitPrice: string; vatRate: string; discount: string };
 type Title = { kind: "title"; title: string; hidePrice: boolean };
@@ -29,7 +31,7 @@ type Item = Line | Title;
 const VAT_OPTIONS = ["21", "12", "6", "0"];
 const num = (v: string) => Number(v.replace(",", ".")) || 0;
 
-type EditInvoice = { id: string; number: string; lines: unknown; vat_rate: number; contract_reference: string | null; customer: unknown; note?: string | null };
+type EditInvoice = { id: string; number: string; lines: unknown; vat_rate: number; contract_reference: string | null; customer: unknown; note?: string | null; issue_date?: string; service_start?: string | null; service_end?: string | null; service_dates?: unknown };
 
 function itemsFromLines(lines: InvoiceLine[], fallbackVat: number): Item[] {
   const out: Item[] = [];
@@ -58,6 +60,11 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
   const [customerId, setCustomerId] = useState("");
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
+  const [service, setService] = useState<ServiceRange | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Een verzamelfactuur houdt de datum van elke werkbon; die wordt hier alleen getoond.
+  const bundled = invoice ? invoiceService(invoice) : null;
+  const bundledText = bundled ? serviceOrderText(bundled) : "";
   const [defaultVat, setDefaultVat] = useState("21");
   const [kmOn, setKmOn] = useState(false);
   const [km, setKm] = useState<number | null>(null);
@@ -157,26 +164,31 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
       setItems(itemsFromLines(rest, Number(src.vat_rate)));
       setReference(src.contract_reference ?? "");
       setNote(src.note ?? "");
+      const known = invoiceService(src);
+      setService(known ? { start: known.start, end: known.end } : null);
       setDefaultVat(String(src.vat_rate));
     } else setItems([newLine()]);
     setOpen(true);
   }
-  function reset() { setOpen(false); setCustomerId(""); setReference(""); setNote(""); setItems([]); setDefaultVat("21"); setKmOn(false); setKm(null); setKmVat(null); }
+  function reset() { setOpen(false); setCustomerId(""); setReference(""); setNote(""); setService(null); setItems([]); setDefaultVat("21"); setKmOn(false); setKm(null); setKmVat(null); }
 
   async function save() {
+    if (saving) return;
+    setSaving(true);
     try {
       if (invoice) {
-        await update({ data: { invoiceId: invoice.id, customerId: customerId || null, reference, note, lines: parsed } });
+        await update({ data: { invoiceId: invoice.id, customerId: customerId || null, reference, note, lines: parsed, ...(creditNote || bundledText ? {} : { service }) } });
         toast.success(`${docLabel} ${invoice.number} aangepast`);
       } else {
         const copied = copyFrom?.customer as { name?: string; street?: string | null; houseNumber?: string | null; postalCode?: string | null; city?: string | null; vatNumber?: string | null; email?: string | null } | undefined;
         if (!customerId && !copied?.name) { toast.error("Kies eerst een klant"); return; }
-        await create({ data: { customerId: customerId || null, customer: customerId ? null : (copied as { name: string }), reference: reference.trim() || null, note: note.trim() || null, lines: parsed, creditNote } });
+        await create({ data: { customerId: customerId || null, customer: customerId ? null : (copied as { name: string }), reference: reference.trim() || null, note: note.trim() || null, lines: parsed, creditNote, service: creditNote ? null : service } });
         toast.success(`${docLabel} aangemaakt`);
       }
       reset();
       onCreated();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Opslaan mislukt"); }
+    finally { setSaving(false); }
   }
 
   if (!open) return editing
@@ -201,6 +213,21 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
           <Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="bv. Huur machine maart" />
         </div>
       </div>
+
+      {!creditNote && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label className="block">Prestatiedatum (indien bekend)</Label>
+            {bundledText ? <p className="text-sm">{bundledText}</p> : <ServiceDatePicker label="Prestatiedatum" value={service} onChange={setService} clearable disabled={saving} />}
+            <p className="text-xs text-muted-foreground">De dag waarop het werk of de levering echt gebeurde.</p>
+          </div>
+          <div className="space-y-1">
+            <Label className="block">{editing ? "Factuurdatum" : "Factuurdatum vandaag"}</Label>
+            <p className="flex h-11 items-center font-mono font-bold">{formatDay(invoice?.issue_date ?? brusselsDay())}</p>
+            <p className="text-xs text-muted-foreground">Vast; bepaalt nummer en vervaldag. Boekjaar en btw-opeisbaarheid beoordeelt de boekhouder.</p>
+          </div>
+        </div>
+      )}
 
       <div className="space-y-2">
         <Label>Factuurlijnen</Label>
@@ -262,7 +289,7 @@ export function NewInvoice({ onCreated, invoice, creditNote = false, copyFrom, c
         <span className="font-mono text-sm">{euro(calc.net)} excl. btw · btw {euro(calc.vat)} · totaal <strong>{euro(calc.total)}</strong></span>
         <div className="ml-auto flex gap-2">
           <Button variant="outline" onClick={reset}>Annuleren</Button>
-          <Button disabled={(!editing && !customerId && !copyFrom) || !calc.lines.length} onClick={save}>{editing ? "Opslaan" : `${docLabel} aanmaken`}</Button>
+          <Button disabled={saving || (!editing && !customerId && !copyFrom) || !calc.lines.length} onClick={save}>{editing ? "Opslaan" : `${docLabel} aanmaken`}</Button>
         </div>
       </div>
     </div>

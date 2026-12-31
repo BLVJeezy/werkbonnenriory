@@ -11,6 +11,7 @@ import { splitLineText } from "./line-text";
 import type { PdfTheme } from "./pdf-theme";
 import { buildSepaQr } from "./sepa-qr";
 import { creditSummary } from "./credit-note-document";
+import { serviceLabel, serviceOrderText, serviceText } from "./service-date";
 
 const W = 595.28, H = 841.89, M = 48;
 const date = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("nl-BE", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -42,7 +43,7 @@ export async function drawStyledInvoice(doc: PDFDocument, d: InvoicePdfData, t: 
   const raw = (d.title ?? "FACTUUR").trim();
   const title = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
   const isInvoice = title === "Factuur";
-  y = t.titleBlock(page, title, [[`${title}nummer`, d.number], [isInvoice ? "Factuurdatum" : "Datum", date(d.issueDate)], ...(d.total >= 0 && d.credit === undefined ? [["Vervaldatum", date(d.dueDate)] as [string, string]] : [])]);
+  y = t.titleBlock(page, title, [[`${title}nummer`, d.number], [isInvoice ? "Factuurdatum" : "Datum", date(d.issueDate)], ...(d.service ? [[serviceLabel(d.service), serviceText(d.service)] as [string, string]] : []), ...(d.total >= 0 && d.credit === undefined ? [["Vervaldatum", date(d.dueDate)] as [string, string]] : [])]);
   const credit = d.total < 0 || d.credit !== undefined ? creditSummary(d.total, d.credit) : null;
 
   // Afzender en klant naast elkaar
@@ -75,7 +76,8 @@ export async function drawStyledInvoice(doc: PDFDocument, d: InvoicePdfData, t: 
   y = Math.min(fromEnd, toTop - Math.max(0, to.length - 1) * 13) - 42;
 
   // Eigen herkenbaar blok; geen referentie tussen klantnaam, adres en btw-nummer.
-  const referenceLines = wrap(d.reference ?? `Betreft werkbon #${d.workOrderNumber}`, 10.5, W - 2 * M - 24, bold);
+  const perOrder = d.service ? serviceOrderText(d.service) : "";
+  const referenceLines = [d.reference ?? `Betreft werkbon #${d.workOrderNumber}`, perOrder].filter(Boolean).flatMap((s) => wrap(s, 10.5, W - 2 * M - 24, bold));
   const referenceHeight = 30 + referenceLines.length * 14;
   ensure(referenceHeight + 40);
   page.drawRectangle({ x: M, y: y - referenceHeight, width: W - 2 * M, height: referenceHeight, color: t.panel });

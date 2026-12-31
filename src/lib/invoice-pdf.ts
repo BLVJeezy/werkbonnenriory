@@ -14,6 +14,7 @@ import { documentLayout, type DocumentLayout } from './document-layout';
 import QRCode from 'qrcode';
 import { pdfTheme } from './pdf-theme';
 import { creditSummary, type CreditInfo } from './credit-note-document';
+import { serviceLabel, serviceOrderText, serviceText, type InvoiceService } from './service-date';
 
 export type InvoicePdfData = {
   number: string; issueDate: string; dueDate: string; workOrderNumber: number;
@@ -28,6 +29,8 @@ export type InvoicePdfData = {
   layout?: DocumentLayout;
   /** Alleen bij een creditnota: gekoppelde oorspronkelijke factuur en wat werkelijk verrekend of terugbetaald is. */
   credit?: CreditInfo;
+  /** Werkelijke prestatiedatum of -periode; ontbreekt bij documenten waar ze nooit vastgelegd is. */
+  service?: InvoiceService;
 };
 
 const W = 595.28, H = 841.89, M = 48;
@@ -86,6 +89,7 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   // Een creditnota vraagt geen betaling en heeft dus geen vervaldag.
   const isCredit = d.total < 0 || d.credit !== undefined;
   if (!isCredit) right(`Vervaldatum ${date(d.dueDate)}`, W - M, H - 97, 9.5, font, muted);
+  if (d.service) right(`${serviceLabel(d.service)} ${serviceText(d.service)}`, W - M, isCredit ? H - 97 : H - 110, 9.5, bold);
 
   // Customer block
   page.drawText("FACTUUR AAN", { x: M, y, size: 8.5, font: bold, color: muted });
@@ -97,7 +101,8 @@ export async function createInvoicePdf(d: InvoicePdfData): Promise<Uint8Array> {
   if (c.siteAddress) { page.drawText(pr(`Werfadres: ${c.siteAddress}`), { x: M, y, size: 9.5, font, color: muted }); y -= 14; }
   // Referentie staat los van de facturatiegegevens, met ruimte voor meerdere regels.
   y -= 10;
-  const referenceLines = wrap(d.reference ?? `Betreft werkbon #${d.workOrderNumber}`, 10.5, W - 2 * M - 24, bold);
+  const perOrder = d.service ? serviceOrderText(d.service) : '';
+  const referenceLines = [d.reference ?? `Betreft werkbon #${d.workOrderNumber}`, perOrder].filter(Boolean).flatMap((t) => wrap(t, 10.5, W - 2 * M - 24, bold));
   const referenceHeight = 30 + referenceLines.length * 14;
   ensure(referenceHeight + 30);
   page.drawRectangle({ x: M, y: y - referenceHeight, width: W - 2 * M, height: referenceHeight, color: soft });

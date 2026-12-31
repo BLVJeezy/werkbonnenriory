@@ -1,7 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { addDays, buildCreditNote, buildInvoice, buildManualCreditNote, buildManualInvoice, canInvoiceWorkOrder, invoiceMergeKey, mergeWorkOrderInvoices, isFullyPaid, isInvoiceEditable, peppolIdFromVat, type InvoiceCustomer, type InvoiceLine } from "@/lib/invoice";
-import { computeInvoiceDueDate, resolveCustomerPaymentTermFromRow } from "@/lib/payment-terms";
+import { resolveCustomerPaymentTermFromRow, resolveInvoicePaymentTermDays } from "@/lib/payment-terms";
+import { brusselsDay, parseServiceRange, staleDraftReason, type ServiceOrder, type ServiceRange } from "@/lib/service-date";
 import type { InvoicePdfData } from "@/lib/invoice-pdf";
 import { WERKBON_MAIL_SCOPES } from "@/lib/outlook-scopes";
 import { INVOICE_MAILBOX_KEY, INVOICE_MAILBOX_ADDRESS, assertInvoiceMailbox } from "@/lib/mail-senders";
@@ -17,10 +18,18 @@ async function assertAdmin({ supabase, userId }: Ctx) {
   if (!data) throw new Error("Alleen voor beheerder");
 }
 
+/** Alleen gekozen prestatiedata van de aangevraagde werkbonnen, elk opnieuw gecontroleerd; een bon zonder keuze volgt in de database zijn geregistreerde uitvoering. */
+function chosenDates(ids: string[], dates: Record<string, ServiceRange> | undefined): Record<string, ServiceRange> {
+  const out: Record<string, ServiceRange> = {};
+  for (const id of ids) { const d = dates?.[id]; if (d) out[id] = parseServiceRange(d); }
+  return out;
+}
+const servicePayload = (ids: string[], dates: Record<string, ServiceRange>) => ids.flatMap((id) => (dates[id] ? [{ workOrderId: id, ...dates[id] }] : []));
+
 /** Converts signed work orders to invoices; fully paid ones are sent right away, open ones wait for a manual send. */
 export const createInvoices = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((i: { workOrderIds: string[] }) => ({ workOrderIds: i.workOrderIds.slice(0, 100) }))
+  .inputValidator((i: { workOrderIds: string[]; serviceDates?: Record<string, ServiceRange> }) => { const workOrderIds = [...new Set(i.workOrderIds.slice(0, 100))]; return { workOrderIds, serviceDates: chosenDates(workOrderIds, i.serviceDates) }; })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { supabase } = context;
@@ -29,7 +38,11 @@ export const createInvoices = createServerFn({ method: "POST" })
     const created: string[] = [], skipped: (number | null)[] = [];
     let sent = 0, failed = 0;
     // Work orders of the same customer (same VAT rate) go onto one invoice; paid amounts add up so any rest stays payable.
-    const { data: prior } = (await supabase.from("invoices").select("*")) as { data: { work_order_id: string | null; extra_work_order_ids?: string[] | null }[] | null };
+    // Alleen facturen van deze bonnen: een volledige lijst stopt bij 1000 rijen en zou oudere facturen missen.
+    const ids = data.workOrderIds;
+    if (!ids.every((id) => /^[0-9a-f-]{36}$/i.test(id))) throw new Error("Ongeldige werkbon");
+    const { data: prior, error: priorError } = (ids.length ? await supabase.from("invoices").select("work_order_id, extra_work_order_ids").or(`work_order_id.in.(${ids.join(",")}),extra_work_order_ids.ov.{${ids.join(",")}}`) : { data: [], error: null }) as { data: { work_order_id: string | null; extra_work_order_ids?: string[] | null }[] | null; error: { message: string } | null };
+    if (priorError) throw new Error("Bestaande facturen controleren mislukt; er is niets aangemaakt.");
     const invoiced = new Set<string>();
     for (const p of prior ?? []) { if (p.work_order_id) invoiced.add(p.work_order_id); for (const x of p.extra_work_order_ids ?? []) invoiced.add(x); }
     const groups = new Map<string, { wo: any; klant: Record<string, unknown> | null; inv: ReturnType<typeof buildInvoice> }[]>();
@@ -63,19 +76,17 @@ export const createInvoices = createServerFn({ method: "POST" })
       const first = parts[0];
       if (!first) continue;
       const merged = mergeWorkOrderInvoices(parts.map((p) => ({ number: p.wo.number, lines: p.inv.lines, net: p.inv.net, vat: p.inv.vat, total: p.inv.total, paidAmount: p.inv.paidAmount })));
-      const issue = new Date().toISOString().slice(0, 10);
-      const dueDate = computeInvoiceDueDate(issue, {
-        kind: "factuur",
-        customerPaymentTermDays: resolveCustomerPaymentTermFromRow(first.klant),
-        globalPaymentDays: s?.payment_days,
-      });
-      // Atomic: number and invoice are created in one transaction, so a failed insert cannot burn a number.
-      const { data: row, error } = await supabase.rpc("create_numbered_invoice", {
-        p_work_order_id: first.wo.id, p_issue_date: issue, p_due_date: dueDate,
+      const partIds = parts.map((p) => p.wo.id as string);
+      // Atomic: number, issue date (today in Brussels), due date, all work orders and service dates in one transaction, so a failed insert cannot burn a number.
+      const { data: row, error } = await supabase.rpc("create_service_invoice", {
+        p_work_order_ids: partIds,
+        p_payment_days: resolveInvoicePaymentTermDays({ kind: "factuur", customerPaymentTermDays: resolveCustomerPaymentTermFromRow(first.klant), globalPaymentDays: s?.payment_days }),
         p_customer: first.inv.customer, p_lines: merged.lines, p_vat_rate: first.inv.vatRate, p_net: merged.net, p_vat: merged.vat, p_total: merged.total, p_paid_amount: merged.paidAmount,
+        p_service: servicePayload(partIds, data.serviceDates),
       });
-      if (error) throw new Error(error.message);
-      if (parts.length > 1) await supabase.from("invoices").update({ extra_work_order_ids: parts.slice(1).map((p) => p.wo.id) } as never).eq("id", row.id);
+      // Intussen al gefactureerd (dubbele klik, tweede scherm): overslaan, nooit een tweede factuur.
+      if (error?.code === "23505" && /al gefactureerd/.test(error.message)) { skipped.push(...parts.map((p) => p.wo.number)); continue; }
+      if (error) throw new Error(created.length ? `${created.length} factuur/facturen gemaakt; daarna gestopt: ${error.message}` : error.message);
       created.push(row.number);
       if (isFullyPaid(merged.total, merged.paidAmount)) { const r = await (await import('./invoice-sending.server')).sendOne(supabase, row); r.ok ? sent++ : failed++; }
     }
@@ -85,7 +96,7 @@ export const createInvoices = createServerFn({ method: "POST" })
 /** Onderaannemer zonder login: automatisch afgesloten werkbon factureren met de lijnen van de goedgekeurde offerte. */
 export const createSubcontractInvoices = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((i: { workOrderIds: string[] }) => ({ workOrderIds: (i?.workOrderIds ?? []).filter((x) => typeof x === "string").slice(0, 50) }))
+  .inputValidator((i: { workOrderIds: string[]; serviceDates?: Record<string, ServiceRange> }) => { const workOrderIds = [...new Set((i?.workOrderIds ?? []).filter((x) => typeof x === "string").slice(0, 50))]; return { workOrderIds, serviceDates: chosenDates(workOrderIds, i?.serviceDates) }; })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { supabase } = context;
@@ -103,17 +114,14 @@ export const createSubcontractInvoices = createServerFn({ method: "POST" })
       const { data: klant } = wo.customer_id ? await supabase.from("customers").select("*").eq("id", wo.customer_id).maybeSingle() : { data: null };
       const base = buildInvoice({ wo: { ...wo, customer_billing_email: klant?.billing_email ?? null, distance_km: null, vat_rate: Number(wo.vat_rate) }, activity: null, seconds: 0, kmRate: 0, materials: [] });
       const calc = buildManualInvoice(rows);
-      const issue = new Date().toISOString().slice(0, 10);
-      const dueDate = computeInvoiceDueDate(issue, {
-        kind: "factuur",
-        customerPaymentTermDays: resolveCustomerPaymentTermFromRow(klant as Record<string, unknown> | null),
-        globalPaymentDays: s?.payment_days,
-      });
-      const { data: row, error } = await supabase.rpc("create_numbered_invoice", {
-        p_work_order_id: wo.id, p_issue_date: issue, p_due_date: dueDate,
+      const { data: row, error } = await supabase.rpc("create_service_invoice", {
+        p_work_order_ids: [wo.id],
+        p_payment_days: resolveInvoicePaymentTermDays({ kind: "factuur", customerPaymentTermDays: resolveCustomerPaymentTermFromRow(klant as Record<string, unknown> | null), globalPaymentDays: s?.payment_days }),
         p_customer: base.customer, p_lines: calc.lines, p_vat_rate: calc.vatRate, p_net: calc.net, p_vat: calc.vat, p_total: calc.total, p_paid_amount: Number(wo.paid_amount ?? 0),
         p_contract_reference: q?.number ? `Offerte ${q.number}` : "",
+        p_service: servicePayload([wo.id], data.serviceDates),
       });
+      if (error?.code === "23505" && /al gefactureerd/.test(error.message)) continue;
       if (error) throw new Error(error.message);
       created.push(row.number);
     }
@@ -127,8 +135,8 @@ export const createManualInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: {
     customerId?: string | null; customer?: { name: string; street?: string | null; houseNumber?: string | null; postalCode?: string | null; city?: string | null; vatNumber?: string | null; email?: string | null } | null;
-    reference?: string | null; note?: string | null; lines: ManualLine[]; creditNote?: boolean;
-  }) => i)
+    reference?: string | null; note?: string | null; lines: ManualLine[]; creditNote?: boolean; service?: ServiceRange | null;
+  }) => ({ customerId: i.customerId, customer: i.customer, reference: i.reference, note: i.note, lines: i.lines, creditNote: i.creditNote, service: i.service && !i.creditNote ? parseServiceRange(i.service) : null }))
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { supabase } = context;
@@ -149,21 +157,25 @@ export const createManualInvoice = createServerFn({ method: "POST" })
       customer = { name: m.name.trim(), address: null, siteAddress: null, vatNumber: m.vatNumber?.trim() || null, email: m.email?.trim() || null, street: m.street?.trim() || null, houseNumber: m.houseNumber?.trim() || null, postalCode: m.postalCode?.trim() || null, city: m.city?.trim() || null };
     }
     const { data: s } = await ownSettings(supabase.from("settings").select("payment_days")).single();
-    const issue = new Date().toISOString().slice(0, 10);
-    const dueDate = data.creditNote
-      ? addDays(issue, Number(s?.payment_days ?? 14))
-      : computeInvoiceDueDate(issue, {
-          kind: "factuur",
-          customerPaymentTermDays: resolveCustomerPaymentTermFromRow(selectedCustomerRow),
-          globalPaymentDays: s?.payment_days,
-        });
+    const note = data.note?.trim().slice(0, 4000);
+    if (!data.creditNote) {
+      const { data: row, error } = await supabase.rpc("create_service_invoice", {
+        p_work_order_ids: [],
+        p_payment_days: resolveInvoicePaymentTermDays({ kind: "factuur", customerPaymentTermDays: resolveCustomerPaymentTermFromRow(selectedCustomerRow), globalPaymentDays: s?.payment_days }),
+        p_customer: customer, p_lines: calc.lines, p_vat_rate: calc.vatRate, p_net: calc.net, p_vat: calc.vat, p_total: calc.total, p_paid_amount: 0,
+        p_contract_reference: data.reference?.trim() || "", p_note: note || "", p_service: data.service ? [data.service] : [],
+      });
+      if (error) throw new Error(error.message);
+      return row;
+    }
+    // Creditnota: ongewijzigde weg; de database zet de werkelijke datum van vandaag en behoudt het aantal dagen.
+    const issue = brusselsDay();
     const { data: row, error } = await supabase.rpc("create_numbered_invoice", {
-      p_work_order_id: null as unknown as string, p_issue_date: issue, p_due_date: dueDate,
+      p_work_order_id: null as unknown as string, p_issue_date: issue, p_due_date: addDays(issue, Number(s?.payment_days ?? 14)),
       p_customer: customer, p_lines: calc.lines, p_vat_rate: calc.vatRate, p_net: calc.net, p_vat: calc.vat, p_total: calc.total, p_paid_amount: 0,
-      p_kind: data.creditNote ? "creditnota" : "factuur", p_contract_reference: data.reference?.trim() || "",
+      p_kind: "creditnota", p_contract_reference: data.reference?.trim() || "",
     });
     if (error) throw new Error(error.message);
-    const note = data.note?.trim().slice(0, 4000);
     if (note && row) await supabase.from("invoices").update({ note } as never).eq("id", (row as { id: string }).id);
     return row;
   });
@@ -171,9 +183,9 @@ export const createManualInvoice = createServerFn({ method: "POST" })
 /** Reopens an unsent invoice: replaces customer (optional), reference and lines; number and dates stay. */
 export const updateInvoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((i: { invoiceId: string; customerId?: string | null; reference?: string | null; note?: string | null; lines: ManualLine[] }) => {
+  .inputValidator((i: { invoiceId: string; customerId?: string | null; reference?: string | null; note?: string | null; lines: ManualLine[]; service?: ServiceRange | null }) => {
     if (typeof i?.invoiceId !== "string" || !Array.isArray(i.lines)) throw new Error("Ongeldige factuur");
-    return i;
+    return { invoiceId: i.invoiceId, customerId: i.customerId, reference: i.reference, note: i.note, lines: i.lines, service: i.service ? parseServiceRange(i.service) : i.service };
   })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
@@ -194,6 +206,14 @@ export const updateInvoice = createServerFn({ method: "POST" })
     const patch: any = { customer, lines: calc.lines, vat_rate: calc.vatRate, net: calc.net, vat: calc.vat, total: calc.total, send_error: null };
     if (data.note !== undefined) patch.note = data.note?.trim().slice(0, 4000) || null;
     if (data.reference !== undefined && (inv.contract_reference !== null || !inv.work_order_id)) patch.contract_reference = data.reference?.trim() || "";
+    // Niet meegestuurd = ongewijzigd. Een verzamelfactuur houdt de eigen datum van elke werkbon.
+    if (data.service !== undefined && inv.kind !== "creditnota") {
+      const orders = (Array.isArray(inv.service_dates) ? inv.service_dates : []) as ServiceOrder[];
+      const same = (data.service?.start ?? null) === (inv.service_start ?? null) && (data.service?.end ?? null) === (inv.service_end ?? null);
+      if (!same && orders.length > 1) throw new Error("Deze factuur bundelt meerdere werkbonnen; elke werkbon houdt zijn eigen prestatiedatum.");
+      if (!same && !data.service && orders.length) throw new Error("Kies de prestatiedatum van de werkbon");
+      if (!same) Object.assign(patch, { service_start: data.service?.start ?? null, service_end: data.service?.end ?? null, service_dates: data.service && orders[0] ? [{ ...orders[0], ...data.service }] : null });
+    }
     let query = supabase.from("invoices").update(patch).eq("id", inv.id).neq("status", "verzonden").is("sent_at", null).is("pdf_sent_at", null).is("okioki_sent_at", null).is("post_sent_at", null);
     if (inv.kind === "creditnota") query = query.eq("paid_amount", 0);
     const { data: updated, error } = await query.select("id").maybeSingle();
@@ -239,6 +259,8 @@ export const sendInvoiceCopy = createServerFn({ method: "POST" })
     await assertAdmin(context);
     const { data: inv } = await context.supabase.from("invoices").select("*").eq("id", data.invoiceId).single();
     if (!inv) throw new Error("Factuur niet gevonden");
+    const stale = staleDraftReason(inv);
+    if (stale) throw new Error(stale);
     const { pdfData } = await import('./invoice-sending.server');
     const d = await pdfData(context.supabase, inv);
     const label = inv.kind === "creditnota" ? "Creditnota" : "Factuur";
@@ -282,7 +304,7 @@ export const createCreditNote = createServerFn({ method: "POST" })
     const { data: existing } = await supabase.from("invoices").select("id").eq("credit_for", inv.id).maybeSingle();
     if (existing) throw new Error("Er bestaat al een creditnota voor deze factuur");
     const cn = buildCreditNote({ lines: inv.lines as InvoiceLine[], vatRate: Number(inv.vat_rate), net: Number(inv.net), vat: Number(inv.vat), total: Number(inv.total) });
-    const issue = new Date().toISOString().slice(0, 10);
+    const issue = brusselsDay();
     const { data: row, error } = await supabase.rpc("create_numbered_invoice", {
       p_work_order_id: inv.work_order_id as string, p_issue_date: issue, p_due_date: issue,
       p_customer: inv.customer, p_lines: cn.lines, p_vat_rate: cn.vatRate, p_net: cn.net, p_vat: cn.vat, p_total: cn.total, p_paid_amount: 0,

@@ -4,6 +4,7 @@ import { peppolIdFromVat, type InvoiceCustomer, type InvoiceLine } from './invoi
 import type { InvoicePdfData } from './invoice-pdf';
 import { deliverInvoice,invoiceMail,customerDocumentMail,OKIOKI_INVOICE_EMAIL } from './invoice-delivery';
 import { creditAllocationTotals, creditReference, type CreditInfo } from './credit-note-document';
+import { invoiceService, staleDraftReason } from './service-date';
 import { ownSettings } from "@/lib/tenant-settings";
 const SENDER_PEPPOL_ID='0208:0840931404';
 const PEPPYRUS_BASE = () => process.env['PEPPYRUS_LIVE'] === 'true' ? 'https://api.peppyrus.be/v1' : 'https://api.test.peppyrus.be/v1';
@@ -48,6 +49,7 @@ export async function pdfData(supabase: any, inv: any): Promise<InvoicePdfData> 
   } else if (!wo) {
     extra = { title: 'FACTUUR', reference: 'Directe factuur' };
   }
+  const service = invoiceService(inv);
   return {
     number: inv.number, issueDate: inv.issue_date, dueDate: inv.due_date, workOrderNumber: wo?.number ?? 0,
     customer: inv.customer as InvoiceCustomer, lines: inv.lines as InvoiceLine[], vatRate: Number(inv.vat_rate),
@@ -55,6 +57,7 @@ export async function pdfData(supabase: any, inv: any): Promise<InvoicePdfData> 
     company: { name: s?.company_name ?? "Riory bv", vat: s?.company_vat ?? "BE0840931404", iban: s?.company_iban ?? null, bic: s?.company_bic ?? null, profile: companyProfile(s) },
     terms: s?.terms_text ?? null, note: inv.note ?? null, layout: documentLayout(s?.document_layout),
     ...(extra ?? {}),
+    ...(service ? { service } : {}),
   };
 }
 
@@ -67,6 +70,9 @@ async function sendMail(tenantId: string | null | undefined, to: string, number:
 
 export async function sendOne(supabase: any, inv: any) {
   if (inv.status === "verzonden") return { id: inv.id, ok: true as const, via: inv.sent_via };
+  // Geen enkel kanaal mag een nooit uitgereikt document van vorig jaar alsnog met de oude datum versturen; het concept zelf blijft ongewijzigd.
+  const stale = staleDraftReason(inv);
+  if (stale) return { id: inv.id, ok: false as const, error: stale };
   if (inv.contract_id && inv.auto_send_started_at && !inv.pdf_sent_at) return { id: inv.id, ok: false as const, error: 'Verzending onzeker: controleer Verzonden items in Outlook vóór opnieuw verzenden.' };
   const now = new Date().toISOString();
   const { data: claimed, error: claimError } = await supabase.from("invoices")
