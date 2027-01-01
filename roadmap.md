@@ -1,3 +1,11 @@
+# Medewerkers — integrated Tikklok source-only fix (1 Jan 2027)
+
+- [x] Replace the legacy iframe with the existing protected TikklokAdmin; retain the /tikklok-beheer entry point and native management tabs.
+- [x] Keep the read-only legacy link only in an explicitly archival admin migration context; preserve export/audit code.
+- [x] Desktop (1280×1800) and mobile (390×844): both routes and the Medewerkers menu open native tabs; archive link remains collapsed in Overdracht. Crew, marketing and employee fixtures cannot mount Tikklok administration. No iframe, legacy request, second sign-in or runtime/network errors.
+- [x] 15 targeted tests passed; platform build/typecheck log reports build OK. Fixture-only: no accounts or database rows created.
+- No database, policy, account, payroll, main-project, acceptance or publishing changes.
+
 # Tikklok-overstap 1 januari 2027 (gevraagd 23 dec 2026) — docs/tikklok-cutover-2027.md
 
 - [x] In de draft: gecontroleerde overname met proefrun, logboek en terugdraai; één-klok-controle; dagrapport met CSV; contractafdruk zonder pop-up; getest met verzonnen gegevens.
