@@ -178,6 +178,8 @@
 
 /* Afdrukblad van een rondbrenglijst: op het scherm onzichtbaar, op papier de enige inhoud. */
 .delivery-print { display: none; }
+/* Maandrooster van een werknemer: liggend A4, alleen zichtbaar op papier. */
+.month-print { display: none; }
 
 @media print {
   .no-print, button, form, canvas { display: none !important; }
@@ -192,6 +194,18 @@
   .handleiding-print, .handleiding-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .handleiding-deel { break-before: page; }
   .break-inside-avoid { break-inside: avoid; }
+  @page month-sheet { size: A4 landscape; margin: 8mm; }
+  body:has(.month-print) > :not(.month-print) { display: none !important; }
+  .month-print { page: month-sheet; display: block; color: #000; background: #fff; font-size: 7.5pt; line-height: 1.3; }
+  .month-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .month-print h1 { font-size: 14pt; font-weight: 700; }
+  .month-print h2 { margin-top: 3mm; font-size: 10pt; font-weight: 700; break-after: avoid; }
+  .month-print table { margin: 3mm 0; font-size: 6.4pt; line-height: 1.25; }
+  .month-print thead { display: table-header-group; }
+  .month-print tr, .month-print li { break-inside: avoid; }
+  .month-print li { padding-block: 1mm; font-size: 7.5pt; }
+  .month-print dl { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .month-print td dl { display: block; }
   body:has(.delivery-print) > :not(.delivery-print) { display: none !important; }
   .delivery-print { display: block; color: #000; background: #fff; font-family: Arial, Helvetica, sans-serif; font-size: 10pt; line-height: 1.3; }
   .delivery-print h1 { margin: 0 0 2mm; font-size: 15pt; font-weight: 700; }

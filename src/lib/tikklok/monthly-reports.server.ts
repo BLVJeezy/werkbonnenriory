@@ -1,7 +1,11 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
+import { monthWindow } from "@/lib/employee-portal";
+import { addMonthPages, wrapPdf } from "@/lib/tikklok/month-report-pdf";
+import { warningLine, type MonthReport } from "@/lib/tikklok/month-report";
+import { countedOnce, type ReportWarning } from "@/lib/tikklok/clock-checks";
 import { verifiedTikklokMailbox } from './mailbox.server';
-type TimeEntry = { clock_in: string; clock_out: string | null };
+type TimeEntry = { id?: string; clock_in: string; clock_out: string | null };
 
 function formatDuration(minutes: number) {
   return `${Math.floor(minutes / 60)}u ${String(minutes % 60).padStart(2, "0")}m`;
@@ -18,10 +22,15 @@ export async function buildTimesheetPdf(input: {
   reportMonth: Date;
   entries: TimeEntry[];
   splitSpecialHours?: boolean;
+  /** Maandrooster van een werknemer; een onderaannemer houdt alleen de bestaande urenstaat. */
+  report?: MonthReport | null;
+  /** Alleen bij fouten in de registraties; zonder fouten blijft de urenstaat ongewijzigd. */
+  warnings?: ReportWarning[];
 }) {
   const pdf = await PDFDocument.create();
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  if (input.report) addMonthPages(pdf, { regular, bold }, input.report);
   const orange = rgb(0.95, 0.35, 0.08);
   const dark = rgb(0.08, 0.08, 0.08);
   const muted = rgb(0.42, 0.42, 0.42);
@@ -31,12 +40,20 @@ export async function buildTimesheetPdf(input: {
     timeZone: "Europe/Brussels",
   }).format(input.reportMonth);
   const sorted = [...input.entries].sort((a, b) => a.clock_in.localeCompare(b.clock_in));
-  const totalMinutes = sorted.reduce((sum, entry) => {
+  // Werknemer: dezelfde maandtotalen als het maandrooster, dus zonder dubbele tijd en gesplitst op middernacht.
+  const period = input.report ? monthWindow(input.report.month) : null;
+  const counted = input.report && period
+    ? countedOnce(input.report.entries).flatMap((e) => {
+      const start = Math.max(Date.parse(e.clock_in), Date.parse(period.from)), end = Math.min(Date.parse(e.clock_out ?? ""), Date.parse(period.to));
+      return end > start ? [{ ...e, clock_in: new Date(start).toISOString(), clock_out: new Date(end).toISOString() }] : [];
+    })
+    : sorted;
+  const totalMinutes = input.report ? input.report.month_totals.workedMinutes : sorted.reduce((sum, entry) => {
     if (!entry.clock_out) return sum;
     const duration = new Date(entry.clock_out).getTime() - new Date(entry.clock_in).getTime();
     return sum + Math.max(0, Math.round(duration / 60000));
   }, 0);
-  const splitTotals = sorted.reduce(
+  const splitTotals = counted.reduce(
     (totals, entry) => {
       const split = splitWorkedMinutes(entry.clock_in, entry.clock_out);
       totals.day += split.dayMinutes ?? 0;
@@ -126,6 +143,8 @@ export async function buildTimesheetPdf(input: {
         color: entry.clock_out ? dark : orange,
       },
     );
+    const mine = input.report ? counted.filter((c) => c.id === entry.id).reduce((n, c) => n + (splitWorkedMinutes(c.clock_in, c.clock_out).totalMinutes ?? 0), 0) : minutes;
+    if (minutes != null && mine !== minutes) page.drawText(`telt ${formatDuration(mine ?? 0)}`, { x: 490, y, size: 8, font: regular, color: muted });
     page.drawText(minutes == null ? "-" : formatDuration(minutes), {
       x: 430,
       y,
@@ -156,6 +175,15 @@ export async function buildTimesheetPdf(input: {
     page.drawText(`Na 18u of in het weekend: ${formatDuration(splitTotals.special)}`, {
       x: 44, y: y - 36, size: 10, font: regular, color: dark,
     });
+  }
+  if (input.warnings?.length) {
+    y -= input.splitSpecialHours ? 62 : 26;
+    const lines = input.warnings.flatMap((w) => wrapPdf(regular, warningLine(w), 9, 507));
+    for (const [i, text] of ["LET OP - na te kijken registraties", ...lines].entries()) {
+      if (y < 48) { page = pdf.addPage([595.28, 841.89]); y = 790; }
+      page.drawText(text, { x: 44, y, size: i ? 9 : 10, font: i ? regular : bold, color: i ? dark : rgb(0.7, 0.08, 0.08) });
+      y -= 13;
+    }
   }
   return { bytes: await pdf.save(), totalMinutes, month };
 }

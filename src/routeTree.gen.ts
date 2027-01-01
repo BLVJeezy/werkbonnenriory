@@ -41,6 +41,7 @@ import { Route as AuthenticatedLoonfacturenRouteImport } from './routes/_authent
 import { Route as AuthenticatedMedewerkersRouteImport } from './routes/_authenticated/medewerkers'
 import { Route as AuthenticatedMeldingenRouteImport } from './routes/_authenticated/meldingen'
 import { Route as AuthenticatedMijnDocumentenRouteImport } from './routes/_authenticated/mijn-documenten'
+import { Route as AuthenticatedMijnKalenderRouteImport } from './routes/_authenticated/mijn-kalender'
 import { Route as AuthenticatedMijnUrenRouteImport } from './routes/_authenticated/mijn-uren'
 import { Route as AuthenticatedMijnWerkRouteImport } from './routes/_authenticated/mijn-werk'
 import { Route as AuthenticatedNietMeerNodigRouteImport } from './routes/_authenticated/niet-meer-nodig'
@@ -265,6 +266,12 @@ const AuthenticatedMijnDocumentenRoute =
   AuthenticatedMijnDocumentenRouteImport.update({
     id: '/mijn-documenten',
     path: '/mijn-documenten',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedMijnKalenderRoute =
+  AuthenticatedMijnKalenderRouteImport.update({
+    id: '/mijn-kalender',
+    path: '/mijn-kalender',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedMijnUrenRoute = AuthenticatedMijnUrenRouteImport.update({
@@ -603,6 +610,7 @@ export interface FileRoutesByFullPath {
   '/medewerkers': typeof AuthenticatedMedewerkersRoute
   '/meldingen': typeof AuthenticatedMeldingenRoute
   '/mijn-documenten': typeof AuthenticatedMijnDocumentenRoute
+  '/mijn-kalender': typeof AuthenticatedMijnKalenderRoute
   '/mijn-uren': typeof AuthenticatedMijnUrenRoute
   '/mijn-werk': typeof AuthenticatedMijnWerkRoute
   '/niet-meer-nodig': typeof AuthenticatedNietMeerNodigRoute
@@ -689,6 +697,7 @@ export interface FileRoutesByTo {
   '/medewerkers': typeof AuthenticatedMedewerkersRoute
   '/meldingen': typeof AuthenticatedMeldingenRoute
   '/mijn-documenten': typeof AuthenticatedMijnDocumentenRoute
+  '/mijn-kalender': typeof AuthenticatedMijnKalenderRoute
   '/mijn-uren': typeof AuthenticatedMijnUrenRoute
   '/mijn-werk': typeof AuthenticatedMijnWerkRoute
   '/niet-meer-nodig': typeof AuthenticatedNietMeerNodigRoute
@@ -777,6 +786,7 @@ export interface FileRoutesById {
   '/_authenticated/medewerkers': typeof AuthenticatedMedewerkersRoute
   '/_authenticated/meldingen': typeof AuthenticatedMeldingenRoute
   '/_authenticated/mijn-documenten': typeof AuthenticatedMijnDocumentenRoute
+  '/_authenticated/mijn-kalender': typeof AuthenticatedMijnKalenderRoute
   '/_authenticated/mijn-uren': typeof AuthenticatedMijnUrenRoute
   '/_authenticated/mijn-werk': typeof AuthenticatedMijnWerkRoute
   '/_authenticated/niet-meer-nodig': typeof AuthenticatedNietMeerNodigRoute
@@ -866,6 +876,7 @@ export interface FileRouteTypes {
     | '/medewerkers'
     | '/meldingen'
     | '/mijn-documenten'
+    | '/mijn-kalender'
     | '/mijn-uren'
     | '/mijn-werk'
     | '/niet-meer-nodig'
@@ -952,6 +963,7 @@ export interface FileRouteTypes {
     | '/medewerkers'
     | '/meldingen'
     | '/mijn-documenten'
+    | '/mijn-kalender'
     | '/mijn-uren'
     | '/mijn-werk'
     | '/niet-meer-nodig'
@@ -1039,6 +1051,7 @@ export interface FileRouteTypes {
     | '/_authenticated/medewerkers'
     | '/_authenticated/meldingen'
     | '/_authenticated/mijn-documenten'
+    | '/_authenticated/mijn-kalender'
     | '/_authenticated/mijn-uren'
     | '/_authenticated/mijn-werk'
     | '/_authenticated/niet-meer-nodig'
@@ -1361,6 +1374,13 @@ declare module '@tanstack/react-router' {
       path: '/mijn-documenten'
       fullPath: '/mijn-documenten'
       preLoaderRoute: typeof AuthenticatedMijnDocumentenRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/mijn-kalender': {
+      id: '/_authenticated/mijn-kalender'
+      path: '/mijn-kalender'
+      fullPath: '/mijn-kalender'
+      preLoaderRoute: typeof AuthenticatedMijnKalenderRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/mijn-uren': {
@@ -1767,6 +1787,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMedewerkersRoute: typeof AuthenticatedMedewerkersRoute
   AuthenticatedMeldingenRoute: typeof AuthenticatedMeldingenRoute
   AuthenticatedMijnDocumentenRoute: typeof AuthenticatedMijnDocumentenRoute
+  AuthenticatedMijnKalenderRoute: typeof AuthenticatedMijnKalenderRoute
   AuthenticatedMijnUrenRoute: typeof AuthenticatedMijnUrenRoute
   AuthenticatedMijnWerkRoute: typeof AuthenticatedMijnWerkRoute
   AuthenticatedNietMeerNodigRoute: typeof AuthenticatedNietMeerNodigRoute
@@ -1808,6 +1829,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMedewerkersRoute: AuthenticatedMedewerkersRoute,
   AuthenticatedMeldingenRoute: AuthenticatedMeldingenRoute,
   AuthenticatedMijnDocumentenRoute: AuthenticatedMijnDocumentenRoute,
+  AuthenticatedMijnKalenderRoute: AuthenticatedMijnKalenderRoute,
   AuthenticatedMijnUrenRoute: AuthenticatedMijnUrenRoute,
   AuthenticatedMijnWerkRoute: AuthenticatedMijnWerkRoute,
   AuthenticatedNietMeerNodigRoute: AuthenticatedNietMeerNodigRoute,

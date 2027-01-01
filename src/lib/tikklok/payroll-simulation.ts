@@ -46,12 +46,13 @@ export const simulationFields: { key: keyof SimulationParameters; label: string;
 ];
 
 // A weekly surplus is allocated to the last worked minutes of that week.
-// This keeps weeks crossing a month boundary from being counted twice.
-export function monthlyOvertimeMinutes(weeks: { surplusMinutes: number; days: { date: string; workedMinutes: number }[] }[], period: string) {
+// Slices are real Brussels calendar days, so a night shift on the last day of a month is split at midnight
+// exactly like the worked hours; weeks crossing a month boundary are never counted twice.
+export function monthlyOvertimeMinutes(weeks: { surplusMinutes: number; slices: { date: string; workedMinutes: number }[] }[], period: string) {
   let total = 0;
   for (const week of weeks) {
     let remaining = week.surplusMinutes;
-    for (const day of [...week.days].sort((a, b) => b.date.localeCompare(a.date))) {
+    for (const day of [...week.slices].sort((a, b) => b.date.localeCompare(a.date))) {
       const allocated = Math.min(remaining, day.workedMinutes);
       if (day.date.startsWith(`${period}-`)) total += allocated;
       remaining -= allocated;

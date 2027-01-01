@@ -1,3 +1,8 @@
+# Mijn werk: ziektebriefje, overurensaldo en kalender (gevraagd 1 jan 2027)
+
+- [x] In de draft: gebouwd op de huidige app (50af79b8) en getest met verzonnen gegevens.
+- [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar.
+
 # Tikklok-overstap 1 januari 2027 (gevraagd 23 dec 2026) — docs/tikklok-cutover-2027.md
 
 - [x] In de draft: gecontroleerde overname met proefrun, logboek en terugdraai; één-klok-controle; dagrapport met CSV; contractafdruk zonder pop-up; getest met verzonnen gegevens.

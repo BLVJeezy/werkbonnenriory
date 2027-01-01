@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
+    PostgrestVersion: "16.7"
   }
   public: {
     Tables: {
@@ -7265,6 +7265,63 @@ export type Database = {
           },
         ]
       }
+      tk_leave_request_documents: {
+        Row: {
+          created_at: string
+          document_id: string
+          employee_id: string
+          file_sha256: string
+          request_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          document_id: string
+          employee_id: string
+          file_sha256: string
+          request_id: string
+          tenant_id: string
+        }
+        Update: {
+          created_at?: string
+          document_id?: string
+          employee_id?: string
+          file_sha256?: string
+          request_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_leave_request_documents_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: true
+            referencedRelation: "tk_employee_documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_leave_request_documents_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "tk_employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_leave_request_documents_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "tk_leave_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_leave_request_documents_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tk_leave_requests: {
         Row: {
           absence_id: string | null
@@ -9570,6 +9627,15 @@ export type Database = {
         Returns: string
       }
       tk_import_verified_admins: { Args: { p_actor: string }; Returns: Json }
+      tk_leave_conflicts: {
+        Args: {
+          p_employee: string
+          p_end: string
+          p_start: string
+          p_type: string
+        }
+        Returns: Json
+      }
       tk_list_clock_access: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -9666,6 +9732,16 @@ export type Database = {
         }
         Returns: string
       }
+      tk_review_leave_request: {
+        Args: {
+          p_action: string
+          p_admin: string
+          p_confirmed?: boolean
+          p_id: string
+          p_note: string
+        }
+        Returns: Json
+      }
       tk_send_employee_incident: {
         Args: { p_admin: string; p_id: string }
         Returns: string
@@ -9692,6 +9768,20 @@ export type Database = {
       tk_set_kiosk_clock_enforcement: {
         Args: { p_enabled: boolean; p_undecided: number }
         Returns: undefined
+      }
+      tk_submit_leave_request: {
+        Args: {
+          p_available_minutes?: number
+          p_document?: Json
+          p_employee: string
+          p_end: string
+          p_hours: number
+          p_id: string
+          p_note: string
+          p_start: string
+          p_type: string
+        }
+        Returns: Json
       }
       undo_purchase_credit_offset: {
         Args: { p_allocation: string }

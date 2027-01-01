@@ -14,3 +14,9 @@ export function sniffDocumentType(bytes: Uint8Array): string | null {
   if (ascii(bytes, 4, 8) === "ftyp" && HEIC_BRANDS.has(ascii(bytes, 8, 12))) return "image/heic";
   return null;
 }
+
+/** Een pdf met scripts, ingesloten bestanden, startopdrachten of een wachtwoord; die bewaren we niet als bewijsstuk. */
+export function unsafePdf(bytes: Uint8Array): boolean {
+  const text = new TextDecoder("latin1").decode(bytes).replace(/stream\r?\n[\s\S]*?endstream/g, " ").replace(/#([0-9a-f]{2})/gi, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  return /\/(JavaScript|JS|Launch|EmbeddedFiles?|RichMedia|Encrypt)(?![A-Za-z])/.test(text);
+}

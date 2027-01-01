@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, Banknote, Check, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { refreshHours } from "@/lib/tikklok/hours-queries";
+import { warningLine } from "@/lib/tikklok/month-report";
 import { weekLedger } from "@/lib/tikklok/overtime-weeks";
 import { addOvertimeAdjustment, deleteOvertimeAdjustment, getAdminOvertime, getOvertimeShortfalls, listEmployees, recoverOvertime, saveOvertimeWeekNote, resetOvertimeAsPaid } from "@/lib/tikklok/admin.functions";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -33,7 +35,7 @@ export function OvertimeAdminPanel() {
   const shortfallsQ = useQuery({ queryKey: ["tikklok:overtimeShortfalls"], queryFn: () => getShortfalls() });
   const noteM = useMutation({
     mutationFn: (input: { employeeId: string; weekStart: string; note: string }) => saveNote({ data: input }),
-    onSuccess: () => { toast.success("Verklaring opgeslagen"); qc.invalidateQueries({ queryKey: ["tikklok:overtimeShortfalls"] }); },
+    onSuccess: () => { toast.success("Verklaring opgeslagen"); refreshHours(qc); },
     onError: (error: any) => toast.error(error?.message ?? "Opslaan mislukt"),
   });
   const recover = useServerFn(recoverOvertime);
@@ -45,8 +47,7 @@ export function OvertimeAdminPanel() {
     onSuccess: (result) => {
       toast.success(`${formatMinutes(result.minutes)} teruggenomen`);
       setRecoverOpen(false); setRecoverHours(""); setRecoverNote("");
-      qc.invalidateQueries({ queryKey: ["tikklok:adminOvertime"] });
-      qc.invalidateQueries({ queryKey: ["tikklok:overtimeShortfalls"] });
+      refreshHours(qc);
     },
     onError: (error: any) => toast.error(error?.message ?? "Terugnemen mislukt"),
   });
@@ -82,7 +83,7 @@ export function OvertimeAdminPanel() {
       toast.success(input.adjustmentType === "paid" ? "Overuren als uitbetaald gemarkeerd" : input.adjustmentType === "extra" ? "Uren eenmalig toegevoegd" : "Overuren als teruggenomen gemarkeerd");
       setWeekHours((current) => ({ ...current, [input.sourceWeek]: "" }));
       setNotes((current) => ({ ...current, [input.sourceWeek]: "" }));
-      qc.invalidateQueries({ queryKey: ["tikklok:adminOvertime", employeeId] });
+      refreshHours(qc);
     },
     onError: (error: any) => toast.error(error?.message ?? "Verwerken mislukt"),
   });
@@ -94,16 +95,23 @@ export function OvertimeAdminPanel() {
       setResetOpen(false);
       setPassword("");
       setResetHours("");
-      qc.invalidateQueries({ queryKey: ["tikklok:adminOvertime", employeeId] });
+      refreshHours(qc);
     },
     onError: (error: any) => toast.error(error?.message ?? "Resetten mislukt"),
+  });
+
+  const [openings, setOpenings] = useState<Record<string, string>>({});
+  const openingM = useMutation({
+    mutationFn: (input: { week: string; minutes: number }) => addAdjustment({ data: { employeeId, sourceWeek: input.week, adjustmentType: "extra", hours: input.minutes / 60, note: `Beginsaldo: ${(openings[input.week] ?? "").trim()}` } }),
+    onSuccess: (_data, input) => { toast.success("Beginsaldo geboekt"); setOpenings((current) => ({ ...current, [input.week]: "" })); refreshHours(qc); },
+    onError: (error: any) => toast.error(error?.message ?? "Beginsaldo boeken mislukt"),
   });
 
   const removeM = useMutation({
     mutationFn: (id: string) => removeAdjustment({ data: { id } }),
     onSuccess: () => {
       toast.success("Registratie verwijderd");
-      qc.invalidateQueries({ queryKey: ["tikklok:adminOvertime", employeeId] });
+      refreshHours(qc);
     },
     onError: (error: any) => toast.error(error?.message ?? "Verwijderen mislukt"),
   });
@@ -111,9 +119,12 @@ export function OvertimeAdminPanel() {
   const data = overtimeQ.data;
   // Spread everything already handled (recovered + paid) over the oldest weeks
   // first, so the per-week "open" column always adds up to the balance.
-  const weekRows = weekLedger(data?.overtime.weeks ?? [], data?.overtime.calculationMode ?? "daily", data?.overtime.recoveredMinutes ?? 0, data?.overtime.paidMinutes ?? 0);
+  const weekRows = weekLedger(data?.overtime.weeks ?? [], data?.overtime.calculationMode ?? "daily", data?.overtime.recoveredMinutes ?? 0, (data?.overtime.paidMinutes ?? 0) - (data?.overtime.missingMinutes ?? 0));
   const openRows = weekRows.filter((row) => row.open > 0).reverse();
-  const positiveWeeks = openRows.map((row) => row.week);
+  const positiveWeeks = openRows.map((row) => row.week).filter((week) => !week.isCurrentWeek);
+  const suspect = data?.overtime.suspect ?? [];
+  // Een ontbrekend beginsaldo krijgt een eigen kaart met de boeking erbij.
+  const toFix = suspect.filter((w) => w.code !== "opening-balance");
   const openByWeek = new Map(openRows.map((row) => [row.week.weekStart, row.open]));
 
   return <div className="space-y-6">
@@ -133,7 +144,7 @@ export function OvertimeAdminPanel() {
         const key = `${item.employeeId}|${item.weekStart}`;
         const draft = noteDrafts[key] ?? item.note ?? "";
         return <div key={key} className="grid gap-2 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] md:items-center">
-          <button type="button" className="min-w-0 text-left" onClick={() => setEmployeeId(item.employeeId)}>
+          <button type="button" className="min-w-0 text-left" onClick={() => { setEmployeeId(item.employeeId); setOpenings({}); }}>
             <p className={`font-medium ${item.note ? "" : "text-destructive"}`}>{item.employeeName} · week van {formatDate(item.weekStart)}</p>
             <p className="text-xs text-muted-foreground">{formatMinutes(item.workedMinutes)} gewerkt van {formatMinutes(item.expectedMinutes)} · tekort {formatMinutes(item.deficitMinutes)}</p>
           </button>
@@ -153,7 +164,7 @@ export function OvertimeAdminPanel() {
 
     <div className="max-w-sm space-y-2">
       <Label>Medewerker</Label>
-      <Select value={employeeId} onValueChange={setEmployeeId}>
+      <Select value={employeeId} onValueChange={(id) => { setEmployeeId(id); setOpenings({}); }}>
         <SelectTrigger><SelectValue placeholder="Kies een medewerker" /></SelectTrigger>
         <SelectContent>{(employeesQ.data ?? []).map((employee) => <SelectItem key={employee.id} value={employee.id}>{employee.name}</SelectItem>)}</SelectContent>
       </Select>
@@ -163,8 +174,22 @@ export function OvertimeAdminPanel() {
       <Card className="p-4">
         <p className="text-xs uppercase text-muted-foreground">Openstaand saldo</p>
         <p className="font-mono text-3xl font-semibold text-primary">{formatMinutes(data.overtime.balanceMinutes)}</p>
-        <p className="mt-2 font-mono text-sm text-muted-foreground">{formatMinutes(data.overtime.overtimeMinutes)} opgebouwd − {formatMinutes(data.overtime.recoveredMinutes)} teruggenomen − {formatMinutes(data.overtime.paidMinutes)} uitbetaald</p>
+        <p className="mt-2 font-mono text-sm text-muted-foreground">{formatMinutes(data.overtime.overtimeMinutes)} opgebouwd − {formatMinutes(data.overtime.recoveredMinutes)} teruggenomen − {formatMinutes(data.overtime.paidMinutes)} uitbetaald{data.overtime.missingMinutes > 0 && ` + ${formatMinutes(data.overtime.missingMinutes)} zonder aantoonbare opbouw, niet afgetrokken`}</p>
       </Card>
+      {toFix.length > 0 && <Card role="alert" className="border-destructive p-4">
+        <h3 className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-5 w-5 shrink-0 text-destructive" />Eerst na te kijken</h3>
+        <p className="mt-1 text-sm text-muted-foreground">Terugnemen en uitbetalen kan pas wanneer dit in orde is. Dubbele tijd telt één keer in het saldo; registraties verbeter je bij Rapporten, het rooster in het dossier. Er is niets automatisch aangepast.</p>
+        <ul className="mt-2 space-y-1 text-sm">{toFix.map((w) => <li key={w.id}>{warningLine(w)}</li>)}</ul>
+      </Card>}
+      {data.overtime.missing.map((gap) => <Card key={gap.weekStart} role="alert" className="border-destructive p-4">
+        <h3 className="font-semibold">Beginsaldo nodig: {formatMinutes(gap.minutes)} in de week van {formatDate(gap.weekStart)}</h3>
+        <p className="mt-1 text-sm text-muted-foreground">Deze uren zijn afgeboekt, maar de opbouw staat niet in de registraties. Boek ze alleen als beginsaldo wanneer je dat kunt staven. Je naam, de datum en de verantwoording blijven in de historiek staan. Het openstaande saldo verandert hierdoor niet. Terugnemen en uitbetalen kan daarna weer.</p>
+        <div className="mt-3 grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <div className="min-w-0 space-y-2"><Label htmlFor={`opening-${gap.weekStart}`}>Waarop steunt dit beginsaldo?</Label><Input id={`opening-${gap.weekStart}`} placeholder="bv. afrekening sociaal secretariaat van maart" value={openings[gap.weekStart] ?? ""} onChange={(event) => setOpenings((current) => ({ ...current, [gap.weekStart]: event.target.value }))} /></div>
+          <Button disabled={openingM.isPending || !(openings[gap.weekStart] ?? "").trim()} onClick={() => openingM.mutate({ week: gap.weekStart, minutes: gap.minutes })}>Beginsaldo boeken</Button>
+        </div>
+      </Card>)}
+      {data.overtime.olderMinutes > 0 && <p className="text-sm text-muted-foreground">{formatMinutes(data.overtime.olderMinutes)} van dit saldo komt uit weken vóór {formatDate(data.overtime.windowStart)}. Die overuren vielen vroeger na 26 weken weg, terwijl afboekingen bleven tellen. Nu telt alles vanaf de startdatum in het dossier.</p>}
       <section className="space-y-2">
         <h3 className="font-semibold">Overzicht per week</h3>
         <p className="text-xs text-muted-foreground">Teruggenomen en uitbetaalde uren worden eerst van de oudste weken afgeboekt. Weken met minder uren trekken niets af.</p>
@@ -173,13 +198,13 @@ export function OvertimeAdminPanel() {
             <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground"><tr><th className="p-2">Week</th><th className="p-2 text-right">Gewerkt</th><th className="p-2 text-right">Te werken</th><th className="p-2 text-right">Overuren</th><th className="p-2 text-right">Verrekend</th><th className="p-2 text-right">Open</th></tr></thead>
             <tbody>{[...weekRows].reverse().map(({ week, earned, handled, open }) => <tr key={week.weekStart} className="border-t">
               <td className="p-2">{formatDate(week.weekStart)}{week.isCurrentWeek ? " (deze week)" : ""}</td>
-              <td className="p-2 text-right font-mono">{formatMinutes(week.workedMinutes)}</td>
-              <td className="p-2 text-right font-mono">{formatMinutes(week.expectedMinutes)}</td>
+              <td className="p-2 text-right font-mono">{week.registeredWorkdays ? formatMinutes(week.workedMinutes) : "—"}</td>
+              <td className="p-2 text-right font-mono">{week.registeredWorkdays ? formatMinutes(week.expectedMinutes) : "—"}{week.coveredMinutes > 0 && <span className="block font-sans text-xs text-muted-foreground">{formatMinutes(week.coveredMinutes)} verlof</span>}{week.undetermined && <span className="block font-sans text-xs font-semibold">{week.isCurrentWeek ? "loopt nog" : "na te kijken"}</span>}</td>
               <td className="p-2 text-right font-mono">{earned > 0 ? formatMinutes(earned) : "—"}</td>
               <td className="p-2 text-right font-mono text-muted-foreground">{handled > 0 ? formatMinutes(handled) : "—"}</td>
               <td className={`p-2 text-right font-mono ${open > 0 ? "font-semibold text-primary" : "text-muted-foreground"}`}>{open > 0 ? formatMinutes(open) : "0"}</td>
             </tr>)}</tbody>
-            <tfoot><tr className="border-t font-semibold"><td className="p-2" colSpan={3}>Totaal</td><td className="p-2 text-right font-mono">{formatMinutes(data.overtime.overtimeMinutes)}</td><td className="p-2 text-right font-mono">{formatMinutes(data.overtime.recoveredMinutes + data.overtime.paidMinutes)}</td><td className="p-2 text-right font-mono text-primary">{formatMinutes(data.overtime.balanceMinutes)}</td></tr></tfoot>
+            <tfoot><tr className="border-t font-semibold"><td className="p-2" colSpan={3}>Totaal</td><td className="p-2 text-right font-mono">{formatMinutes(data.overtime.overtimeMinutes)}</td><td className="p-2 text-right font-mono">{formatMinutes(data.overtime.recoveredMinutes + data.overtime.paidMinutes - data.overtime.missingMinutes)}</td><td className="p-2 text-right font-mono text-primary">{formatMinutes(data.overtime.balanceMinutes)}</td></tr></tfoot>
           </table>
         </div>
       </section>
@@ -189,7 +214,7 @@ export function OvertimeAdminPanel() {
         <Card className="p-4"><p className="text-xs uppercase text-muted-foreground">Teruggenomen</p><p className="font-mono text-xl">{formatMinutes(data.overtime.recoveredMinutes)}</p></Card>
         <Card className="p-4"><p className="text-xs uppercase text-muted-foreground">Uitbetaald</p><p className="font-mono text-xl">{formatMinutes(data.overtime.paidMinutes)}</p></Card>
       </div>
-      <div className="flex flex-wrap gap-2"><Button onClick={() => { setRecoverHours(""); setRecoverNote(""); setRecoverOpen(true); }} disabled={data.overtime.balanceMinutes <= 0}><RotateCcw className="mr-1 h-4 w-4" /> Overuren terugnemen</Button><Button variant="destructive" onClick={() => { setPassword(""); setResetHours(""); setResetOpen(true); }} disabled={data.overtime.balanceMinutes <= 0}><Banknote className="mr-1 h-4 w-4" /> Uitbetaling registreren</Button></div>
+      <div className="flex flex-wrap gap-2"><Button onClick={() => { setRecoverHours(""); setRecoverNote(""); setRecoverOpen(true); }} disabled={data.overtime.balanceMinutes <= 0 || suspect.length > 0}><RotateCcw className="mr-1 h-4 w-4" /> Overuren terugnemen</Button><Button variant="destructive" onClick={() => { setPassword(""); setResetHours(""); setResetOpen(true); }} disabled={data.overtime.balanceMinutes <= 0 || suspect.length > 0}><Banknote className="mr-1 h-4 w-4" /> Uitbetaling registreren</Button></div>
       <Dialog open={recoverOpen} onOpenChange={setRecoverOpen}>
         <DialogContent>
           <DialogHeader>
@@ -222,7 +247,7 @@ export function OvertimeAdminPanel() {
 
       <section className="space-y-3">
         <h3 className="font-semibold">Openstaande weken verwerken</h3>
-        {positiveWeeks.length === 0 ? <p className="text-sm text-muted-foreground">Geen openstaande overuren.</p> : positiveWeeks.map((week) => {
+        {positiveWeeks.length === 0 ? <p className="text-sm text-muted-foreground">Geen afgesloten weken met openstaande overuren.</p> : positiveWeeks.map((week) => {
           const availableMinutes = openByWeek.get(week.weekStart) ?? 0;
           return <Card key={week.weekStart} className="p-4">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -232,8 +257,8 @@ export function OvertimeAdminPanel() {
           <div className="grid items-end gap-3 md:grid-cols-[160px_1fr_auto_auto]">
             <div className="space-y-2"><Label htmlFor={`hours-${week.weekStart}`}>Aantal uren</Label><Input id={`hours-${week.weekStart}`} inputMode="decimal" placeholder={hoursInput(availableMinutes)} value={weekHours[week.weekStart] ?? ""} onChange={(event) => setWeekHours((current) => ({ ...current, [week.weekStart]: event.target.value }))} /></div>
             <div className="space-y-2"><Label htmlFor={`note-${week.weekStart}`}>Notitie</Label><Input id={`note-${week.weekStart}`} placeholder="Optionele notitie" value={notes[week.weekStart] ?? ""} onChange={(event) => setNotes((current) => ({ ...current, [week.weekStart]: event.target.value }))} /></div>
-            <Button variant="outline" onClick={() => { setWeekHours((current) => ({ ...current, [week.weekStart]: hoursInput(availableMinutes) })); }} disabled={saveM.isPending || availableMinutes <= 0}>Alles</Button>
-            <div className="flex flex-wrap gap-2"><Button onClick={() => saveM.mutate({ sourceWeek: week.weekStart, adjustmentType: "recovered" })} disabled={saveM.isPending || availableMinutes <= 0}><RotateCcw className="mr-1 h-4 w-4" /> Teruggenomen</Button><Button onClick={() => saveM.mutate({ sourceWeek: week.weekStart, adjustmentType: "paid" })} disabled={saveM.isPending || availableMinutes <= 0}><Banknote className="mr-1 h-4 w-4" /> Uitbetaald</Button><Button variant="outline" onClick={() => saveM.mutate({ sourceWeek: week.weekStart, adjustmentType: "extra" })} disabled={saveM.isPending}><Plus className="mr-1 h-4 w-4" /> Extra</Button></div>
+            <Button variant="outline" onClick={() => { setWeekHours((current) => ({ ...current, [week.weekStart]: hoursInput(availableMinutes) })); }} disabled={saveM.isPending || availableMinutes <= 0 || suspect.length > 0}>Alles</Button>
+            <div className="flex flex-wrap gap-2"><Button onClick={() => saveM.mutate({ sourceWeek: week.weekStart, adjustmentType: "recovered" })} disabled={saveM.isPending || availableMinutes <= 0 || suspect.length > 0}><RotateCcw className="mr-1 h-4 w-4" /> Teruggenomen</Button><Button onClick={() => saveM.mutate({ sourceWeek: week.weekStart, adjustmentType: "paid" })} disabled={saveM.isPending || availableMinutes <= 0 || suspect.length > 0}><Banknote className="mr-1 h-4 w-4" /> Uitbetaald</Button><Button variant="outline" onClick={() => saveM.mutate({ sourceWeek: week.weekStart, adjustmentType: "extra" })} disabled={saveM.isPending}><Plus className="mr-1 h-4 w-4" /> Extra</Button></div>
           </div>
         </Card>;})}
       </section>

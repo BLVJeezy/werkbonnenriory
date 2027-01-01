@@ -7,13 +7,15 @@ export const portalKeys = {
   work: ["employee-portal", "work"] as const,
   hours: (from: string, to: string) => ["employee-portal", "hours", from, to] as const,
   files: ["employee-portal", "files"] as const,
+  balance: ["employee-portal", "balance"] as const,
+  agenda: (from: string, to: string) => ["employee-portal", "agenda", from, to] as const,
   notices: ["employee-notices"] as const,
   payslips: ["employee-portal", "payslips"] as const,
 };
 
-export function PortalShell({ title, intro, back, children }: { title: string; intro?: string | undefined; back?: boolean; children: ReactNode }) {
+export function PortalShell({ title, intro, back, wide, children }: { title: string; intro?: string | undefined; back?: boolean; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-4">
+    <div className={`mx-auto w-full space-y-4 ${wide ? "max-w-4xl" : "max-w-2xl"}`}>
       <header className="space-y-1">
         {back && (
           <Button asChild variant="ghost" size="sm" className="-ml-2 h-9 px-2 text-muted-foreground">

@@ -3,7 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 type AuthClient = SupabaseClient<Database>;
 import { createServerFn } from "@tanstack/react-start";
-import { planRecovery, recoveryNote, shortfallRows, WEEK_NOTES_NOT_READY } from "@/lib/tikklok/overtime-weeks";
+import { fetchAll } from "@/lib/fetch-all";
+import { countedOnce } from "@/lib/tikklok/clock-checks";
+import { assertReliable, planRecovery, recoveryNote, shortfallRows, WEEK_NOTES_NOT_READY } from "@/lib/tikklok/overtime-weeks";
 import { parseSalaryAdvances } from "@/lib/tikklok/salary-advances";
 import { z } from "zod";
 import { compare, hash } from "bcryptjs";
@@ -12,6 +14,9 @@ import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import type { Tables } from "@/integrations/supabase/types";
 import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
 import { recordHoursChange } from "@/lib/tikklok/hours-history";
+import { shiftMonth } from "@/lib/employee-portal";
+import { addDays } from "@/lib/tikklok/overtime-rules";
+import { conflictTexts, leaveError, type LeaveConflicts } from "@/lib/tikklok/leave";
 
 async function ensureAdmin(client: AuthClient, userId: string) {
   await assertAccountAdmin(client, userId);
@@ -194,6 +199,10 @@ export type ReportRow = {
   minutes: number | null;
   day_minutes: number | null;
   special_minutes: number | null;
+  /** Wat meetelt in de totalen: bij een werknemer telt overlappende tijd maar één keer. */
+  counted_minutes: number | null;
+  counted_day_minutes: number | null;
+  counted_special_minutes: number | null;
   split_special_hours: boolean;
   is_contractor: boolean;
   day_hourly_rate: number | null;
@@ -348,16 +357,18 @@ export const getReport = createServerFn({ method: "POST" })
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    const { data: rows, error } = await supabaseAdmin
+    // In blokken lezen: boven duizend registraties zou de rest anders stil wegvallen.
+    const touching: any[] = await fetchAll<any>((a, b) => supabaseAdmin
       .from("tk_time_entries")
       .select("id, clock_in, clock_out, employee_id, employees:tk_employees!inner(id, name, employee_profiles:tk_employee_profiles(split_special_hours, is_contractor, day_hourly_rate, special_hourly_rate))")
-      .gte("clock_in", data.from)
-      .lte("clock_in", data.to)
-      .order("clock_in", { ascending: false });
+      .lte("clock_in", data.to).or(`clock_in.gte."${data.from}",clock_out.gt."${data.from}"`)
+      .order("id").range(a, b)).catch(() => { throw new Error("Rapport kon niet worden geladen"); });
+    const rows = touching.filter((r) => Date.parse(r.clock_in) >= Date.parse(data.from)).sort((a, b) => Date.parse(b.clock_in) - Date.parse(a.clock_in) || b.id.localeCompare(a.id));
+    // Totalen van werknemers tellen dubbele tijd één keer, net als het maandrooster; onderaannemers blijven ongewijzigd.
+    const once = new Map<string, { clock_in: string; clock_out: string | null }>();
+    for (const employeeId of new Set(touching.map((r) => r.employee_id))) for (const e of countedOnce(touching.filter((r) => r.employee_id === employeeId))) once.set(e.id, e);
 
-    if (error) throw new Error("Rapport kon niet worden geladen");
-
-    return (rows ?? []).map((r: any) => {
+    return rows.map((r) => {
       const profile = r.employees?.employee_profiles;
       const isContractor = Boolean(profile?.is_contractor);
       const splitEnabled = Boolean(profile?.split_special_hours) || isContractor;
@@ -368,7 +379,12 @@ export const getReport = createServerFn({ method: "POST" })
         split.dayMinutes == null || split.specialMinutes == null || dayRate == null || specialRate == null
           ? null
           : Math.round(((split.dayMinutes * dayRate + split.specialMinutes * specialRate) / 60) * 100) / 100;
+      const kept = once.get(r.id);
+      const counted = isContractor || kept?.clock_in === r.clock_in ? null : splitWorkedMinutes(kept?.clock_in ?? r.clock_in, kept ? r.clock_out : r.clock_in);
       return {
+        counted_minutes: counted ? counted.totalMinutes ?? 0 : split.totalMinutes,
+        counted_day_minutes: !splitEnabled ? null : counted ? counted.dayMinutes ?? 0 : split.dayMinutes,
+        counted_special_minutes: !splitEnabled ? null : counted ? counted.specialMinutes ?? 0 : split.specialMinutes,
         employee_id: r.employee_id,
         employee_name: r.employees?.name ?? "Onbekend",
         entry_id: r.id,
@@ -660,6 +676,8 @@ export type LeaveRequestRow = {
   review_note: string | null;
   reviewed_at: string | null;
   created_at: string;
+  /** Ziektebriefjes bij deze aanvraag. */
+  documents: { id: string; file_name: string; file_size: number }[];
 };
 
 export const listLeaveRequests = createServerFn({ method: "POST" })
@@ -669,86 +687,79 @@ export const listLeaveRequests = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }): Promise<LeaveRequestRow[]> => {
     await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    let query = supabaseAdmin
+    const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
+    let query = db
       .from("tk_leave_requests")
-      .select(
-        "id, employee_id, request_type, starts_on, ends_on, hours, note, status, review_note, reviewed_at, created_at, employees:tk_employees!inner(name)",
-      )
+      .select("id, employee_id, request_type, starts_on, ends_on, hours, note, status, review_note, reviewed_at, created_at, employees:tk_employees!inner(name)")
       .order("created_at", { ascending: false })
       .limit(200);
     if (data.status !== "all") query = query.eq("status", data.status);
     const { data: rows, error } = await query;
     if (error) throw new Error("Verlofaanvragen konden niet worden geladen");
-    return (rows ?? []).map((r: any) => ({
-      id: r.id,
-      employee_id: r.employee_id,
-      employee_name: r.employees?.name ?? "Onbekend",
-      request_type: r.request_type,
-      starts_on: r.starts_on,
-      ends_on: r.ends_on,
-      hours: r.hours == null ? null : Number(r.hours),
-      note: r.note,
-      status: r.status,
-      review_note: r.review_note,
-      reviewed_at: r.reviewed_at,
-      created_at: r.created_at,
+    const sick = (rows ?? []).filter((r) => r.request_type === "sick").map((r) => r.id);
+    const files = sick.length ? await db.from("tk_leave_request_documents").select("request_id, documents:tk_employee_documents!inner(id, file_name, file_size)").in("request_id", sick).order("created_at") : { data: [], error: null };
+    if (files.error) throw new Error("Ziektebriefjes konden niet worden geladen");
+    return (rows ?? []).map(({ employees, ...r }: any) => ({
+      ...r, employee_name: employees?.name ?? "Onbekend", hours: r.hours == null ? null : Number(r.hours),
+      documents: ((files.data ?? []) as any[]).filter((f) => f.request_id === r.id).map((f) => f.documents),
     }));
+  });
+
+/** Ziekte met een briefje die een loonmaand raakt, met wat er nog te verwerken is. Zonder medische gegevens. */
+export const getSickNoteAlerts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, requireHomeTenant])
+  .inputValidator((data: unknown) => z.object({ period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).parse(data))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
+    const first = `${data.period}-01`, next = `${shiftMonth(data.period, 1)}-01`;
+    const [rows, paid] = await Promise.all([
+      fetchAll<any>((a, b) => db.from("tk_leave_requests").select("id, employee_id, starts_on, ends_on, status, reviewed_at, employees:tk_employees!inner(name)").eq("request_type", "sick").in("status", ["pending", "approved"]).lt("starts_on", next).gte("ends_on", first).order("starts_on").order("id").range(a, b) as never),
+      fetchAll<{ employee_id: string; paid_at: string }>((a, b) => db.from("tk_payroll_runs").select("employee_id, paid_at").eq("period_month", first).not("paid_at", "is", null).order("employee_id").range(a, b) as never),
+    ]).catch(() => { throw new Error("Ziektebriefjes konden niet worden geladen"); });
+    return rows.map((r) => {
+      const paidAt = paid.find((p) => p.employee_id === r.employee_id)?.paid_at ?? null;
+      return {
+        id: String(r.id), name: String(r.employees?.name ?? "Onbekend"), from: String(r.starts_on < first ? first : r.starts_on), to: String(r.ends_on >= next ? addDays(next, -1) : r.ends_on),
+        pending: r.status === "pending", paid: paidAt != null, afterPayment: paidAt != null && (r.status === "pending" || String(r.reviewed_at) > paidAt),
+      };
+    });
+  });
+
+/** Eén tijdelijke link van een minuut naar een ziektebriefje van het eigen bedrijf, met de rechten van de beheerder zelf. */
+export const getSickNoteUrl = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, requireHomeTenant])
+  .inputValidator((data: unknown) => z.object({ documentId: z.string().uuid() }).parse(data))
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context.supabase, context.userId);
+    const { data: link, error } = await context.supabase.from("tk_leave_request_documents").select("documents:tk_employee_documents!inner(storage_path, file_name)").eq("document_id", data.documentId).maybeSingle();
+    if (error || !link) throw new Error("Ziektebriefje niet gevonden");
+    const file = link.documents as unknown as { storage_path: string; file_name: string };
+    const { data: signed, error: signError } = await context.supabase.storage.from("tikklok-documents").createSignedUrl(file.storage_path, 60, { download: file.file_name });
+    if (signError || !signed) throw new Error("Ziektebriefje kon niet worden geopend");
+    const url = new URL(signed.signedUrl);
+    return { url: new URL(url.pathname + url.search, import.meta.env["VITE_SUPABASE_URL"]).toString() };
   });
 
 export const reviewLeaveRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth, requireHomeTenant])
-  .inputValidator((data: { id: string; action: "approve" | "reject"; review_note?: string }) => {
+  .inputValidator((data: { id: string; action: "approve" | "reject"; review_note?: string; confirmed?: boolean }) => {
     if (!data?.id) throw new Error("ID ontbreekt");
     if (data.action !== "approve" && data.action !== "reject") throw new Error("Ongeldige actie");
-    const note = typeof data.review_note === "string" ? data.review_note.trim().slice(0, 500) : "";
-    return { id: data.id, action: data.action, review_note: note || null };
+    return { id: data.id, action: data.action, review_note: typeof data.review_note === "string" ? data.review_note.trim().slice(0, 500) : "", confirmed: data.confirmed === true };
   })
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data, context }): Promise<{ ok: true } | { ok: false; warnings: string[] }> => {
     await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: req, error: reqErr } = await supabaseAdmin
-      .from("tk_leave_requests")
-      .select("id, employee_id, request_type, starts_on, ends_on, hours, note, status")
-      .eq("id", data.id)
-      .maybeSingle();
+    const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
+    const { data: req, error: reqErr } = await db.from("tk_leave_requests").select("id, employee_id, request_type, status").eq("id", data.id).maybeSingle();
     if (reqErr || !req) throw new Error("Aanvraag niet gevonden");
     if (req.status !== "pending") throw new Error("Aanvraag is al beoordeeld");
-
-    let absenceId: string | null = null;
-    if (data.action === "approve") {
-      const absenceType = req.request_type === "unpaid" ? "unpaid" : "vacation";
-      const noteParts = [
-        req.request_type === "overtime_recovery" ? `Recuperatie overuren (${Number(req.hours ?? 0)} u)` : "Aangevraagd via tikklok",
-        req.note ?? "",
-      ].filter(Boolean);
-      const { data: created, error: insErr } = await supabaseAdmin
-        .from("tk_employee_absences")
-        .insert({
-          employee_id: req.employee_id,
-          absence_type: absenceType,
-          starts_on: req.starts_on,
-          ends_on: req.ends_on,
-          status: "approved",
-          notes: noteParts.join(" — "),
-        })
-        .select("id")
-        .single();
-      if (insErr) throw new Error("Afwezigheid aanmaken mislukt");
-      absenceId = created.id;
-    }
-
-    const { error: updErr } = await supabaseAdmin
-      .from("tk_leave_requests")
-      .update({
-        status: data.action === "approve" ? "approved" : "rejected",
-        reviewed_by: context.userId,
-        reviewed_at: new Date().toISOString(),
-        review_note: data.review_note,
-        absence_id: absenceId,
-      })
-      .eq("id", data.id);
-    if (updErr) throw new Error("Beoordeling opslaan mislukt");
+    if (data.action === "approve" && req.request_type === "overtime_recovery") assertReliable((await overtimeOf(context.userId, req.employee_id)).suspect, "Recuperatie goedkeuren");
+    // Controle, afwezigheid en beoordeling samen in één stap in de databank: nooit dubbel, nooit half.
+    const { data: result, error } = await db.rpc("tk_review_leave_request", { p_id: data.id, p_action: data.action, p_note: data.review_note, p_admin: context.userId, p_confirmed: data.confirmed });
+    if (error) throw leaveError(error, "Beoordeling opslaan mislukt");
+    const answer = result as unknown as { ok: boolean; conflicts?: LeaveConflicts };
+    if (!answer.ok && answer.conflicts) return { ok: false, warnings: conflictTexts(answer.conflicts, req.request_type === "sick") };
     return { ok: true };
   });
 
@@ -781,7 +792,8 @@ export const getAdminOvertime = createServerFn({ method: "POST" })
     const [{ data: employee }, { data: profile }, { data: adjustments, error }] = await Promise.all([
       db.from("tk_employees").select("id, name").eq("id", data.employeeId).maybeSingle(),
       db.from("tk_employee_profiles").select("weekly_hours, employment_start_date, daily_schedule, overtime_calculation_mode").eq("employee_id", data.employeeId).maybeSingle(),
-      db.from("tk_overtime_adjustments").select("id, source_week, adjustment_type, minutes, effective_on, note, created_at, leave_request_id").eq("employee_id", data.employeeId).order("created_at", { ascending: false }),
+      fetchAll<OvertimeAdjustmentRow>((a, b) => db.from("tk_overtime_adjustments").select("id, source_week, adjustment_type, minutes, effective_on, note, created_at, leave_request_id").eq("employee_id", data.employeeId).order("created_at", { ascending: false }).order("id").range(a, b) as never)
+        .then((data) => ({ data, error: null }), (error: unknown) => ({ data: null, error })),
     ]);
     if (!employee) throw new Error("Medewerker niet gevonden");
     if (error) throw new Error("Overurenhistoriek kon niet worden geladen");
@@ -828,7 +840,7 @@ export const getOvertimeShortfalls = createServerFn({ method: "POST" })
         const profile = (profiles ?? []).find((p) => p.employee_id === employee.id);
         if (!profile || profile.weekly_hours == null || profile.is_contractor) return { employee, weeks: [] };
         const overtime = await buildOvertime(supabaseAdmin, employee.id, Number(profile.weekly_hours), profile.employment_start_date ?? null, profile.daily_schedule ?? null, "weekly", true);
-        return { employee, weeks: overtime.weeks };
+        return { employee, weeks: overtime.weeks, from: overtime.windowStart };
       })),
       notes,
     );
@@ -849,6 +861,20 @@ export const saveOvertimeWeekNote = createServerFn({ method: "POST" })
     if (error) throw new Error(schemaMissing(error) ? WEEK_NOTES_NOT_READY : "Verklaring kon niet worden opgeslagen");
     return { ok: true };
   });
+
+/** Overurensaldo van een medewerker van het eigen bedrijf; elke verwerking rekent op dezelfde cijfers. */
+async function overtimeOf(userId: string, employeeId: string, mode?: "weekly") {
+  const db = await (await import("@/lib/tenant.server")).adminDbForUser(userId);
+  const [{ data: employee, error }, { data: profile, error: profileError }] = await Promise.all([
+    db.from("tk_employees").select("id").eq("id", employeeId).maybeSingle(),
+    db.from("tk_employee_profiles").select("weekly_hours, employment_start_date, daily_schedule, overtime_calculation_mode").eq("employee_id", employeeId).maybeSingle(),
+  ]);
+  if (error || profileError) throw new Error("Overuren konden niet worden geladen");
+  if (!employee) throw new Error("Medewerker niet gevonden");
+  const { buildOvertime } = await import("@/lib/tikklok/hr.functions");
+  // Alle weken: een oudere open week moet evengoed verwerkt kunnen worden als ze op het scherm staat.
+  return buildOvertime(db, employeeId, profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.employment_start_date ?? null, profile?.daily_schedule ?? null, mode ?? (profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily"), true);
+}
 
 // Take back overtime from the balance in one go: spread over the oldest open weeks.
 export const recoverOvertime = createServerFn({ method: "POST" })
@@ -872,9 +898,8 @@ export const recoverOvertime = createServerFn({ method: "POST" })
       const probe = await loose(supabaseAdmin).from("tk_overtime_week_notes").select("employee_id").limit(1);
       if (probe.error) throw new Error(schemaMissing(probe.error) ? WEEK_NOTES_NOT_READY : "Verklaringen konden niet worden geladen");
     }
-    const { data: profile } = await supabaseAdmin.from("tk_employee_profiles").select("weekly_hours, employment_start_date, daily_schedule").eq("employee_id", data.employeeId).maybeSingle();
-    const { buildOvertime } = await import("@/lib/tikklok/hr.functions");
-    const overtime = await buildOvertime(supabaseAdmin, data.employeeId, profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.employment_start_date ?? null, profile?.daily_schedule ?? null, "weekly", true);
+    const overtime = await overtimeOf(context.userId, data.employeeId, "weekly");
+    assertReliable(overtime.suspect, "Overuren terugnemen");
     const plan = planRecovery(overtime.weeks, overtime.balanceMinutes, data.minutes);
     if (plan.rows.length === 0) throw new Error("Er zijn geen openstaande overuren");
     const { error } = await supabaseAdmin.from("tk_overtime_adjustments").insert(plan.rows.map((row) => ({
@@ -905,23 +930,12 @@ export const addOvertimeAdjustment = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: profile } = await supabaseAdmin
-      .from("tk_employee_profiles")
-      .select("weekly_hours, employment_start_date, daily_schedule, overtime_calculation_mode")
-      .eq("employee_id", data.employeeId)
-      .maybeSingle();
-    const { buildOvertime } = await import("@/lib/tikklok/hr.functions");
-    const overtime = await buildOvertime(
-      supabaseAdmin,
-      data.employeeId,
-      profile?.weekly_hours == null ? null : Number(profile['weekly_hours']),
-      profile?.employment_start_date ?? null,
-      profile?.daily_schedule ?? null,
-      profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily",
-    );
+    const overtime = await overtimeOf(context.userId, data.employeeId);
     const week = overtime.weeks.find((item) => item.weekStart === data.sourceWeek);
     if (!week || week.isCurrentWeek) throw new Error("Alleen een afgesloten week kan worden verwerkt");
+    if (data.adjustmentType === "extra" && !data.note && overtime.missing.some((m) => m.weekStart === data.sourceWeek)) throw new Error("Noteer waarop dit beginsaldo steunt, bv. de afrekening of urenstaat");
     if (data.adjustmentType !== "extra") {
+      assertReliable(overtime.suspect, data.adjustmentType === "paid" ? "Overuren uitbetalen" : "Overuren terugnemen");
       if (week.openMinutes <= 0) throw new Error("Deze week heeft geen openstaande overuren");
       const availableMinutes = Math.max(0, Math.min(week.openMinutes, overtime.balanceMinutes));
       if (data.minutes > availableMinutes) throw new Error(`Maximaal ${Math.floor(availableMinutes / 60)}u ${String(availableMinutes % 60).padStart(2, "0")}m beschikbaar`);
@@ -963,20 +977,8 @@ export const resetOvertimeAsPaid = createServerFn({ method: "POST" })
     await authClient.auth.signOut().catch(() => {});
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: profile } = await supabaseAdmin
-      .from("tk_employee_profiles")
-      .select("weekly_hours, employment_start_date, daily_schedule, overtime_calculation_mode")
-      .eq("employee_id", data.employeeId)
-      .maybeSingle();
-    const { buildOvertime } = await import("@/lib/tikklok/hr.functions");
-    const overtime = await buildOvertime(
-      supabaseAdmin,
-      data.employeeId,
-      profile?.weekly_hours == null ? null : Number(profile['weekly_hours']),
-      profile?.employment_start_date ?? null,
-      profile?.daily_schedule ?? null,
-      profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily",
-    );
+    const overtime = await overtimeOf(context.userId, data.employeeId);
+    assertReliable(overtime.suspect, "Overuren uitbetalen");
     let remaining = overtime.balanceMinutes;
     if (remaining <= 0) throw new Error("Er staan geen overuren open");
     if (data.hoursMinutes != null) remaining = Math.min(remaining, data.hoursMinutes);
@@ -991,7 +993,7 @@ export const resetOvertimeAsPaid = createServerFn({ method: "POST" })
     if (rows.length === 0) throw new Error("Er staan geen overuren open");
     const { error } = await supabaseAdmin.from("tk_overtime_adjustments").insert(rows);
     if (error) throw new Error("Resetten mislukt");
-    const paidMinutes = overtime.balanceMinutes - remaining;
+    const paidMinutes = rows.reduce((n, row) => n + row.minutes, 0);
     return { ok: true, minutes: paidMinutes, remainingBalance: overtime.balanceMinutes - paidMinutes };
   });
 

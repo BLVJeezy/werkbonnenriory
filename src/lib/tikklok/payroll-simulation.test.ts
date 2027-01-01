@@ -38,7 +38,7 @@ describe("loonsecretariaatsimulatie", () => {
     expect(overtimeValue(4 * 60, 17.17)).toBe(103.02);
   });
   it("verdeelt een grensweek over maanden zonder dubbel tellen", () => {
-    const weeks = [{ surplusMinutes: 240, days: [{ date: "2026-10-30", workedMinutes: 120 }, { date: "2026-11-01", workedMinutes: 180 }] }];
+    const weeks = [{ surplusMinutes: 240, slices: [{ date: "2026-10-30", workedMinutes: 120 }, { date: "2026-11-01", workedMinutes: 180 }] }];
     expect(monthlyOvertimeMinutes(weeks, "2026-10")).toBe(60);
     expect(monthlyOvertimeMinutes(weeks, "2026-11")).toBe(180);
   });

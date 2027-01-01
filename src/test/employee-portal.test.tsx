@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Verzonnen gegevens: de serverfuncties en de rol worden hier nagebootst, er is geen echte login of database.
 const api = vi.hoisted(() => ({
   getMyWork: vi.fn(), clockMyself: vi.fn(), getMyHoursWindow: vi.fn(), getMyFiles: vi.fn(), getMyDocumentUrl: vi.fn(), getMyContractText: vi.fn(),
+  balance: { kind: "contractor" } as unknown,
   sections: { personal: true, tasks: true, marketing: false },
   crews: { activeCrewId: "c1" as string | null, allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] },
 }));
 vi.mock("@/lib/employee-portal.functions", () => api);
+vi.mock("@/lib/tikklok/my-portal.functions", () => ({ getMyBalance: () => Promise.resolve(api.balance), getMyAgenda: vi.fn(), requestMyLeave: vi.fn(), withdrawMyLeave: vi.fn(), uploadMySickNote: vi.fn() }));
 vi.mock("@/lib/payroll/payroll.functions", () => ({ getMyPayslips: vi.fn().mockResolvedValue({ ready: true, payslips: [] }), getMyPayslipUrl: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
@@ -147,5 +149,25 @@ describe("Mijn uren en Mijn documenten (verzonnen medewerker)", () => {
     wrap(<MyDocuments />);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(api.getMyFiles).not.toHaveBeenCalled();
+  });
+});
+
+describe("Mijn uren bij een overlapping", () => {
+  const overlap = () => { const day = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Brussels" }).slice(0, 7) + "-01"; return [{ id: "1", clock_in: `${day}T00:00:00Z`, clock_out: `${day}T02:00:00Z` }, { id: "2", clock_in: `${day}T01:00:00Z`, clock_out: `${day}T03:00:00Z` }]; };
+  const empty = { balanceMinutes: 0, earnedMinutes: 0, correctedMinutes: 0, recoveredMinutes: 0, paidMinutes: 0, unmatchedMinutes: 0, from: null, until: null, reasons: [], weeks: [] };
+  it("waarschuwt de onderaannemer zonder zijn totaal te wijzigen of een saldo te tonen", async () => {
+    api.balance = { kind: "contractor" };
+    api.getMyHoursWindow.mockResolvedValue(overlap());
+    wrap(<MyHours />);
+    expect(await screen.findByText(/Overlapping:/)).toBeTruthy();
+    expect(screen.getByText("Totaal 4 u 00")).toBeTruthy();
+    expect(screen.queryByText("Mijn overuren")).toBeNull();
+  });
+  it("telt dubbele tijd bij een vaste medewerker één keer", async () => {
+    api.balance = { kind: "employee", requests: [], balance: empty };
+    api.getMyHoursWindow.mockResolvedValue(overlap());
+    wrap(<MyHours />);
+    expect(await screen.findByText("Totaal 3 u 00")).toBeTruthy();
+    expect(screen.getByText("Mijn overuren")).toBeTruthy();
   });
 });

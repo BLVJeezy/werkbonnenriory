@@ -145,3 +145,20 @@ export function acknowledgeable(current: StaffNotice[], requested: { key: string
   const wanted = new Set(requested.map((r) => `${r.key}|${r.date}`));
   return current.filter((n) => wanted.has(`${n.key}|${n.date}`)).map((n) => ({ notification_key: n.key, occurrence_date: n.date }));
 }
+
+/**
+ * Agenda of the signed-in employee: what the notices would show on those days. Only items for
+ * everyone or addressed to this person, and birthdays only when the owner announces them to
+ * everyone (or their own). Never a birth year.
+ */
+export function staffAgenda(input: Omit<NoticeInput, "reads" | "now">, days: string[]): { id: string; date: string; kind: "event" | "birthday"; title: string; time: string | null; body: string }[] {
+  const configs = new Map(input.reminders.map((r) => [r.event_id, r]));
+  const events = input.events.filter((e) => e.popup_enabled && targeted(e, input.employeeId) && !configs.get(e.id)?.cancelled_at);
+  const people = input.people.filter((p) => input.birthdayNotifyAll || p.id === input.employeeId);
+  return days.flatMap((day) => [
+    ...events.filter((e) => eventOccursOn(e, day) && !configs.get(e.id)?.skipped_dates.includes(day))
+      .map((e) => ({ id: `event:${e.id}:${day}`, date: day, kind: "event" as const, title: e.title, time: hhmm(configs.get(e.id)?.event_time ?? null), body: e.body })),
+    ...people.filter((p) => birthdayOn(p.birth_date, Number(day.slice(0, 4))) === day)
+      .map((p) => ({ id: `birthday:${p.id}:${day}`, date: day, kind: "birthday" as const, title: p.id === input.employeeId ? "Jouw verjaardag" : `Verjaardag van ${p.name}`, time: null, body: "" })),
+  ]);
+}

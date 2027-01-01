@@ -26,7 +26,7 @@ import {
   reviewTimeEntryRequest,
   type TimeEntryRequestRow,
 } from "@/lib/tikklok/admin.functions";
-import { LeaveRequestsPanel } from "@/components/tikklok/leave-requests-panel";
+import { LeaveRequestsPanel, PendingLeaveCount } from "@/components/tikklok/leave-requests-panel";
 import { MessagesPanel } from "@/components/tikklok/messages-panel";
 import { CalendarPanel } from "@/components/tikklok/calendar-panel";
 import { IncidentsPanel, QuickIncidentButton } from "@/components/tikklok/incidents-panel";
@@ -79,6 +79,12 @@ import { DossierPayroll } from "@/components/tikklok/dossier-payroll";
 import { OvertimeAdminPanel } from "@/components/tikklok/overtime-admin-panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { deleteDevice, listDevices, updateDeviceStatus } from "@/lib/tikklok/device-admin.functions";
+import { warningLine, type MonthReport } from "@/lib/tikklok/month-report";
+import { MonthReportPanel, monthReportKey, WarningList } from "@/components/tikklok/month-report-panel";
+import { getClockWarnings, getMonthReport } from "@/lib/tikklok/month-report.functions";
+import { brusselsMidnight, shiftMonth } from "@/lib/employee-portal";
+import { addDays } from "@/lib/tikklok/overtime-rules";
+import { refreshHours } from "@/lib/tikklok/hours-queries";
 import { MigrationPanel } from '@/components/tikklok/migration-panel';
 import { CutoverPanel } from '@/components/tikklok/cutover-panel';
 import { DayReportPanel } from '@/components/tikklok/day-report-panel';
@@ -90,6 +96,7 @@ export function TikklokAdmin() {
   const fetchEmployees = useServerFn(listEmployees);
   const check = useServerFn(checkAdmin);
   const [embedded, setEmbedded] = useState(true);
+  const [tab, setTab] = useState("live");
 
 
   const adminQ = useQuery({
@@ -146,14 +153,14 @@ export function TikklokAdmin() {
       </header>
 
       <main className="max-w-6xl mx-auto px-6 py-8">
-        <Tabs defaultValue="live">
+        <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="live"><Radio className="h-4 w-4 mr-1" /> Live</TabsTrigger>
             <TabsTrigger value="staff"><Users className="h-4 w-4 mr-1" /> Personeel</TabsTrigger>
             <TabsTrigger value="incidents"><ClipboardList className="h-4 w-4 mr-1" /> Vaststellingen</TabsTrigger>
             <TabsTrigger value="reports"><FileText className="h-4 w-4 mr-1" /> Rapporten</TabsTrigger>
             <TabsTrigger value="administrators"><ShieldCheck className="h-4 w-4 mr-1" /> Beheerders</TabsTrigger>
-            <TabsTrigger value="requests"><ClipboardList className="h-4 w-4 mr-1" /> Aanvragen</TabsTrigger>
+            <TabsTrigger value="requests"><ClipboardList className="h-4 w-4 mr-1" /> Aanvragen<PendingLeaveCount /></TabsTrigger>
             <TabsTrigger value="overtime"><TimerReset className="h-4 w-4 mr-1" /> Overuren</TabsTrigger>
             <TabsTrigger value="messages"><MessageSquare className="h-4 w-4 mr-1" /> Berichten</TabsTrigger>
             <TabsTrigger value="calendar"><ClipboardList className="h-4 w-4 mr-1" /> Kalender</TabsTrigger>
@@ -175,7 +182,7 @@ export function TikklokAdmin() {
           </TabsContent>
 
           <TabsContent value="reports" className="mt-6">
-            <Tabs defaultValue="hours"><TabsList><TabsTrigger value="hours">Werkuren</TabsTrigger><TabsTrigger value="costs">Loonkosten en overuren</TabsTrigger><TabsTrigger value="days">Dagrapport</TabsTrigger></TabsList><TabsContent value="days" className="mt-6"><DayReportPanel /></TabsContent><TabsContent value="hours"><ReportsPanel employees={employeesQ.data ?? []} /></TabsContent><TabsContent value="costs"><PayrollCostReports /></TabsContent></Tabs>
+            <Tabs defaultValue="hours"><TabsList><TabsTrigger value="hours">Werkuren</TabsTrigger><TabsTrigger value="costs">Loonkosten en overuren</TabsTrigger><TabsTrigger value="days">Dagrapport</TabsTrigger></TabsList><TabsContent value="days" className="mt-6"><DayReportPanel /></TabsContent><TabsContent value="hours"><ReportsPanel employees={employeesQ.data ?? []} onGo={setTab} /></TabsContent><TabsContent value="costs"><PayrollCostReports /></TabsContent></Tabs>
           </TabsContent>
 
           <TabsContent value="administrators" className="mt-6">
@@ -366,6 +373,7 @@ function StaffPanel({ employees, loading }: { employees: Employee[]; loading: bo
     onSuccess: () => {
       toast.success("Bijgewerkt");
       qc.invalidateQueries({ queryKey: ["tikklok:employees"] });
+      refreshHours(qc);
     },
     onError: (e: any) => toast.error(e?.message ?? "Mislukt"),
   });
@@ -580,7 +588,8 @@ function EmployeeDossierDialog({ employee }: { employee: Employee }) {
     setProfile(next);
   }, [dossierQ.data]);
 
-  const refresh = () => dossierQ.refetch();
+  const qc = useQueryClient();
+  const refresh = () => { refreshHours(qc); return dossierQ.refetch(); };
   const saveM = useMutation({ mutationFn: () => saveProfile({ data: { employee_id: employee.id, ...profile } }), onSuccess: () => { toast.success("Dossier opgeslagen"); refresh(); }, onError: (e: any) => toast.error(e?.message ?? "Opslaan mislukt") });
   const absenceM = useMutation({ mutationFn: () => addAbsence({ data: { employee_id: employee.id, ...absence } }), onSuccess: () => { toast.success("Afwezigheid toegevoegd"); setAbsence({ absence_type: "vacation", starts_on: "", ends_on: "", notes: "" }); refresh(); }, onError: (e: any) => toast.error(e?.message ?? "Toevoegen mislukt") });
   const noteM = useMutation({ mutationFn: () => addNote({ data: { employee_id: employee.id, ...note } }), onSuccess: () => { toast.success("Notitie toegevoegd"); setNote({ title: "", content: "" }); refresh(); }, onError: (e: any) => toast.error(e?.message ?? "Toevoegen mislukt") });
@@ -806,8 +815,7 @@ function EndTimeButton({ row }: { row: LiveStatusRow }) {
     onSuccess: () => {
       toast.success(`${row.employee_name} uitgetikt`);
       setOpen(false);
-      qc.invalidateQueries({ queryKey: ["tikklok:liveStatus"] });
-      qc.invalidateQueries({ queryKey: ["tikklok:report"] });
+      refreshHours(qc);
     },
     onError: (e) => toast.error(e.message || "Uittikken mislukt"),
   });
@@ -839,7 +847,9 @@ function EndTimeButton({ row }: { row: LiveStatusRow }) {
   );
 }
 
-function ReportsPanel({ employees }: { employees: Employee[] }) {
+type MonthResult = { kind: "contractor" } | { kind: "employee"; report: MonthReport };
+
+function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: string) => void }) {
   const qc = useQueryClient();
   const fetchReport = useServerFn(getReport);
   const createManualEntry = useServerFn(createManualTimeEntry);
@@ -858,8 +868,8 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
     queryFn: () =>
       fetchReport({
         data: {
-          from: new Date(from + "T00:00:00").toISOString(),
-          to: new Date(to + "T23:59:59").toISOString(),
+          from: brusselsMidnight(from),
+          to: new Date(Date.parse(brusselsMidnight(addDays(to, 1))) - 1000).toISOString(),
         },
       }),
     refetchInterval: 10000,
@@ -872,6 +882,30 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
     () => (employeeFilter === "all" ? allRows : allRows.filter((r) => r.employee_id === employeeFilter)),
     [allRows, employeeFilter],
   );
+
+  // Het maandrooster volgt de maand van de begindatum; bladeren zet de volledige maand als periode.
+  const month = from.slice(0, 7);
+  function showMonth(next: string) {
+    const [y = 0, m = 1] = next.split("-").map(Number);
+    setFrom(`${next}-01`);
+    setTo(localDateISO(new Date(y, m, 0)));
+  }
+  const fetchWarnings = useServerFn(getClockWarnings);
+  const warningsOptions = {
+    queryKey: ["tikklok:clockWarnings", from, to],
+    queryFn: () => fetchWarnings({ data: { from: brusselsMidnight(from), to: new Date(Date.parse(brusselsMidnight(addDays(to, 1))) - 1000).toISOString() } }),
+  };
+  const warningsQ = useQuery({
+    ...warningsOptions,
+    enabled: /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to),
+    refetchInterval: 10000,
+    refetchOnMount: "always",
+  });
+  const mine = (list: NonNullable<typeof warningsQ.data>) => list.filter((w) => employeeFilter === "all" || w.employeeId === employeeFilter);
+  const clockWarnings = mine(warningsQ.data ?? []);
+  // Een export wacht op de controle: zonder controle zou een fout stil uit het bestand wegvallen.
+  const warningsForExport = async () => mine(warningsQ.data ?? await qc.fetchQuery(warningsOptions));
+  const fetchMonth = useServerFn(getMonthReport);
 
   const grouped = useMemo(() => groupRows(rows, grouping), [rows, grouping]);
 
@@ -894,12 +928,14 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
       setManualEmployee("");
       setManualClockIn("");
       setManualClockOut("");
-      qc.invalidateQueries({ queryKey: ["tikklok:report"] });
+      refreshHours(qc);
     },
     onError: (e: any) => toast.error(e?.message ?? "Uren toevoegen mislukt"),
   });
 
-  function exportCSV() {
+  async function exportCSV() {
+    let clockWarnings: Awaited<ReturnType<typeof warningsForExport>>;
+    try { clockWarnings = await warningsForExport(); } catch { toast.error("Exporteren mislukt: de controle van de registraties kon niet worden geladen"); return; }
     const header = ["Naam", "Datum", "Inkloktijd", "Uitkloktijd", "Minuten", "Uren", "Daguren", "Na 18u/weekend", "Dagtarief", "Avond/weekendtarief", "Te factureren"];
     const lines = [header.join(",")];
     for (const r of rows) {
@@ -919,6 +955,8 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
         ].join(","),
       );
     }
+    // Alleen wanneer er iets mis is; anders blijft het bestand precies zoals het was.
+    if (clockWarnings.length) lines.push("", "Na te kijken", ...clockWarnings.map((w) => csvEscape(warningLine(w, w.employeeName))));
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -936,6 +974,8 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
     setIsExportingPdf(true);
     try {
       const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
+      const { addMonthPages, wrapPdf } = await import("@/lib/tikklok/month-report-pdf");
+      const clockWarnings = await warningsForExport();
       const pdf = await PDFDocument.create();
       const regular = await pdf.embedFont(StandardFonts.Helvetica);
       const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -953,6 +993,28 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
         employeeFilter === "all"
           ? "Alle personeelsleden"
           : employees.find((employee) => employee.id === employeeFilter)?.name ?? "Personeelslid";
+      // Werknemer gekozen: eerst het maandrooster, uit precies dezelfde berekening als op het scherm.
+      const download = async () => {
+        const bytes = await pdf.save();
+        const blob = new Blob([new Uint8Array(bytes).buffer], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        const who = safeText(selectedName).replace(/\s+/g, "-").toLowerCase();
+        anchor.href = url;
+        anchor.download = `tikklok-${who}-${from}-tot-${to}.pdf`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+      };
+      if (employeeFilter !== "all") {
+        // Een rooster per maand van de periode; wat al op het scherm staat, gaat er ongewijzigd in.
+        for (let m = month, n = 0; m <= to.slice(0, 7) && n < 12; m = shiftMonth(m, 1), n++) {
+          const key = monthReportKey(employeeFilter, m);
+          const result: MonthResult | undefined = qc.getQueryData<MonthResult>(key) ?? await qc.fetchQuery({ queryKey: key, queryFn: () => fetchMonth({ data: { employeeId: employeeFilter, month: m } }) });
+          if (result?.kind !== "employee") break;
+          addMonthPages(pdf, { regular, bold }, result.report);
+        }
+        if (!rows.length && pdf.getPageCount()) { await download(); toast.success("PDF geëxporteerd"); return; }
+      }
       let page = pdf.addPage([595.28, 841.89]);
       let y = 792;
 
@@ -997,9 +1059,9 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
       };
 
       drawPageHeader();
-      const totalMinutes = rows.reduce((sum, row) => sum + (row.minutes ?? 0), 0);
-      const dayMinutes = rows.reduce((sum, row) => sum + (row.day_minutes ?? 0), 0);
-      const specialMinutes = rows.reduce((sum, row) => sum + (row.special_minutes ?? 0), 0);
+      const totalMinutes = rows.reduce((sum, row) => sum + (row.counted_minutes ?? 0), 0);
+      const dayMinutes = rows.reduce((sum, row) => sum + (row.counted_day_minutes ?? 0), 0);
+      const specialMinutes = rows.reduce((sum, row) => sum + (row.counted_special_minutes ?? 0), 0);
       const hasSplit = rows.some((row) => row['split_special_hours']);
       const invoiceTotal = rows.reduce((sum, row) => sum + (row.invoice_amount ?? 0), 0);
       const hasContractors = rows.some((row) => row['is_contractor']);
@@ -1014,6 +1076,19 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
         page.drawText(safeText(`Te factureren: ${fmtMoney(invoiceTotal)}`), { x: 220, y: y - 20, size: 10, font: bold, color: orange });
         y -= 20;
       }
+      if (employeeFilter !== "all" && !hasContractors && rows.length) {
+        page.drawText("Per registratie op haar begindag; het maandrooster splitst op middernacht. Overlappende tijd telt een keer.", { x: 40, y: y - 14, size: 8, font: regular, color: muted });
+        y -= 14;
+      }
+      if (clockWarnings.length) {
+        y -= 24;
+        page.drawText("LET OP - na te kijken registraties", { x: 40, y, size: 10, font: bold, color: rgb(0.7, 0.08, 0.08) });
+        for (const w of clockWarnings) for (const text of wrapPdf(regular, warningLine(w, w.employeeName), 8, 515)) {
+          y -= 12;
+          ensureSpace(12);
+          page.drawText(text, { x: 40, y, size: 8, font: regular, color: dark });
+        }
+      }
       y -= 30;
       drawTableHeader();
       for (const row of rows) {
@@ -1025,21 +1100,13 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
         page.drawText(fmtDate(row.clock_in), { x: 178, y, size: 8, font: regular, color: dark });
         page.drawText(fmtTime(row.clock_in), { x: 260, y, size: 8, font: regular, color: dark });
         page.drawText(row.clock_out ? fmtTime(row.clock_out) : "bezig", { x: 305, y, size: 8, font: regular, color: row.clock_out ? dark : orange });
-        page.drawText(fmtDuration(row.minutes), { x: 360, y, size: 8, font: regular, color: dark });
+        page.drawText(fmtDuration(row.minutes) + (row.counted_minutes !== row.minutes ? ` (${fmtDuration(row.counted_minutes)})` : ""), { x: 360, y, size: 8, font: regular, color: dark });
         page.drawText(row['split_special_hours'] ? fmtDuration(row.day_minutes) : "-", { x: 423, y, size: 8, font: regular, color: dark });
         page.drawText(row['split_special_hours'] ? fmtDuration(row.special_minutes) : "-", { x: 485, y, size: 8, font: regular, color: dark });
         y -= 18;
         page.drawLine({ start: { x: 40, y: y + 6 }, end: { x: 555, y: y + 6 }, thickness: 0.35, color: border });
       }
-      const bytes = await pdf.save();
-      const blob = new Blob([new Uint8Array(bytes).buffer], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      const who = safeText(selectedName).replace(/\s+/g, "-").toLowerCase();
-      anchor.href = url;
-      anchor.download = `tikklok-${who}-${from}-tot-${to}.pdf`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      await download();
       toast.success("PDF geëxporteerd");
     } catch (error) {
       console.error("PDF export failed", error);
@@ -1122,7 +1189,7 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
               </Button>
             ))}
           </div>
-          <Button variant="outline" size="sm" onClick={() => reportQ.refetch()} disabled={reportQ.isFetching}>
+          <Button variant="outline" size="sm" onClick={() => refreshHours(qc)} disabled={reportQ.isFetching}>
             <RefreshCw className={`h-4 w-4 mr-1 ${reportQ.isFetching ? "animate-spin" : ""}`} />
             Vernieuwen
           </Button>
@@ -1130,15 +1197,30 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
             <Download className="h-4 w-4 mr-1" />
             {employeeFilter === "all" ? "Export CSV" : "Export deze persoon"}
           </Button>
-          <Button variant="secondary" onClick={exportPDF} disabled={!rows.length || isExportingPdf}>
+          <Button variant="secondary" onClick={exportPDF} disabled={(!rows.length && employeeFilter === "all") || isExportingPdf}>
             <FileText className="h-4 w-4 mr-1" />
             {isExportingPdf ? "PDF maken..." : "Export PDF"}
           </Button>
         </div>
+        {warningsQ.isError && <p role="alert" className="mt-3 text-sm text-destructive">De controle op overlappingen kon niet worden geladen. Klik op Vernieuwen.</p>}
       </Card>
+
+      {clockWarnings.length > 0 && (employeeFilter === "all" || clockWarnings[0]?.isContractor) && (
+        <Card role="region" aria-label="Waarschuwingen registraties" className="border-2 border-destructive p-4 sm:p-6">
+          <h3 className="font-semibold">Let op: {clockWarnings.length} {clockWarnings.length === 1 ? "registratie klopt" : "registraties kloppen"} niet</h3>
+          <p className="text-sm text-muted-foreground">Er is niets automatisch aangepast. De uren en bedragen hieronder zijn de geregistreerde gegevens.</p>
+          <WarningList warnings={clockWarnings} entries={clockWarnings.flatMap((w) => w.entries)} entryActions={(entry, w) => <EntryActions row={{ entry_id: entry.id, clock_in: entry.clock_in, clock_out: entry.clock_out, employee_name: w.employeeName ?? "" }} onChanged={() => refreshHours(qc)} />} />
+        </Card>
+      )}
+
+      {employeeFilter !== "all" && (
+        <MonthReportPanel employeeId={employeeFilter} employees={employees} month={month} onMonth={showMonth} onEmployee={setEmployeeFilter} onGo={onGo}
+          entryActions={(entry, name) => <EntryActions row={{ entry_id: entry.id, clock_in: entry.clock_in, clock_out: entry.clock_out, employee_name: name }} onChanged={() => refreshHours(qc)} />} />
+      )}
 
       <Card className="p-6">
         <h3 className="font-semibold mb-3">Samenvatting</h3>
+        {employeeFilter !== "all" && rows.some((r) => !r.is_contractor) && <p className="-mt-2 mb-3 text-sm text-muted-foreground">Per registratie op haar begindag. Het maandrooster verdeelt een registratie over middernacht over beide dagen. Overlappende tijd telt één keer.</p>}
         {reportQ.isLoading ? (
           <p className="text-sm text-muted-foreground">Laden...</p>
         ) : grouped.length === 0 ? (
@@ -1214,12 +1296,12 @@ function ReportsPanel({ employees }: { employees: Employee[] }) {
                   <TableCell>{fmtDate(r.clock_in)}</TableCell>
                   <TableCell>{fmtTime(r.clock_in)}</TableCell>
                   <TableCell>{r.clock_out ? fmtTime(r.clock_out) : <span className="text-muted-foreground">bezig</span>}</TableCell>
-                  <TableCell className="text-right font-mono">{fmtDuration(r.minutes)}</TableCell>
+                  <TableCell className="text-right font-mono">{fmtDuration(r.minutes)}{r.counted_minutes !== r.minutes && <span className="block text-xs">telt {fmtDuration(r.counted_minutes)}</span>}</TableCell>
                   <TableCell className="text-right font-mono">{r['split_special_hours'] ? fmtDuration(r.day_minutes) : "—"}</TableCell>
                   <TableCell className="text-right font-mono">{r['split_special_hours'] ? fmtDuration(r.special_minutes) : "—"}</TableCell>
                   <TableCell className="text-right font-mono">{r['is_contractor'] ? fmtMoney(r.invoice_amount) : "—"}</TableCell>
                   <TableCell className="text-right">
-                    <EntryActions row={r} onChanged={() => reportQ.refetch()} />
+                    <EntryActions row={r} onChanged={() => refreshHours(qc)} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -1241,7 +1323,7 @@ function fromLocalInput(v: string) {
   return new Date(v).toISOString();
 }
 
-function EntryActions({ row, onChanged }: { row: ReportRow; onChanged: () => void }) {
+function EntryActions({ row, onChanged }: { row: Pick<ReportRow, "entry_id" | "employee_name" | "clock_in" | "clock_out">; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   const [delOpen, setDelOpen] = useState(false);
   const [clockIn, setClockIn] = useState(toLocalInput(row.clock_in));
@@ -1362,9 +1444,9 @@ function groupRows(rows: ReportRow[], mode: "day" | "week" | "month" | "person")
       label = date.toLocaleDateString("nl-NL", { month: "long", year: "numeric" });
     }
     const ex = map.get(key) ?? { key, label, person: r.employee_name, minutes: 0, dayMinutes: 0, specialMinutes: 0, hasSplit: false, isContractor: false, invoiceAmount: 0, count: 0 };
-    ex.minutes += r.minutes ?? 0;
-    ex.dayMinutes += r.day_minutes ?? 0;
-    ex.specialMinutes += r.special_minutes ?? 0;
+    ex.minutes += r.counted_minutes ?? 0;
+    ex.dayMinutes += r.counted_day_minutes ?? 0;
+    ex.specialMinutes += r.counted_special_minutes ?? 0;
     ex.hasSplit ||= r['split_special_hours'];
     ex.isContractor ||= r['is_contractor'];
     ex.invoiceAmount += r.invoice_amount ?? 0;
@@ -1406,7 +1488,7 @@ function RequestsPanel() {
     onSuccess: (_d, vars) => {
       toast.success(vars.action === "approve" ? "Aanvraag goedgekeurd" : "Aanvraag afgewezen");
       qc.invalidateQueries({ queryKey: ["tikklok:timeEntryRequests"] });
-      qc.invalidateQueries({ queryKey: ["tikklok:report"] });
+      refreshHours(qc);
       setReviewNote((r) => {
         const n = { ...r };
         delete n[vars.id];

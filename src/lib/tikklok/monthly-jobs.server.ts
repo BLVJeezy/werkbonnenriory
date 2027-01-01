@@ -1,3 +1,5 @@
+import { brusselsDay } from "./overtime-rules";
+import { monthWindow } from "@/lib/employee-portal";
 import { buildTimesheetPdf, sendOutlookTimesheet } from "./monthly-reports.server";
 
 export async function processMonthlyTimesheets() {
@@ -70,10 +72,19 @@ export async function processMonthlyTimesheets() {
               .lt("clock_in", nextMonth.toISOString())
               .order("clock_in");
             if (entriesError) throw new Error("Uren ophalen mislukt");
+            // Zelfde berekening als het maandrooster in het beheer; een onderaannemer krijgt alleen een melding bij een fout.
+            const { loadMonthReport, loadClockWarnings } = await import("./month-report.server");
+            const extract = await loadMonthReport(supabaseAdmin, profile.employee_id, reportDate.slice(0, 7), now);
+            const window = monthWindow(reportDate.slice(0, 7));
+            const warnings = extract.kind === "contractor"
+              ? await loadClockWarnings(supabaseAdmin, window.from, new Date(Date.parse(window.to) - 1).toISOString(), profile.employee_id, now.getTime())
+              : [];
             const pdf = await buildTimesheetPdf({
+              report: extract.kind === "employee" ? extract.report : null,
+              warnings,
               employeeName: employee.name,
               reportMonth,
-              entries: entries ?? [],
+              entries: extract.kind === "employee" ? extract.report.entries.filter((e) => Date.parse(e.clock_in) < Date.parse(window.to) && (brusselsDay(e.clock_in).startsWith(reportDate.slice(0, 7)) || (e.clock_out != null && Date.parse(e.clock_out) > Date.parse(window.from)))) : entries ?? [],
               splitSpecialHours: profile.split_special_hours,
             });
             const filename = `urenstaat-${reportDate.slice(0, 7)}.pdf`;

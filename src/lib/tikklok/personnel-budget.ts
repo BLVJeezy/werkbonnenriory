@@ -1,3 +1,4 @@
+import { sortHistory } from './overtime-rules';
 import { computePayroll, type PayrollComputationInput } from './payroll-engine';
 
 const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
@@ -5,7 +6,7 @@ export const personnelCategory = 'Personeel & zaakvoerder (62)';
 export function overlappingPersonnelCategories(categories: string[]) {
   return categories.filter(category => category !== personnelCategory && /personeel|werknemer|bezoldiging|zaakvoerder|loon/i.test(category));
 }
-export type HoursRegime = { effective_from: string; weekly_hours: number | null; daily_schedule: unknown };
+export type HoursRegime = { effective_from: string; weekly_hours: number | null; daily_schedule: unknown; created_at?: string | null };
 
 /** Calendar-day contract calculation; hours history overrides the current regime. */
 export function contractMonth(period: string, weeklyHours: number | null, schedule: unknown, start: string | null, history: HoursRegime[] = []) {
@@ -17,7 +18,7 @@ export function contractMonth(period: string, weeklyHours: number | null, schedu
     const date = `${period}-${String(day).padStart(2, '0')}`;
     if (start && date < start) continue;
     employedDays++;
-    const regime = history.filter(h => h.effective_from <= date).sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
+    const regime = sortHistory(history).filter(h => h.effective_from <= date).at(-1);
     const raw = regime ? regime.daily_schedule : schedule;
     const hours = regime ? regime.weekly_hours : weeklyHours;
     const object = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;

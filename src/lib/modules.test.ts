@@ -6,7 +6,7 @@ import { MODULES, OPTIONS, UPCOMING_OPTIONS, disabledModules, disabledOptions, m
 const none = disabledModules([]);
 const all = disabledModules(MODULES.map((m) => m.key));
 const everyPath = MODULES.flatMap((m) => [...m.paths]);
-const alwaysOn = ["/dashboard", "/kalender", "/werkbonnen/abc", "/afgewerkte-werkbonnen", "/niet-meer-nodig", "/klanten", "/instellingen", "/handleiding", "/mijn-werk", "/mijn-uren", "/mijn-documenten", "/meldingen", "/planning"];
+const alwaysOn = ["/dashboard", "/kalender", "/werkbonnen/abc", "/afgewerkte-werkbonnen", "/niet-meer-nodig", "/klanten", "/instellingen", "/handleiding", "/mijn-werk", "/mijn-uren", "/mijn-kalender", "/mijn-documenten", "/meldingen", "/planning"];
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

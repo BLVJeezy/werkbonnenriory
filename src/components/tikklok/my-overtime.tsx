@@ -15,6 +15,7 @@ import {
   getMyOvertime,
   submitLeaveRequest,
 } from "@/lib/tikklok/hr.functions";
+import { LEAVE_LABEL } from "@/lib/tikklok/leave";
 
 type OvertimeData = Awaited<ReturnType<typeof getMyOvertime>>;
 
@@ -27,8 +28,7 @@ function formatMinutes(minutes: number) {
   return `${sign}${Math.floor(abs / 60)}u ${String(abs % 60).padStart(2, "0")}m`;
 }
 
-const typeLabel = (value: string) =>
-  LEAVE_REQUEST_TYPES.find((t) => t.value === value)?.label ?? value;
+const typeLabel = (value: string) => LEAVE_LABEL[value] ?? value;
 
 const statusLabel = (value: string) =>
   value === "pending" ? "In behandeling" : value === "approved" ? "Goedgekeurd" : "Afgewezen";
@@ -137,6 +137,8 @@ export function MyOvertime({
                 </div>
               </div>
 
+              {overtime.suspect.length > 0 && <p role="status" className="mb-5 rounded-lg border p-3 text-sm font-medium">Je saldo wordt nog nagekeken door je werkgever. Recuperatie aanvragen kan zodra dit in orde is.</p>}
+
               <div className="mb-5 border-y border-border/60 py-4">
                 <div className="mb-3 flex items-center gap-2">
                   <Info className="h-4 w-4 text-primary" />
@@ -183,6 +185,10 @@ export function MyOvertime({
                     <dt className="text-muted-foreground">Uitbetaalde overuren</dt>
                     <dd className="font-mono font-medium">− {formatMinutes(overtime.paidMinutes)}</dd>
                   </div>
+                  {overtime.missingMinutes > 0 && <div className="flex items-baseline justify-between gap-3">
+                    <dt className="text-muted-foreground">Afboekingen nog na te kijken, niet afgetrokken</dt>
+                    <dd className="font-mono font-medium">+ {formatMinutes(overtime.missingMinutes)}</dd>
+                  </div>}
                   <div className="flex items-baseline justify-between gap-3 border-t border-border/60 pt-2 sm:col-span-2">
                     <dt className="font-semibold">Berekend saldo</dt>
                     <dd className="font-mono font-semibold text-primary">{formatMinutes(overtime.balanceMinutes)}</dd>
@@ -249,7 +255,7 @@ export function MyOvertime({
                     {r.note ? ` · ${r.note}` : ""}
                   </div>
                   {r.review_note && <div className="text-xs italic">Reactie: {r.review_note}</div>}
-                  {r.status === "pending" && (
+                  {r.status === "pending" && r.request_type !== "sick" && (
                     <Button variant="ghost" size="sm" className="mt-1 px-0" disabled={busy} onClick={() => handleCancel(r.id)}>
                       Intrekken
                     </Button>

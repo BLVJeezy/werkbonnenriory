@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { currentPortalMonth, formatWorked, monthWindow, shiftMonth, summarizeHours } from "@/lib/employee-portal";
 import { getMyHoursWindow, getMyWork } from "@/lib/employee-portal.functions";
+import { checkClock } from "@/lib/tikklok/clock-checks";
+import { BalanceCard, useMyBalance } from "./Balance";
 import { PortalNotice, PortalShell, portalKeys, timeOf, usePortalNow } from "./shared";
 
 const monthLabel = (key: string) => {
@@ -28,11 +30,16 @@ export function MyHours() {
     refetchInterval: 10_000,
   });
 
+  const balance = useMyBalance(work.data?.status === "ok");
+
   if (work.isPending) return <PortalShell title="Mijn uren" back><PortalNotice kind="loading" /></PortalShell>;
   if (work.isError) return <PortalShell title="Mijn uren" back><PortalNotice kind="error" /></PortalShell>;
   if (work.data.status !== "ok") return <PortalShell title="Mijn uren" back><PortalNotice kind={work.data.status} /></PortalShell>;
 
   const summary = hours.data ? summarizeHours(hours.data, now) : null;
+  // Waarschuwen mag voor iedereen; alleen bij vaste medewerkers telt dubbele tijd één keer. Onderaannemers houden hun bestaande telling.
+  const clock = hours.data ? checkClock(hours.data, now) : null;
+  const double = balance.data?.kind === "employee" ? (clock?.counted ?? []).reduce((n, c) => n + c.rawMinutes - c.minutes, 0) * 60_000 : 0;
   const isCurrent = month === currentPortalMonth(new Date(now));
 
   return (
@@ -43,12 +50,22 @@ export function MyHours() {
         </Button>
         <div className="min-w-0 text-center">
           <p className="truncate font-bold capitalize">{monthLabel(month)}</p>
-          <p className="font-mono text-sm text-muted-foreground">{summary ? `Totaal ${formatWorked(summary.totalMs)}` : "…"}</p>
+          <p className="font-mono text-sm text-muted-foreground">{summary ? `Totaal ${formatWorked(summary.totalMs - double)}` : "…"}</p>
         </div>
         <Button type="button" variant="outline" size="icon" className="size-11" aria-label="Volgende maand" disabled={isCurrent} onClick={() => setMonth((m) => shiftMonth(m, 1))}>
           <ChevronRight className="size-5" />
         </Button>
       </div>
+
+      {balance.isError && <p role="alert" className="rounded-lg border bg-card p-4 text-sm">Je overuren konden niet geladen worden. Probeer het later opnieuw.</p>}
+      {balance.data?.kind === "employee" && <BalanceCard balance={balance.data.balance} detail />}
+      {clock && clock.warnings.length > 0 && (
+        <div role="status" className="rounded-lg border border-warning bg-warning/15 p-4 text-sm">
+          <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="size-4 shrink-0" aria-hidden />Na te kijken: meld dit aan de beheerder</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5">{clock.warnings.map((w) => <li key={w.id}>{w.days[0] && `${w.days[0].split("-").reverse().join("/")}: `}{w.text}</li>)}</ul>
+          {double > 0 && <p className="mt-1">Dubbele tijd telt één keer in je maandtotaal.</p>}
+        </div>
+      )}
 
       {hours.isPending && <PortalNotice kind="loading" />}
       {hours.isError && <PortalNotice kind="error" />}

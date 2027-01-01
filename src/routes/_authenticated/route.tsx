@@ -94,6 +94,7 @@ const PAGE_META: { prefix: string; group: string; label: string }[] = [
   { prefix: "/mijn-werk", group: "Mijn werk", label: "Mijn werk" },
   { prefix: "/meldingen", group: "Mijn werk", label: "Meldingen" },
   { prefix: "/mijn-uren", group: "Mijn werk", label: "Mijn uren" },
+  { prefix: "/mijn-kalender", group: "Mijn werk", label: "Mijn kalender" },
   { prefix: "/mijn-documenten", group: "Mijn werk", label: "Mijn documenten" },
   { prefix: "/rondbrengen", group: "Mijn werk", label: "Rondbrengen" },
   { prefix: "/planning", group: "Mijn werk", label: "Planning" },
@@ -250,6 +251,10 @@ function Layout() {
               <Link to="/mijn-uren" className={navCls} activeProps={active} title="Mijn uren">
                 <Timer className="h-4 w-4 shrink-0" />
                 {navLabel("Mijn uren", isMobile)}
+              </Link>
+              <Link to="/mijn-kalender" className={navCls} activeProps={active} title="Mijn kalender">
+                <CalendarDays className="h-4 w-4 shrink-0" />
+                {navLabel("Mijn kalender", isMobile)}
               </Link>
               <Link to="/mijn-documenten" className={navCls} activeProps={active} title="Mijn documenten">
                 <FolderOpen className="h-4 w-4 shrink-0" />

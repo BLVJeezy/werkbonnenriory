@@ -6,36 +6,53 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Check, X } from "lucide-react";
-import { listLeaveRequests, reviewLeaveRequest, type LeaveRequestRow } from "@/lib/tikklok/admin.functions";
-
-const TYPE_LABELS: Record<string, string> = {
-  vacation: "Vakantie",
-  overtime_recovery: "Recuperatie overuren",
-  unpaid: "Onbetaald verlof",
-};
+import { AlertTriangle, Check, FileText, X } from "lucide-react";
+import { refreshHours } from "@/lib/tikklok/hours-queries";
+import { LEAVE_LABEL } from "@/lib/tikklok/leave";
+import { getSickNoteUrl, listLeaveRequests, reviewLeaveRequest, type LeaveRequestRow } from "@/lib/tikklok/admin.functions";
 
 const formatDate = (value: string) => new Date(value).toLocaleDateString("nl-BE");
+
+/** Aantal verlofaanvragen en ziektebriefjes dat op een beslissing wacht. */
+export function PendingLeaveCount() {
+  const list = useServerFn(listLeaveRequests);
+  const { data } = useQuery({ queryKey: ["tikklok:leaveRequests", "pending"], queryFn: () => list({ data: { status: "pending" } }) as Promise<LeaveRequestRow[]>, refetchInterval: 30_000 });
+  if (!data?.length) return null;
+  return <span className="ml-1.5 rounded-full bg-primary px-1.5 text-xs font-bold text-primary-foreground" aria-label={`${data.length} te beoordelen`}>{data.length}</span>;
+}
 
 export function LeaveRequestsPanel() {
   const qc = useQueryClient();
   const list = useServerFn(listLeaveRequests);
   const review = useServerFn(reviewLeaveRequest);
   const [filter, setFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
+  const fetchNote = useServerFn(getSickNoteUrl);
+  /** Wat de beheerder nog moet bevestigen voor een aanvraag goedgekeurd wordt. */
+  const [confirm, setConfirm] = useState<Record<string, string[]>>({});
+  const openNote = useMutation({
+    mutationFn: (documentId: string) => fetchNote({ data: { documentId } }),
+    onSuccess: ({ url }) => { const a = document.createElement("a"); a.href = url; a.rel = "noopener"; a.click(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Ziektebriefje kon niet worden geopend"),
+  });
   const [reviewNote, setReviewNote] = useState<Record<string, string>>({});
 
   const reqQ = useQuery({
     queryKey: ["tikklok:leaveRequests", filter],
     queryFn: () => list({ data: { status: filter } }) as Promise<LeaveRequestRow[]>,
+    refetchInterval: 30_000,
   });
 
   const reviewM = useMutation({
-    mutationFn: (vars: { id: string; action: "approve" | "reject" }) =>
-      review({ data: { id: vars.id, action: vars.action, review_note: reviewNote[vars.id] ?? "" } }),
-    onSuccess: (_d, vars) => {
+    mutationFn: (vars: { id: string; action: "approve" | "reject"; confirmed?: boolean }) =>
+      review({ data: { id: vars.id, action: vars.action, confirmed: vars.confirmed === true, review_note: reviewNote[vars.id] ?? "" } }),
+    onSuccess: (d, vars) => {
+      if (!d.ok) { setConfirm((c) => ({ ...c, [vars.id]: d.warnings })); return; }
+      setConfirm(({ [vars.id]: _done, ...rest }) => rest);
       toast.success(vars.action === "approve" ? "Aanvraag goedgekeurd" : "Aanvraag afgewezen");
       qc.invalidateQueries({ queryKey: ["tikklok:leaveRequests"] });
+      qc.invalidateQueries({ queryKey: ["tikklok:sickNotes"] });
       qc.invalidateQueries({ queryKey: ["tikklok:dossier"] });
+      refreshHours(qc);
       setReviewNote((n) => {
         const next = { ...n };
         delete next[vars.id];
@@ -51,9 +68,9 @@ export function LeaveRequestsPanel() {
     <Card className="p-6">
       <div className="flex items-center justify-between gap-4 mb-4 flex-wrap">
         <div>
-          <h2 className="font-semibold text-lg">Vakantie & recuperatie</h2>
+          <h2 className="font-semibold text-lg">Vakantie, recuperatie & ziekte</h2>
           <p className="text-sm text-muted-foreground">
-            Aanvragen van vast personeel. Bij goedkeuring komt de periode automatisch in het dossier als afwezigheid.
+            Aanvragen en ziektebriefjes van vast personeel. Bij goedkeuring komt de periode automatisch in het dossier als afwezigheid.
           </p>
         </div>
         <Select value={filter} onValueChange={(v) => setFilter(v as typeof filter)}>
@@ -79,7 +96,7 @@ export function LeaveRequestsPanel() {
                 <div>
                   <div className="font-medium">{r.employee_name}</div>
                   <div className="text-sm text-muted-foreground">
-                    {TYPE_LABELS[r.request_type] ?? r.request_type} · {formatDate(r.starts_on)} t/m {formatDate(r.ends_on)}
+                    {LEAVE_LABEL[r.request_type] ?? r.request_type} · {formatDate(r.starts_on)} t/m {formatDate(r.ends_on)}
                     {r.hours != null ? ` · ${r.hours} u` : ""}
                   </div>
                   <div className="text-xs text-muted-foreground mt-1">Ingediend {formatDate(r.created_at)}</div>
@@ -92,6 +109,22 @@ export function LeaveRequestsPanel() {
                   {r.status === "pending" ? "In behandeling" : r.status === "approved" ? "Goedgekeurd" : "Afgewezen"}
                 </div>
               </div>
+              {r.documents.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {r.documents.map((d, i) => (
+                    <Button key={d.id} type="button" size="sm" variant="outline" disabled={openNote.isPending} onClick={() => openNote.mutate(d.id)}>
+                      <FileText className="mr-1 h-4 w-4" /> Ziektebriefje{r.documents.length > 1 ? ` ${i + 1}` : ""} openen
+                    </Button>
+                  ))}
+                </div>
+              )}
+              {r.status === "pending" && confirm[r.id] && (
+                <div role="alert" className="mt-3 space-y-2 rounded-lg border border-warning bg-warning/15 p-3 text-sm">
+                  <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4 shrink-0" aria-hidden /> Kijk dit na voor je goedkeurt</p>
+                  <ul className="list-disc space-y-1 pl-5">{confirm[r.id]?.map((t) => <li key={t}>{t}</li>)}</ul>
+                  <Button size="sm" disabled={reviewM.isPending} onClick={() => reviewM.mutate({ id: r.id, action: "approve", confirmed: true })}>Toch goedkeuren</Button>
+                </div>
+              )}
               {r.status === "pending" && (
                 <div className="mt-3 space-y-2">
                   <Input

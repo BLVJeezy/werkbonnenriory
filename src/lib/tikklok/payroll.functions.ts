@@ -16,6 +16,10 @@ import {
   statusLabel,
 } from "@/lib/tikklok/payroll-engine";
 import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
+import { crossesBoundary, DAY_BOUNDARY, NO_PAID_NEIGHBOURS, payrollMonthOf, payrollWindow, periodHours, type PaidNeighbours, type PeriodHours } from "@/lib/tikklok/payroll-hours";
+import { brusselsMidnight } from "@/lib/employee-portal";
+import { addDays, scheduleByDay, toRegime, weekStartOf, type HoursHistoryRow } from "@/lib/tikklok/overtime-rules";
+import { checkClock, daysBetween, dayShort, SUSPECT_CODES, type ClockEntry } from "@/lib/tikklok/clock-checks";
 import { normalizeSimulation, simulationSchema, monthlyOvertimeMinutes } from "@/lib/tikklok/payroll-simulation";
 import { normalizeAdvances } from "@/lib/tikklok/salary-advances";
 import { fetchAll } from '@/lib/fetch-all';
@@ -185,33 +189,75 @@ export const savePayrollProfile = createServerFn({ method: "POST" })
 
 // ---------- Runs (calculation) ----------
 
-async function workedMinutesForEmployee(employeeId: string, fromISO: string, toISO: string) {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data, error } = await supabaseAdmin
-    .from("tk_time_entries")
-    .select("clock_in, clock_out")
-    .eq("employee_id", employeeId)
-    .gte("clock_in", fromISO)
-    .lt("clock_in", toISO);
-  if (error) throw new Error("Uren ophalen mislukt");
+/** Onderaannemers: de bestaande telling, ongewijzigd (volledige registratie in de UTC-maand van het intikken, ruwe duur). */
+function contractorHours(entries: ClockEntry[], fromISO: string): PeriodHours {
   let total = 0, day = 0, special = 0;
   const days = new Set<string>();
-  for (const row of data ?? []) {
+  for (const row of entries.filter((e) => Date.parse(e.clock_in) >= Date.parse(fromISO))) {
     const split = splitWorkedMinutes(row.clock_in, row.clock_out);
     total += split.totalMinutes ?? 0;
     if ((split.totalMinutes ?? 0) > 0) days.add(new Date(row.clock_in).toLocaleDateString("en-CA", { timeZone: "Europe/Brussels" }));
     day += split.dayMinutes ?? 0;
     special += split.specialMinutes ?? 0;
   }
-  return { total, day, special, days: days.size, dates: [...days] };
+  return { total, day, special, dates: [...days], suspect: [], movedMinutes: 0 };
 }
 
-async function studentHoursThisYear(employeeId: string, period: string) {
-  const [y = 0] = period.split("-").map(Number);
-  const from = new Date(Date.UTC(y, 0, 1)).toISOString();
-  const to = new Date(Date.UTC(y + 1, 0, 1)).toISOString();
-  const w = await workedMinutesForEmployee(employeeId, from, to);
-  return w.total / 60;
+const entryLoader = async () => {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { loadClockEntries } = await import("@/lib/tikklok/clock-entries.server");
+  return (employeeId: string, from: string, to: string) => loadClockEntries(supabaseAdmin, employeeId, from, to);
+};
+
+async function studentHoursThisYear(employeeId: string, period: string, contractor = false) {
+  const load = await entryLoader(), year = Number(period.slice(0, 4));
+  if (contractor) {
+    const from = new Date(Date.UTC(year, 0, 1)).toISOString();
+    return contractorHours(await load(employeeId, from, new Date(Date.UTC(year + 1, 0, 1)).toISOString()), from).total / 60;
+  }
+  const from = `${year}-01-01`, to = `${year + 1}-01-01`;
+  return periodHours(await load(employeeId, brusselsMidnight(from), brusselsMidnight(to)), from, to, Date.now()).total / 60;
+}
+
+type PayrollPerson = { weekly_hours?: number | string | null; daily_schedule?: unknown; employment_start_date?: string | null; overtime_calculation_mode?: string | null; is_contractor?: boolean | null } | null | undefined;
+
+/**
+ * Uren van één loonmaand plus alles wat bewaren of als betaald markeren tegenhoudt. Bij een onderaannemer is dat niets:
+ * die houdt zijn bestaande telling.
+ */
+async function payrollHours(employeeId: string, period: string, person: PayrollPerson, status: string) {
+  const load = await entryLoader();
+  if (person?.is_contractor) {
+    const { from, to } = monthRange(period);
+    return { hours: contractorHours(await load(employeeId, from, to), from), reasons: [] as string[], history: null, paid: NO_PAID_NEIGHBOURS, crosses: false };
+  }
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const w = payrollWindow(period);
+  const [entries, { data: neighbours, error: neighbourError }, { data: history, error: historyError }] = await Promise.all([
+    // Een dag extra aan elke kant: genoeg om te zien wat door de oude UTC-grens verschoof.
+    load(employeeId, brusselsMidnight(addDays(w.firstDay, -1)), brusselsMidnight(addDays(w.nextDay, 1))),
+    supabaseAdmin.from("tk_payroll_runs").select("period_month, paid_at, snapshot").eq("employee_id", employeeId).in("period_month", [`${w.previous}-01`, w.nextDay]),
+    supabaseAdmin.from("tk_employee_hours_history").select("effective_from, weekly_hours, daily_schedule, created_at").eq("employee_id", employeeId).order("effective_from").order("created_at"),
+  ]);
+  if (neighbourError) throw new Error("Eerder berekende lonen konden niet worden geladen");
+  if (historyError) throw new Error("Urenhistoriek voor feestdagloon kon niet worden geladen");
+  const now = Date.now();
+  type Snapshot = { dayBoundary?: string; paidNeighbours?: PaidNeighbours } | null;
+  /** Betaald volgens de oude grens, of daarna bewust op die oude toewijzing afgestemd. */
+  const settled = (month: string, side: keyof PaidNeighbours) => {
+    const run = (neighbours ?? []).find((n) => n.period_month === `${month}-01`), snapshot = run?.snapshot as Snapshot | undefined;
+    return !!run && ((!!run.paid_at && snapshot?.dayBoundary !== DAY_BOUNDARY) || !!snapshot?.paidNeighbours?.[side]);
+  };
+  const paid: PaidNeighbours = { previous: settled(w.previous, "next"), next: settled(w.next, "previous") };
+  const hours = periodHours(entries, w.firstDay, w.nextDay, now, paid);
+  const reasons: string[] = [];
+  if (hours.suspect.length) reasons.push("registraties overlappen of kloppen niet; verbeter ze eerst bij Rapporten");
+  const start = person?.employment_start_date;
+  const schedule = scheduleByDay((history ?? []) as HoursHistoryRow[], toRegime(person?.weekly_hours == null ? null : Number(person.weekly_hours), person?.daily_schedule ?? null), person?.overtime_calculation_mode === "weekly" ? "weekly" : "daily", (day) => !start || day >= start);
+  // Ook de weken die over de maandgrens lopen: hun weektotaal bepaalt mee de overuren van deze maand.
+  const gaps = status === "temp" || status === "director" ? [] : daysBetween(weekStartOf(w.firstDay), addDays(weekStartOf(addDays(w.nextDay, -1)), 6)).filter((day) => schedule(day).gap);
+  if (gaps[0]) reasons.push(`het uurrooster van ${dayShort(gaps[0])}${gaps.length > 1 ? ` en ${gaps.length - 1} andere dagen` : ""} staat niet vast; vul de ingangsdatum of het dagrooster aan in het dossier`);
+  return { hours, reasons, history: history ?? [], paid, crosses: crossesBoundary(entries, now, [w.previous, period]) || crossesBoundary(entries, now, [period, w.next]) };
 }
 
 export const calculatePayrollMonth = createServerFn({ method: "POST" })
@@ -224,7 +270,11 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const settings = await loadSettings();
-    const { from, to, firstDay } = monthRange(data.period);
+    const { firstDay } = monthRange(data.period);
+    // Een betaald loon is een afgesloten document: het wordt nooit opnieuw berekend of overschreven.
+    const { data: paidRuns, error: paidError } = await supabaseAdmin.from("tk_payroll_runs").select("employee_id, paid_at").eq("period_month", firstDay).not("paid_at", "is", null);
+    if (paidError) throw new Error("Eerder betaalde lonen konden niet worden geladen");
+    const paidIds = new Set((paidRuns ?? []).map((run) => run.employee_id));
 
     const { data: emps, error } = await supabaseAdmin
       .from("tk_employees")
@@ -233,21 +283,37 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
     if (error) throw new Error("Kon personeel niet ophalen");
 
     const rows: any[] = [];
+    const blocked: string[] = [], blockedReasons: string[] = [], kept: string[] = [];
     for (const e of emps ?? []) {
       const p = (e as any).payroll_profiles as any;
       if (!p) continue; // geen profiel → niet berekenen
-      const worked = await workedMinutesForEmployee(e.id, from, to);
-      let yearHours: number | undefined = undefined;
-      if (p.status === "student") yearHours = (await studentHoursThisYear(e.id, data.period)) - worked.total / 60;
-
       const hr = (e as any).employee_profiles;
+      if (paidIds.has(e.id) && !data.preview) { kept.push(e.name); continue; }
+      const { hours: worked, reasons, history: loadedHistory, paid } = await payrollHours(e.id, data.period, hr, p.status);
+      // Een loon op betwistbare uren of een onbekend rooster wordt nooit bewaard; een eerdere berekening blijft staan.
+      if (reasons.length && !data.preview) { blocked.push(e.name); blockedReasons.push(`${e.name}: ${reasons.join("; ")}`); continue; }
+      let yearHours: number | undefined = undefined;
+      if (p.status === "student") yearHours = (await studentHoursThisYear(e.id, data.period, Boolean(hr?.is_contractor))) - worked.total / 60;
+
       const { buildOvertime } = await import("@/lib/tikklok/hr.functions");
       const overtime = await buildOvertime(supabaseAdmin, e.id, hr?.weekly_hours == null ? null : Number(hr.weekly_hours), hr?.employment_start_date, hr?.daily_schedule, hr?.overtime_calculation_mode === "weekly" ? "weekly" : "daily", true);
-      const bankedMinutes = monthlyOvertimeMinutes(overtime.weeks, data.period);
+      // De overuren volgen dezelfde maandgrens als de gewerkte uren, ook naast een al betaalde maand.
+      const bankedMinutes = monthlyOvertimeMinutes(hr?.is_contractor ? overtime.weeks : overtime.weeks.map((week) => ({ ...week, slices: week.slices.map((s) => ({ ...s, date: `${payrollMonthOf(s.date, s.startedAt, data.period, paid)}-${s.date.slice(8)}` })) })), data.period);
       const advances = normalizeAdvances(hr?.salary_advances).reduce((sum, a) => sum + a.amount, 0);
       const simulation = normalizeSimulation(p.simulation_parameters);
-      const { data: history, error: historyError } = await supabaseAdmin.from("tk_employee_hours_history").select("effective_from, weekly_hours, daily_schedule").eq("employee_id", e.id).order("effective_from");
+      const { data: history, error: historyError } = loadedHistory ? { data: loadedHistory, error: null } : await supabaseAdmin.from("tk_employee_hours_history").select("effective_from, weekly_hours, daily_schedule").eq("employee_id", e.id).order("effective_from");
       if (historyError) throw new Error("Urenhistoriek voor feestdagloon kon niet worden geladen");
+      const { data: absences, error: absenceError } = hr?.is_contractor || p.wage_mode !== "hourly" ? { data: [], error: null } : await supabaseAdmin.from("tk_employee_absences").select("absence_type").eq("employee_id", e.id).eq("status", "approved").lt("starts_on", payrollWindow(data.period).nextDay).gte("ends_on", firstDay);
+      if (absenceError) throw new Error("Afwezigheden konden niet worden geladen");
+      const { data: sickNotes, error: sickError } = hr?.is_contractor ? { data: [], error: null } : await supabaseAdmin.from("tk_leave_requests").select("starts_on, ends_on").eq("employee_id", e.id).eq("request_type", "sick").eq("status", "pending").lt("starts_on", payrollWindow(data.period).nextDay).gte("ends_on", firstDay).order("starts_on");
+      if (sickError) throw new Error("Ziektebriefjes konden niet worden geladen");
+      const notes = [
+        ...(reasons.length ? [`Kan nog niet bewaard worden: ${reasons.join("; ")}.`] : []),
+        ...(overtime.missingMinutes ? ["Het openstaande overurensaldo mist een beginsaldo: zie Overuren."] : []),
+        ...(worked.movedMinutes ? [`${worked.movedMinutes} minuten rond middernacht op de maandgrens volgen de al betaalde buurmaand, zodat ze niet dubbel of niet betaald worden.`] : []),
+        ...(sickNotes?.length ? [`Ziektebriefje nog te verwerken: ${sickNotes.map((r) => `${r.starts_on.split("-").reverse().join("/")} t/m ${r.ends_on.split("-").reverse().join("/")}`).join(", ")}. Deze dagen zijn nog niet als ziekte geregistreerd.`] : []),
+        ...(absences?.length ? ["Goedgekeurde afwezigheid in deze maand: loon voor ziekte, verlof of gewettigde afwezigheid is niet in dit bedrag berekend. Controleer dit bij het sociaal secretariaat."] : []),
+      ];
       const holidays = calculatePaidHolidays({
         period: data.period, eligible: p.status === "employee" && !hr?.is_contractor,
         monthly: p.wage_mode === "monthly", hourlyRate: Number(p.hourly_wage ?? 0),
@@ -270,7 +336,7 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
         settings,
         workedMinutes: worked.total,
         studentYearHoursSoFar: yearHours,
-        workedDays: worked.days,
+        workedDays: worked.dates.length,
         bankedOvertimeMinutes: p.status === "temp" || p.status === "director" ? 0 : bankedMinutes,
         advances, simulation,
         paidHolidayMinutes: holidays.minutes,
@@ -293,14 +359,14 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
         holiday_pay_reserve: result.holidayPayReserve,
         year_end_bonus_reserve: result.yearEndBonusReserve,
         employer_cost: result.employerCost,
-        warnings: [...result.warnings, ...holidays.warnings],
-        snapshot: { profile: p, settings, workedMinutes: worked.total, workedDays: worked.days, bankedOvertimeMinutes: bankedMinutes, overtimeOpenMinutes: overtime.balanceMinutes, paidHolidays: holidays.lines, breakdown: result },
+        warnings: [...result.warnings, ...holidays.warnings, ...notes],
+        snapshot: { profile: p, settings, workedMinutes: worked.total, workedDays: worked.dates.length, bankedOvertimeMinutes: bankedMinutes, ...(hr?.is_contractor ? {} : { dayBoundary: DAY_BOUNDARY, paidNeighbours: paid }), overtimeOpenMinutes: overtime.balanceMinutes, paidHolidays: holidays.lines, breakdown: result },
       });
     }
 
-    if (data.preview) return { calculated: rows.length, keptPaid: 0, preview: rows };
+    if (data.preview) return { calculated: rows.length, keptPaid: 0, blocked, blockedReasons, kept, preview: rows };
     const { savePayrollRuns } = await import("./payroll-save.server");
-    return { ...(await savePayrollRuns(supabaseAdmin, firstDay, rows)), preview: [] };
+    return { ...(await savePayrollRuns(supabaseAdmin, firstDay, rows)), blocked, blockedReasons, kept, preview: [] };
   });
 
 export type PayrollRunRow = {
@@ -341,8 +407,7 @@ async function loadPayrollRunRows(period: string): Promise<PayrollRunRow[]> {
     const { data: rows, error } = await supabaseAdmin
       .from("tk_payroll_runs")
       .select("id, employee_id, period_month, status, worked_minutes, gross, rsz_employee, rsz_employer, taxable, bv, net, employer_cost, holiday_pay_reserve, year_end_bonus_reserve, warnings, paid_at, snapshot, employees:tk_employees!inner(name)")
-      .eq("period_month", firstDay)
-      .order("employees:tk_employees(name)", { ascending: true });
+      .eq("period_month", firstDay);
     if (error) throw new Error("Loongegevens ophalen mislukt");
     const ids = (rows ?? []).map((r: any) => r.employee_id);
     const { data: profiles } = ids.length
@@ -358,7 +423,7 @@ async function loadPayrollRunRows(period: string): Promise<PayrollRunRow[]> {
         overtimeMap.set(id, Math.max(0, o.balanceMinutes));
       } catch { overtimeMap.set(id, 0); }
     }
-    return (rows ?? []).map((r: any) => ({
+    return [...(rows ?? [])].sort((a: any, b: any) => String(a.employees?.name ?? "").localeCompare(String(b.employees?.name ?? ""), "nl")).map((r: any) => ({
       paid_at: r.paid_at ?? null,
       hourly_wage: r.snapshot?.profile?.hourly_wage != null ? Number(r.snapshot.profile.hourly_wage) : null,
       monthly_wage: r.snapshot?.profile?.monthly_wage != null ? Number(r.snapshot.profile.monthly_wage) : null,
@@ -412,10 +477,23 @@ export const markPayrollPaid = createServerFn({ method: "POST" })
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { firstDay } = monthRange(data.period);
+    if (data.paid) {
+      const { data: runs, error: runError } = await supabaseAdmin.from("tk_payroll_runs")
+        .select("employee_id, status, snapshot, employees:tk_employees!inner(name, employee_profiles:tk_employee_profiles(is_contractor, weekly_hours, daily_schedule, employment_start_date, overtime_calculation_mode))").eq("period_month", firstDay).is("paid_at", null);
+      if (runError) throw new Error("Status opslaan mislukt");
+      const blocked: string[] = [];
+      for (const run of (runs ?? []) as any[]) {
+        const { reasons, crosses } = await payrollHours(run.employee_id, data.period, run.employees?.employee_profiles, run.status);
+        if (crosses && run.snapshot?.dayBoundary !== DAY_BOUNDARY) reasons.push("een registratie loopt over de maandgrens en dit loon is nog met de oude grens berekend");
+        if (reasons.length) blocked.push(`${run.employees.name} (${reasons.join("; ")})`);
+      }
+      if (blocked.length) throw new Error(`Niet als betaald gemarkeerd: ${blocked.join(", ")}. Bereken het loon daarna opnieuw.`);
+    }
     const { error } = await supabaseAdmin
       .from("tk_payroll_runs")
       .update(data.paid ? { paid_at: new Date().toISOString(), paid_by: context.userId } : { paid_at: null, paid_by: null })
-      .eq("period_month", firstDay);
+      .eq("period_month", firstDay)
+      .filter("paid_at", data.paid ? "is" : "not.is", null);
     if (error) throw new Error("Status opslaan mislukt");
     return { ok: true };
   });
@@ -453,16 +531,13 @@ async function personnelEstimate(client: AuthClient, userId: string, companyId: 
   const { data: company, error } = await client.from('companies').select('id').eq('id', companyId).eq('user_id', userId).eq('name', 'Riory BV').maybeSingle();
   if (error || !company) throw new Error('Geen toegang tot dit Riory-bedrijf');
   const settings = await loadSettings();
-  const month = Number(period.slice(5));
-  const next = new Date(Date.UTC(Number(period.slice(0, 4)), month, 1)).toISOString().slice(0, 7);
-  const offset = (m: number) => m >= 4 && m <= 10 ? '+02:00' : '+01:00';
-  const from = new Date(`${period}-01T00:00:00${offset(month)}`).toISOString();
-  const to = new Date(`${next}-01T00:00:00${offset(Number(next.slice(5)))}`).toISOString();
+  const { from, to, firstDay, nextDay } = payrollWindow(period);
+  const db = await (await import('@/lib/tenant.server')).adminDbForUser(userId);
   const [employees, profiles, hrProfiles, history, entries] = await Promise.all([
     fetchAll((a, b) => client.from('tk_employees').select('id,name,active').order('id').range(a, b)),
     fetchAll((a, b) => client.from('tk_payroll_profiles').select('*').order('id').range(a, b)),
     fetchAll((a, b) => client.from('tk_employee_profiles').select('employee_id,weekly_hours,daily_schedule,employment_start_date,is_contractor,overtime_calculation_mode').order('employee_id').range(a, b)),
-    fetchAll((a, b) => client.from('tk_employee_hours_history').select('id,employee_id,effective_from,weekly_hours,daily_schedule').order('id').range(a, b)),
+    fetchAll((a, b) => client.from('tk_employee_hours_history').select('id,employee_id,effective_from,weekly_hours,daily_schedule,created_at').order('id').range(a, b)),
     fetchAll((a, b) => client.from('tk_time_entries').select('id,employee_id,clock_in,clock_out').lt('clock_in', to).or(`clock_out.gte.${from},clock_out.is.null`).order('id').range(a, b)),
   ]);
   const rows = [];
@@ -473,16 +548,8 @@ async function personnelEstimate(client: AuthClient, userId: string, companyId: 
     const hr = hrProfiles.find(r => r.employee_id === e.id);
     if (hr?.is_contractor) continue;
     const contract = contractMonth(period, hr?.weekly_hours ?? p?.weekly_hours ?? null, hr?.daily_schedule, hr?.employment_start_date ?? null, history.filter(h => h.employee_id === e.id));
-    let minutes = 0;
-    const workedDays = new Set<string>();
-    for (const entry of employeeEntries) {
-      if (!entry.clock_out) continue;
-      const start = new Date(Math.max(Date.parse(from), Date.parse(entry.clock_in)));
-      const end = new Date(Math.min(Date.parse(to), Date.parse(entry.clock_out)));
-      const duration = Math.max(0, Math.round((end.getTime() - start.getTime()) / 60000));
-      minutes += duration;
-      if (duration) workedDays.add(start.toLocaleDateString('en-CA', { timeZone: 'Europe/Brussels' }));
-    }
+    const worked = periodHours(employeeEntries, firstDay, nextDay, Date.now());
+    const minutes = worked.total;
     const warnings = [];
     let budget: number | null = null, estimated: number | null = null;
     if (!p) warnings.push('Loonprofiel ontbreekt');
@@ -494,16 +561,18 @@ async function personnelEstimate(client: AuthClient, userId: string, companyId: 
       let bankedMinutes = 0;
       if (p.status !== 'temp' && p.status !== 'director') {
         const { buildOvertime } = await import('@/lib/tikklok/hr.functions');
-        const o = await buildOvertime(client, e.id, hr?.weekly_hours ?? null, hr?.employment_start_date, hr?.daily_schedule, hr?.overtime_calculation_mode === 'weekly' ? 'weekly' : 'daily', true);
+        const o = await buildOvertime(db, e.id, hr?.weekly_hours ?? null, hr?.employment_start_date, hr?.daily_schedule, hr?.overtime_calculation_mode === 'weekly' ? 'weekly' : 'daily', true);
         bankedMinutes = monthlyOvertimeMinutes(o.weeks, period);
+        if (o.suspect.length) warnings.push('Overuren nog niet zeker: nakijken bij Overuren');
       }
       const studentYearHoursSoFar = p.status === 'student' ? Math.max(0, (await studentHoursThisYear(e.id, period)) - minutes / 60) : undefined;
-      estimated = personnelCost({ ...input, workedMinutes: minutes, workedDays: workedDays.size, bankedOvertimeMinutes: bankedMinutes, studentYearHoursSoFar }, contract.employedFraction);
+      estimated = personnelCost({ ...input, workedMinutes: minutes, workedDays: worked.dates.length, bankedOvertimeMinutes: bankedMinutes, studentYearHoursSoFar }, contract.employedFraction);
       if (p.status === 'student') warnings.push('Contractbudget met studentbijdrage: jaarquotum afzonderlijk controleren');
       if (p.status === 'temp') warnings.push('Uitzendkost vereist het tarief van het uitzendkantoor');
       if (budget == null || estimated == null) warnings.push('Kostenraming onvolledig');
     }
     if (employeeEntries.some(r => !r.clock_out)) warnings.push('Open klokregistratie niet meegerekend');
+    if (checkClock(employeeEntries, Date.now()).warnings.some(w => SUSPECT_CODES.has(w.code))) warnings.push('Overlappende of ongeldige klokregistratie: nakijken');
     rows.push({ id: e.id, name: e.name, contractHours: contract.minutes / 60, workedHours: minutes / 60, budget, estimated, warnings });
   }
   const { data: budgets, error: budgetError } = await client.from('fin_budgets').select('category').eq('company_id', companyId).eq('month', `${period}-01`);

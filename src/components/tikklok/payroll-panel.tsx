@@ -1,3 +1,4 @@
+import { refreshHours } from "@/lib/tikklok/hours-queries";
 import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -27,7 +28,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { normalizeSimulation, simulationFields } from "@/lib/tikklok/payroll-simulation";
 import { PayrollHolidays } from "@/components/tikklok/payroll-holidays";
-import { Calculator, CheckCircle2, Download, FileText, Save, Settings2, UserCog, Wallet } from "lucide-react";
+import { getSickNoteAlerts } from "@/lib/tikklok/admin.functions";
+import { AlertTriangle, Calculator, CheckCircle2, Download, FileText, Save, Settings2, UserCog, Wallet } from "lucide-react";
 
 function hm(min: number) {
   const m = Math.round(min);
@@ -116,6 +118,31 @@ export function PayrollCostReports() {
   return <PayrollOverview period={period} setPeriod={setPeriod} />;
 }
 
+/** Waarschuwing bij een loonmaand die door ziektebriefjes geraakt wordt; alleen naam, dagen en stand van zaken. */
+function SickNoteAlert({ period }: { period: string }) {
+  const fetchAlerts = useServerFn(getSickNoteAlerts);
+  const query = useQuery({ queryKey: ["tikklok:sickNotes", period], queryFn: () => fetchAlerts({ data: { period } }), enabled: /^\d{4}-\d{2}$/.test(period), refetchInterval: 30_000 });
+  if (query.isError) return <p role="alert" className="text-sm text-destructive">Ziektebriefjes konden niet worden gecontroleerd. Kijk ze na bij Aanvragen voor je het loon verwerkt.</p>;
+  const rows = query.data ?? [];
+  if (!rows.length) return null;
+  const open = rows.filter((r) => r.pending).length;
+  const nl = (d: string) => d.split("-").reverse().join("/");
+  return (
+    <Card role="region" aria-label="Ziekte in deze loonmaand" className={`p-4 ${open ? "border-warning bg-warning/15" : ""}`}>
+      <h3 className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4 shrink-0" aria-hidden /> {open ? `${open} ${open === 1 ? "ziektebriefje" : "ziektebriefjes"} nog te verwerken` : "Ziekte in deze loonmaand"}</h3>
+      <ul className="mt-2 divide-y text-sm">
+        {rows.map((r) => (
+          <li key={r.id} className="py-1.5">
+            <strong>{r.name}</strong> · {r.from === r.to ? nl(r.from) : `${nl(r.from)} t/m ${nl(r.to)}`} · {r.pending ? "nog te beoordelen bij Aanvragen" : "ziekte geregistreerd"}
+            {r.afterPayment && <span className="block">Het loon van deze maand is al betaald en wijzigt niet: verwerk een verschil zelf.</span>}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-muted-foreground">Loon voor ziektedagen is niet in de berekening inbegrepen. Controleer dit bij het sociaal secretariaat.</p>
+    </Card>
+  );
+}
+
 function PayrollOverview({ period, setPeriod }: { period: string; setPeriod: (v: string) => void }) {
   const listRuns = useServerFn(listPayrollRuns);
   const calc = useServerFn(calculatePayrollMonth);
@@ -142,6 +169,8 @@ function PayrollOverview({ period, setPeriod }: { period: string; setPeriod: (v:
     mutationFn: () => calc({ data: { period } }),
     onSuccess: (r) => {
       toast.success(`Berekend voor ${r.calculated} medewerker(s)${r.keptPaid ? `. ${r.keptPaid} betaalde loonberekening(en) bleven ongewijzigd` : ""}`);
+      if (r.blocked.length) toast.warning(`Niet berekend. ${r.blockedReasons.join(". ")}. Een eerdere berekening bleef ongewijzigd.`, { duration: 15000 });
+      if (r.kept.length) toast.info(`Al betaald en daarom ongewijzigd: ${r.kept.join(", ")}`, { duration: 10000 });
       qc.invalidateQueries({ queryKey: ["tikklok:payroll-runs", period] });
     },
     onError: (e: any) => toast.error(e.message ?? "Berekening mislukt"),
@@ -204,6 +233,8 @@ function PayrollOverview({ period, setPeriod }: { period: string; setPeriod: (v:
           </Button>
         ))}
       </Card>
+
+      <SickNoteAlert period={period} />
 
       {rowsAll.length > 0 && (
         <Card className="p-4">
@@ -370,6 +401,7 @@ export function ProfileDialog({ profile, onClose }: { profile: PayrollProfileRow
     onSuccess: async () => {
       toast.success("Loonprofiel opgeslagen");
       await qc.invalidateQueries({ queryKey: ["tikklok:payroll-profiles"] });
+      refreshHours(qc);
       onClose();
     },
     onError: (e: any) => toast.error(e.message ?? "Opslaan mislukt"),

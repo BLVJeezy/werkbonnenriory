@@ -1,5 +1,10 @@
+import { brusselsMidnight } from "@/lib/employee-portal";
+import { checkClock, SUSPECT_CODES, type ReportWarning } from "@/lib/tikklok/clock-checks";
+import { loadClockEntries, loadHourRecords } from "@/lib/tikklok/clock-entries.server";
+import { hourFacts, type HourRecords } from "@/lib/tikklok/hour-facts";
+import { assertReliable, overtimeLedger, weekLedger } from "@/lib/tikklok/overtime-weeks";
+import { addDays, brusselsDay, regimeForWeek, SCHEDULE_KEYS, toRegime, weekStartOf } from "@/lib/tikklok/overtime-rules";
 import { paidHolidayDates } from "@/lib/tikklok/paid-holidays";
-import { loadHolidayParameters } from "@/lib/tikklok/pending-schema.server";
 import { createServerFn } from "@tanstack/react-start";
 import { compare } from "bcryptjs";
 import { requireApprovedDevice } from "@/lib/tikklok/device-access.server";
@@ -192,24 +197,12 @@ export const LEAVE_REQUEST_TYPES = [
 ] as const;
 
 const LEAVE_TYPES = new Set(LEAVE_REQUEST_TYPES.map((t) => t.value));
+/** Oudere korte weken staan niet meer in het tekortenlogboek; het saldo zelf heeft geen vervaldatum. */
 const LOOKBACK_WEEKS = 26;
-
-const BRUSSELS_DATE = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/Brussels",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
+const HISTORY_START = "2000-01-01";
 
 /** Monday (yyyy-mm-dd) of the Brussels week the instant falls in. */
-function weekStartKey(instant: string) {
-  const dayKey = BRUSSELS_DATE.format(new Date(instant));
-  const [y = 0, m = 0, d = 1] = dayKey.split("-").map(Number);
-  const utc = new Date(Date.UTC(y, m - 1, d));
-  const shift = (utc.getUTCDay() + 6) % 7; // 0 = Monday
-  utc.setUTCDate(utc.getUTCDate() - shift);
-  return utc.toISOString().slice(0, 10);
-}
+const weekStartKey = (instant: string) => weekStartOf(brusselsDay(instant));
 
 type OvertimeSummary = {
   weeklyHours: number | null;
@@ -227,6 +220,18 @@ type OvertimeSummary = {
   paidMinutes: number;
   usesPersonalSchedule: boolean;
   calculationMode: "daily" | "weekly";
+  /** Wat het saldo onzeker maakt; zolang dit er is wordt niets teruggenomen, uitbetaald of als loon bewaard. */
+  suspect: ReportWarning[];
+  /** Wat verder nog openstaat en het saldo kan doen wijzigen, zoals een vergeten uittik of een aanvraag in behandeling. */
+  unsettled: ReportWarning[];
+  /** Maandag van 26 weken geleden. */
+  windowStart: string;
+  /** Afgeboekte minuten waarvan de opbouw niet te reconstrueren is; ze verlagen het saldo niet. */
+  missingMinutes: number;
+  /** Ontbrekend beginsaldo per week. */
+  missing: { weekStart: string; minutes: number }[];
+  /** Deel van het saldo uit weken vóór `windowStart`. */
+  olderMinutes: number;
   weeks: {
     weekStart: string;
     workedMinutes: number;
@@ -234,6 +239,11 @@ type OvertimeSummary = {
     diffMinutes: number;
     surplusMinutes: number;
     deficitMinutes: number;
+    /** Tekort dat door goedgekeurd verlof gedekt is. */
+    coveredMinutes: number;
+    /** Nog iets na te kijken: er is geen tekort vastgesteld. */
+    undetermined: boolean;
+    slices: { date: string; workedMinutes: number; startedAt: number }[];
     registeredWorkdays: number;
     isCurrentWeek: boolean;
     extraMinutes: number;
@@ -249,29 +259,6 @@ type OvertimeSummary = {
   }[];
 };
 
-function addDays(date: string, days: number) {
-  const value = new Date(`${date}T00:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString().slice(0, 10);
-}
-
-type DailySchedule = Record<"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun", number>;
-
-const SCHEDULE_KEYS: (keyof DailySchedule)[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-
-function normalizeSchedule(value: unknown, weeklyHours: number | null): { schedule: DailySchedule; personal: boolean } {
-  const raw = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-  const valid = raw && SCHEDULE_KEYS.every((key) => Number.isFinite(Number(raw[key])) && Number(raw[key]) >= 0);
-  if (valid) {
-    return {
-      schedule: Object.fromEntries(SCHEDULE_KEYS.map((key) => [key, Number(raw[key])])) as DailySchedule,
-      personal: true,
-    };
-  }
-  const weekdayHours = (weeklyHours ?? 0) / 5;
-  return { schedule: { mon: weekdayHours, tue: weekdayHours, wed: weekdayHours, thu: weekdayHours, fri: weekdayHours, sat: 0, sun: 0 }, personal: false };
-}
-
 export async function buildOvertime(
   supabaseAdmin: any,
   employeeId: string,
@@ -280,90 +267,25 @@ export async function buildOvertime(
   dailySchedule: unknown = null,
   calculationMode: "daily" | "weekly" = "daily",
   allWeeks = false,
+  loaded?: HourRecords,
 ): Promise<OvertimeSummary> {
-  const since = new Date();
-  since.setDate(since.getDate() - LOOKBACK_WEEKS * 7);
-
-  // Never include registrations from before the employee's official start date.
-  // Use a Brussels-local midnight expressed as UTC; this also prevents an older
-  // registration in the same calendar week from leaking into the first week.
-  const startBoundary = startDate ? new Date(`${startDate}T00:00:00+02:00`) : null;
-  const queryFrom =
-    startBoundary && startBoundary.getTime() > since.getTime()
-      ? startBoundary.toISOString()
-      : since.toISOString();
-
-  const { data: entries } = await supabaseAdmin
-    .from("tk_time_entries")
-    .select("clock_in, clock_out")
-    .eq("employee_id", employeeId)
-    .gte("clock_in", queryFrom)
-    .not("clock_out", "is", null);
-
-  const perWeek = new Map<string, { minutes: number; workdays: Set<string>; perDay: Map<string, number> }>();
-  for (const entry of entries ?? []) {
-    const minutes = Math.max(
-      0,
-      Math.round((new Date(entry.clock_out).getTime() - new Date(entry.clock_in).getTime()) / 60_000),
-    );
-    const key = weekStartKey(entry.clock_in);
-    const existing = perWeek.get(key) ?? { minutes: 0, workdays: new Set<string>(), perDay: new Map<string, number>() };
-    const dayKey = BRUSSELS_DATE.format(new Date(entry.clock_in));
-    existing.minutes += minutes;
-    existing.workdays.add(dayKey);
-    existing.perDay.set(dayKey, (existing.perDay.get(dayKey) ?? 0) + minutes);
-    perWeek.set(key, existing);
-  }
-
-  const currentWeek = weekStartKey(new Date().toISOString());
+  const now = new Date();
+  const currentWeek = weekStartKey(now.toISOString());
+  const windowStart = addDays(currentWeek, -LOOKBACK_WEEKS * 7);
+  const { data: person, error: personError } = await supabaseAdmin.from("tk_employee_profiles").select("is_contractor, employment_status").eq("employee_id", employeeId).maybeSingle();
+  if (personError) throw new Error("Dossiergegevens konden niet worden geladen");
+  const contractor = !!person?.is_contractor;
+  // Werknemers: opbouw en afboekingen over dezelfde periode, vanaf de startdatum. Onderaannemers houden de bestaande berekening.
+  const firstDay = contractor ? (startDate && startDate > windowStart ? startDate : windowStart) : startDate ?? HISTORY_START;
+  const [records, entries] = await Promise.all([loaded ?? loadHourRecords(supabaseAdmin, employeeId), loadClockEntries(supabaseAdmin, employeeId, brusselsMidnight(firstDay))]);
   const expectedMinutes = weeklyHours != null ? Math.round(weeklyHours * 60) : null;
-  const { schedule, personal: usesPersonalSchedule } = normalizeSchedule(dailySchedule, weeklyHours);
-
-  // Contract hours can change over time. For each week, use the hours regime
-  // that was in effect then (latest change effective in or before that week),
-  // so old weeks keep counting with the old contract hours.
-  type HoursRegime = { weeklyHours: number | null; dailySchedule: unknown; expectedMinutes: number | null; schedule: DailySchedule };
-  const { data: hoursHistory } = await supabaseAdmin
-    .from("tk_employee_hours_history")
-    .select("weekly_hours, daily_schedule, effective_from")
-    .eq("employee_id", employeeId)
-    .order("effective_from", { ascending: true });
-  const regimes: { effectiveFrom: string; regime: HoursRegime }[] = (hoursHistory ?? []).map((row: any) => {
-    const hours = row.weekly_hours == null ? null : Number(row.weekly_hours);
-    return {
-      effectiveFrom: String(row.effective_from),
-      regime: {
-        weeklyHours: hours,
-        dailySchedule: row.daily_schedule,
-        expectedMinutes: hours != null ? Math.round(hours * 60) : null,
-        schedule: normalizeSchedule(row.daily_schedule, hours).schedule,
-      },
-    };
-  });
-  const currentRegime: HoursRegime = { weeklyHours, dailySchedule, expectedMinutes, schedule };
-  const regimeForWeek = (weekStart: string): HoursRegime => {
-    const weekEnd = addDays(weekStart, 6);
-    let applicable = currentRegime;
-    for (const entry of regimes) {
-      if (entry.effectiveFrom <= weekEnd) applicable = entry.regime;
-      else break;
-    }
-    return applicable;
-  };
-
-  const { data: allAdjustments } = await supabaseAdmin
-    .from("tk_overtime_adjustments")
-    .select("source_week, adjustment_type, minutes")
-    .eq("employee_id", employeeId);
-  // Adjustments are booked against a source week. Weeks entirely before the
-  // (new) start date no longer count, so their bookings don't either.
-  const adjustments = (allAdjustments ?? []).filter(
-    (item: any) => !startDate || addDays(String(item.source_week), 6) >= startDate,
-  );
-
+  const currentRegime = toRegime(weeklyHours, dailySchedule);
+  const usesPersonalSchedule = currentRegime.personal;
+  // Adjustments are booked against a source week. Weeks entirely before the start date no longer count, so their bookings don't either.
+  const adjustments = records.adjustments.filter((item) => !startDate || addDays(String(item.source_week), 6) >= startDate);
   const adjustedByWeek = new Map<string, { extra: number; recovered: number; paid: number }>();
-  for (const adjustment of adjustments ?? []) {
-    const key = String(adjustment.source_week);
+  for (const adjustment of adjustments) {
+    const key = weekStartOf(String(adjustment.source_week));
     const current = adjustedByWeek.get(key) ?? { extra: 0, recovered: 0, paid: 0 };
     if (adjustment.adjustment_type === "paid") current.paid += Number(adjustment.minutes);
     else if (adjustment.adjustment_type === "extra") current.extra += Number(adjustment.minutes);
@@ -371,45 +293,59 @@ export async function buildOvertime(
     adjustedByWeek.set(key, current);
   }
 
-  // Paid public holidays (and agreed replacement days) are not expected work.
-  const holidayDays = paidHolidayDates(await loadHolidayParameters(supabaseAdmin, employeeId));
-  // Approved (paid) sickness days are not expected work either.
-  const { data: sickRows } = await supabaseAdmin
-    .from("tk_employee_absences").select("starts_on, ends_on")
-    .eq("employee_id", employeeId).eq("absence_type", "sick").eq("status", "approved");
-  const isSickDay = (date: string) => (sickRows ?? []).some((row: any) => date >= String(row.starts_on) && date <= String(row.ends_on));
+  const clock = checkClock(entries, now.getTime());
+  const counted = clock.counted.filter((e) => e.day >= firstDay).map((e) => ({ ...e, minutes: contractor ? e.rawMinutes : e.minutes }));
+  const perWeek = new Map<string, Map<string, number>>();
+  for (const entry of counted) {
+    const perDay = perWeek.get(weekStartOf(entry.day)) ?? new Map<string, number>();
+    perDay.set(entry.day, (perDay.get(entry.day) ?? 0) + entry.minutes);
+    perWeek.set(weekStartOf(entry.day), perDay);
+  }
+
+  const gridStart = [...perWeek.keys()].sort()[0] ?? currentWeek, gridEnd = addDays(currentWeek, 6);
+  const facts = contractor ? null : hourFacts({
+    ...records, now: now.toISOString(), entries, employee: { active: true },
+    profile: { weekly_hours: weeklyHours, daily_schedule: dailySchedule, employment_start_date: startDate, overtime_calculation_mode: calculationMode, employment_status: person?.employment_status ?? null },
+  }, { gridStart, gridEnd, first: gridStart, last: gridEnd });
+
+  // Bestaande weekregel voor onderaannemers: het laatste rooster van de week geldt voor de hele week.
+  const holidayDays = paidHolidayDates(records.holidayParameters);
+  const isSickDay = (date: string) => records.absences.some((a) => a.absence_type === "sick" && a.status === "approved" && date >= String(a.starts_on) && date <= String(a.ends_on));
+  const legacyExpected = (date: string) => {
+    const regime = regimeForWeek(records.history, currentRegime, weekStartOf(date));
+    return regime.expectedMinutes == null || (startDate && date < startDate) || holidayDays(date) || isSickDay(date) ? 0 : Math.round(regime.schedule[SCHEDULE_KEYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7] ?? "mon"] * 60);
+  };
 
   const weeks = [...perWeek.entries()]
-    .filter(([weekStart]) => !startDate || addDays(weekStart, 6) >= startDate)
     .sort((a, b) => (a[0] < b[0] ? 1 : -1))
-    .map(([weekStart, registration]) => {
-      const regime = regimeForWeek(weekStart);
-      const days = SCHEDULE_KEYS.map((day, index) => {
+    .map(([weekStart, perDay]) => {
+      const judged = facts?.judgeWeek(weekStart) ?? null;
+      const known = judged ? judged.surplus != null : regimeForWeek(records.history, currentRegime, weekStart).expectedMinutes != null;
+      const days = SCHEDULE_KEYS.map((_, index) => {
         const date = addDays(weekStart, index);
-        const worked = registration.perDay.get(date) ?? 0;
-        const expected = regime.expectedMinutes == null || (startDate && date < startDate) || holidayDays(date) || isSickDay(date) ? 0 : Math.round(regime.schedule[day] * 60);
-        return {
-          date,
-          workedMinutes: worked,
-          expectedMinutes: expected,
-          diffMinutes: regime.expectedMinutes == null || calculationMode === "weekly" ? 0 : worked - expected,
-        };
+        const worked = perDay.get(date) ?? 0;
+        const expected = facts ? facts.expectedOn(date) : legacyExpected(date);
+        return { date, workedMinutes: worked, expectedMinutes: expected, diffMinutes: !known || calculationMode === "weekly" ? 0 : worked - expected };
       });
-      const expected = regime.expectedMinutes == null ? null : days.reduce((sum, day) => sum + day.expectedMinutes, 0);
+      const worked = days.reduce((sum, day) => sum + day.workedMinutes, 0);
+      const expected = days.reduce((sum, day) => sum + day.expectedMinutes, 0);
       const adjusted = adjustedByWeek.get(weekStart) ?? { extra: 0, recovered: 0, paid: 0 };
-      const diff = expected == null ? 0 : registration.minutes - expected;
+      const diff = known ? worked - expected : 0;
       // Only a surplus is built-up overtime. A week with fewer hours than the
       // contract is reported as information but never reduces the balance:
       // already earned overtime cannot be cancelled out by a short week.
       const surplus = Math.max(0, diff);
       return {
         weekStart,
-        workedMinutes: registration.minutes,
-        expectedMinutes: expected ?? 0,
+        workedMinutes: worked,
+        expectedMinutes: known ? expected : 0,
         diffMinutes: diff,
         surplusMinutes: surplus,
-        deficitMinutes: Math.max(0, -diff),
-        registeredWorkdays: registration.workdays.size,
+        deficitMinutes: judged ? judged.short ?? 0 : Math.max(0, -diff),
+        coveredMinutes: judged?.cover ?? 0,
+        undetermined: judged?.undetermined ?? false,
+        slices: judged?.slices ?? days.map((d) => ({ date: d.date, workedMinutes: d.workedMinutes, startedAt: Date.parse(`${d.date}T12:00:00Z`) })),
+        registeredWorkdays: perDay.size,
         isCurrentWeek: weekStart === currentWeek,
         extraMinutes: adjusted.extra,
         recoveredMinutes: adjusted.recovered,
@@ -418,6 +354,13 @@ export async function buildOvertime(
         days,
       };
     });
+  // Een correctie op een week zonder registraties hoort bij het saldo, maar bewijst geen gewerkte of gemiste uren.
+  const correctedOnly = [...adjustedByWeek].filter(([weekStart]) => !perWeek.has(weekStart) && (!contractor || weekStart >= windowStart)).map(([weekStart, adjusted]) => ({
+    weekStart, workedMinutes: 0, expectedMinutes: 0, diffMinutes: 0, surplusMinutes: 0, deficitMinutes: 0, coveredMinutes: 0, undetermined: false, slices: [], registeredWorkdays: 0,
+    isCurrentWeek: weekStart === currentWeek, extraMinutes: adjusted.extra, recoveredMinutes: adjusted.recovered, paidMinutes: adjusted.paid,
+    openMinutes: Math.max(0, adjusted.extra - adjusted.recovered - adjusted.paid), days: [],
+  }));
+  const listed = [...weeks, ...correctedOnly].sort((a, b) => b.weekStart.localeCompare(a.weekStart));
 
   const closedWeeks = weeks.filter((week) => !week.isCurrentWeek);
   // With a variable weekly schedule, already-earned overtime in the current
@@ -436,21 +379,46 @@ export async function buildOvertime(
   const totalExpectedMinutes = balanceWeeks.reduce((sum, week) => sum + week.expectedMinutes, 0);
   const registeredWorkdays = balanceWeeks.reduce((sum, week) => sum + week.registeredWorkdays, 0);
 
-  const extraMinutes = (adjustments ?? [])
-    .filter((item: any) => item.adjustment_type === "extra")
-    .reduce((sum: number, item: any) => sum + Number(item.minutes), 0);
+  const extraMinutes = adjustments
+    .filter((item) => item.adjustment_type === "extra")
+    .reduce((sum, item) => sum + Number(item.minutes), 0);
   const deficitMinutes = balanceWeeks.reduce((sum, week) => sum + week.deficitMinutes, 0);
   const overtimeMinutes =
-    expectedMinutes == null
+    contractor && expectedMinutes == null
       ? extraMinutes
       : balanceWeeks.reduce((sum, week) => sum + week.surplusMinutes, 0) + extraMinutes;
 
-  const recoveredMinutes = (adjustments ?? [])
-    .filter((item: any) => item.adjustment_type === "recovered")
-    .reduce((sum: number, item: any) => sum + Number(item.minutes), 0);
-  const paidMinutes = (adjustments ?? [])
-    .filter((item: any) => item.adjustment_type === "paid")
-    .reduce((sum: number, item: any) => sum + Number(item.minutes), 0);
+  const recoveredMinutes = adjustments
+    .filter((item) => item.adjustment_type === "recovered")
+    .reduce((sum, item) => sum + Number(item.minutes), 0);
+  const paidMinutes = adjustments
+    .filter((item) => item.adjustment_type === "paid")
+    .reduce((sum, item) => sum + Number(item.minutes), 0);
+
+  const suspect: ReportWarning[] = facts ? facts.warnings.flatMap((w) => {
+    if (SUSPECT_CODES.has(w.code)) return [w];
+    // Een onbekend rooster maakt het saldo alleen onzeker in weken met registraties.
+    const days = w.code === "schedule-unknown" || w.code === "schedule-split" ? w.days.filter((d) => perWeek.has(weekStartOf(d))) : [];
+    return days.length ? [{ ...w, days }] : [];
+  }) : [];
+  let balanceMinutes = Math.max(0, overtimeMinutes - recoveredMinutes - paidMinutes), missing: { weekStart: string; minutes: number }[] = [], missingMinutes = 0, olderMinutes = 0;
+  if (facts) {
+    const noShowWeeks = new Set(records.incidents.filter((i) => i.incident_type === "no_show").map((i) => weekStartOf(i.occurred_on)));
+    // Van een week waarin de startdatum valt of het rooster ontbreekt, is niet alles bekend.
+    const incomplete = (w: string) => (startDate != null && w < startDate && addDays(w, 6) >= startDate) || facts.judgeWeek(w).surplus == null;
+    const ledger = overtimeLedger(listed.map((w) => ({
+      weekStart: w.weekStart,
+      earnedMinutes: w.extraMinutes + (balanceWeeks.some((b) => b.weekStart === w.weekStart) ? w.surplusMinutes : 0),
+      handledMinutes: w.recoveredMinutes + w.paidMinutes,
+      proven: noShowWeeks.has(w.weekStart) || (w.registeredWorkdays > 0 && !incomplete(w.weekStart)),
+    })));
+    ({ balanceMinutes, missing, missingMinutes } = ledger);
+    for (const m of missing) suspect.push({
+      id: `opening:${m.weekStart}`, level: "check", code: "opening-balance", days: [], entryIds: [], target: "overtime",
+      text: `In de week van ${m.weekStart.split("-").reverse().join("/")} is ${Math.floor(m.minutes / 60)}u${String(m.minutes % 60).padStart(2, "0")} teruggenomen of uitbetaald, maar de opbouw daarvan is niet terug te vinden. Dit is niet van latere overuren afgetrokken. Boek een beginsaldo met een verantwoording, of corrigeer de afboeking.`,
+    });
+    olderMinutes = Math.min(balanceMinutes, weekLedger(listed, calculationMode, recoveredMinutes, paidMinutes - missingMinutes).filter((r) => r.week.weekStart < windowStart).reduce((n, r) => n + r.open, 0));
+  }
 
   return {
     weeklyHours,
@@ -461,14 +429,20 @@ export async function buildOvertime(
     totalWorkedMinutes,
     totalExpectedMinutes,
     deficitMinutes,
-    balanceMinutes: Math.max(0, overtimeMinutes - recoveredMinutes - paidMinutes),
+    balanceMinutes,
     overtimeMinutes,
     extraMinutes,
     recoveredMinutes,
     paidMinutes,
     usesPersonalSchedule,
     calculationMode,
-    weeks: allWeeks ? weeks : weeks.slice(0, 12),
+    suspect,
+    unsettled: facts ? facts.warnings.filter((w) => w.level === "check" && !suspect.some((s) => s.id === w.id)) : [],
+    windowStart,
+    missingMinutes,
+    missing,
+    olderMinutes,
+    weeks: allWeeks ? listed : listed.slice(0, 12),
   };
 }
 
@@ -529,29 +503,8 @@ export const submitLeaveRequest = createServerFn({ method: "POST" })
     await requireApprovedDevice(data.deviceToken);
     const { employee, profile, supabaseAdmin } = await requireStaffEmployee(data.pin);
 
-    if (data.requestType === "overtime_recovery") {
-      const overtime = await buildOvertime(
-        supabaseAdmin,
-        employee.id,
-        profile?.weekly_hours ?? null,
-        profile?.employment_start_date ?? null,
-        profile?.daily_schedule ?? null,
-        profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily",
-      );
-      if (overtime.balanceMinutes < Math.round((data.hours ?? 0) * 60)) {
-        throw new Error("Je hebt niet genoeg overuren openstaan voor deze aanvraag");
-      }
-    }
-
-    const { error } = await supabaseAdmin.from("tk_leave_requests").insert({
-      employee_id: employee.id,
-      request_type: data.requestType,
-      starts_on: data.startsOn,
-      ends_on: data.endsOn,
-      hours: data.hours,
-      note: data.note,
-    });
-    if (error) throw new Error("Aanvraag versturen mislukt");
+    const { submitLeave } = await import("@/lib/tikklok/leave.server");
+    await submitLeave(supabaseAdmin, employee.id, profile ? { ...profile, is_contractor: false } : null, { id: crypto.randomUUID(), requestType: data.requestType as "vacation" | "overtime_recovery" | "unpaid", startsOn: data.startsOn, endsOn: data.endsOn, hours: data.hours, note: data.note ?? "" });
     return { ok: true, name: employee.name };
   });
 
@@ -569,7 +522,9 @@ export const cancelMyLeaveRequest = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.id)
       .eq("employee_id", employee.id)
-      .eq("status", "pending");
+      .eq("status", "pending")
+      // Een ingediend ziektebriefje blijft als bewijs staan.
+      .neq("request_type", "sick");
     if (error) throw new Error("Intrekken mislukt");
     return { ok: true };
   });

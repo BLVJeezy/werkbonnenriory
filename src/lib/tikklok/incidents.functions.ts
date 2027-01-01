@@ -34,16 +34,19 @@ export const recordIncident = createServerFn({ method: "POST" })
     const { error } = await supabaseAdmin.rpc("tk_record_employee_incident", { p_id: data.id, p_employee: data.employee_id, p_type: data.incident_type, p_date: data.occurred_on, p_end: data.ends_on, p_minutes: data.late_minutes ?? 0, p_observation: data.observation, p_admin: context.userId, p_send: data.send });
     if (error) throw new Error("Vaststelling opslaan mislukt");
     if (data.incident_type === "no_show" && !existing) {
-      const { data: profile } = await supabaseAdmin.from("tk_employee_profiles").select("weekly_hours, daily_schedule").eq("employee_id", data.employee_id).maybeSingle();
-      const keys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
-      const weekday = keys[new Date(`${data.occurred_on}T12:00:00Z`).getUTCDay()] ?? "mon";
-      const schedule = (profile?.daily_schedule ?? null) as Record<string, number> | null;
-      const dayHours = schedule && typeof schedule[weekday] === "number" ? schedule[weekday] : profile?.weekly_hours != null ? Number(profile.weekly_hours) / 5 : 0;
+      const { data: profile } = await supabaseAdmin.from("tk_employee_profiles").select("weekly_hours, daily_schedule, employment_start_date, overtime_calculation_mode").eq("employee_id", data.employee_id).maybeSingle();
+      const { data: history, error: historyError } = await supabaseAdmin.from("tk_employee_hours_history").select("weekly_hours, daily_schedule, effective_from, created_at").eq("employee_id", data.employee_id);
+      if (historyError) throw new Error("Vaststelling opgeslagen, maar overuren verrekenen mislukt");
+      // Het rooster van die dag zelf, niet het huidige.
+      const { scheduleByDay, toRegime } = await import("@/lib/tikklok/overtime-rules");
+      const start = profile?.employment_start_date;
+      const planned = scheduleByDay(history ?? [], toRegime(profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.daily_schedule ?? null), profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily", (day) => !start || day >= start)(data.occurred_on);
+      if (planned.gap) throw new Error("Vaststelling opgeslagen, maar er zijn geen overuren verrekend: het rooster van die dag staat niet vast in het dossier");
       const { paidHolidayDates } = await import("@/lib/tikklok/paid-holidays");
       const { loadHolidayParameters } = await import("@/lib/tikklok/pending-schema.server");
       const isHoliday = paidHolidayDates(await loadHolidayParameters(supabaseAdmin, data.employee_id));
       // No work is expected on a paid holiday, so nothing is deducted.
-      const minutes = isHoliday(data.occurred_on) ? 0 : Math.round(dayHours * 60);
+      const minutes = isHoliday(data.occurred_on) ? 0 : planned.minutes ?? 0;
       if (minutes > 0) {
         const monday = new Date(`${data.occurred_on}T12:00:00Z`);
         monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));

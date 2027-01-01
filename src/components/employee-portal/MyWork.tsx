@@ -1,17 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { Bell, CalendarClock, CalendarDays, Camera, ChevronRight, Clock, FolderOpen, Gift, Mail, Timer, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { Bell, CalendarClock, CalendarDays, CalendarRange, Camera, ChevronRight, Clock, FolderOpen, Gift, HeartPulse, Mail, Timer, Users } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { currentPortalWeek, formatWorked, summarizeHours } from "@/lib/employee-portal";
 import { endDayText, myClockButton } from "@/lib/clock-access";
 import { clockMyself, getMyHoursWindow, getMyWork } from "@/lib/employee-portal.functions";
 import { useEmployeeCrews, usePortalSections } from "@/lib/use-role";
+import { brusselsDay } from "@/lib/tikklok/overtime-rules";
+import { RequestList, SickNoteDialog, type Range } from "./Absence";
+import { BalanceCard, staffPart, useMyBalance } from "./Balance";
 import { PortalNotice, PortalShell, errorText, portalKeys, timeOf, usePortalNow } from "./shared";
 
-function Tile({ to, icon, title, text }: { to: "/kalender" | "/planning" | "/meldingen" | "/mijn-uren" | "/mijn-documenten" | "/rondbrengen" | "/nieuwsbrieven" | "/klanten" | "/fotos"; icon: ReactNode; title: string; text: string }) {
+function Tile({ to, icon, title, text }: { to: "/kalender" | "/planning" | "/meldingen" | "/mijn-kalender" | "/mijn-uren" | "/mijn-documenten" | "/rondbrengen" | "/nieuwsbrieven" | "/klanten" | "/fotos"; icon: ReactNode; title: string; text: string }) {
   return (
     <Link to={to} className="grid min-h-16 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border bg-card p-4 transition-colors hover:border-primary">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">{icon}</span>
@@ -42,6 +45,10 @@ export function MyWork() {
     enabled: ready,
     refetchInterval: 10_000,
   });
+
+  const balance = useMyBalance(ready);
+  const staff = staffPart(balance.data);
+  const [sick, setSick] = useState<Range | null>(null);
 
   const tik = useMutation({
     mutationFn: (action: "in" | "out") => clockFn({ data: { action } }),
@@ -95,7 +102,20 @@ export function MyWork() {
         {button.action && clock.endsOn && <p className="text-xs text-muted-foreground">Tikken met je eigen login kan {endDayText(clock.endsOn).replace("tot je het intrekt", "")}.</p>}
       </section>
 
+      {balance.isError && <p role="alert" className="rounded-lg border bg-card p-4 text-sm">Je overuren en aanvragen konden niet geladen worden. Probeer het later opnieuw.</p>}
+      {staff && <BalanceCard balance={staff.balance} />}
+
+      {staff && (
+        <section aria-labelledby="ziek-titel" className="space-y-3 rounded-lg border bg-card p-4">
+          <h2 id="ziek-titel" className="flex items-center gap-2 font-bold"><HeartPulse className="size-4 shrink-0" />Ziek</h2>
+          <Button type="button" variant="outline" className="h-11 w-full" onClick={() => { const today = brusselsDay(Date.now()); setSick({ from: today, to: today }); }}>Ziektebriefje doorgeven</Button>
+          {staff.requests.some((r) => r.type === "sick") && <RequestList requests={staff.requests.filter((r) => r.type === "sick").slice(0, 3)} only="sick" />}
+          <SickNoteDialog range={sick} onClose={() => setSick(null)} />
+        </section>
+      )}
+
       <nav aria-label="Mijn werk" className="space-y-2">
+        {staff && <Tile to="/mijn-kalender" icon={<CalendarRange className="size-5" />} title="Mijn kalender" text="Verlof aanvragen, je taken en activiteiten" />}
         {sections.tasks && (
           <Tile
             to="/kalender"

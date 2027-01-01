@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { incidentEndDate, incidentSchema, incidentToday } from "@/lib/tikklok/incident-rules";
+import { refreshHours } from "@/lib/tikklok/hours-queries";
 import { listIncidents, recordIncident, sendIncident } from "@/lib/tikklok/incidents.functions";
 
 type Person = { id: string; name: string };
@@ -62,7 +63,7 @@ export function IncidentsPanel({ employees, employee }: { employees: Person[]; e
   const [filter, setFilter] = useState("all");
   const [type, setType] = useState("all");
   const rows = useQuery({ queryKey: ["tikklok:incidents", employee?.id ?? "all"], queryFn: () => list({ data: employee ? { employee_id: employee.id } : {} }) });
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["tikklok:incidents"] }); qc.invalidateQueries({ queryKey: ["tikklok:employeeDossier"] }); qc.invalidateQueries({ queryKey: ["tikklok:employee-messages"] }); };
+  const refresh = () => { refreshHours(qc); qc.invalidateQueries({ queryKey: ["tikklok:incidents"] }); qc.invalidateQueries({ queryKey: ["tikklok:employeeDossier"] }); qc.invalidateQueries({ queryKey: ["tikklok:employee-messages"] }); };
   const sendM = useMutation({ mutationFn: (id: string) => send({ data: { id } }), onSuccess: () => { toast.success("Persoonlijke pop-up klaargezet voor de medewerker"); refresh(); }, onError: (e) => toast.error(e.message) });
   const visible = (rows.data ?? []).filter((r) => (filter === "all" || r.employee_id === filter) && (type === "all" || r.incident_type === type));
   return <section className="space-y-6">
@@ -84,5 +85,5 @@ export function IncidentsPanel({ employees, employee }: { employees: Person[]; e
 export function QuickIncidentButton({ employee }: { employee: Person }) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
-  return <><Button size="icon" variant="ghost" aria-label={`Vaststelling registreren voor ${employee.name}`} title="Te laat of ziekte registreren" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /></Button><Dialog open={open} onOpenChange={setOpen}><DialogContent><DialogHeader><DialogTitle>Vaststelling — {employee.name}</DialogTitle></DialogHeader><IncidentForm employees={[employee]} employee={employee} onSaved={() => { qc.invalidateQueries({ queryKey: ["tikklok:incidents"] }); qc.invalidateQueries({ queryKey: ["tikklok:employeeDossier"] }); qc.invalidateQueries({ queryKey: ["tikklok:employee-messages"] }); setOpen(false); }} /></DialogContent></Dialog></>;
+  return <><Button size="icon" variant="ghost" aria-label={`Vaststelling registreren voor ${employee.name}`} title="Te laat of ziekte registreren" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /></Button><Dialog open={open} onOpenChange={setOpen}><DialogContent><DialogHeader><DialogTitle>Vaststelling — {employee.name}</DialogTitle></DialogHeader><IncidentForm employees={[employee]} employee={employee} onSaved={() => { refreshHours(qc); qc.invalidateQueries({ queryKey: ["tikklok:incidents"] }); qc.invalidateQueries({ queryKey: ["tikklok:employeeDossier"] }); qc.invalidateQueries({ queryKey: ["tikklok:employee-messages"] }); setOpen(false); }} /></DialogContent></Dialog></>;
 }
