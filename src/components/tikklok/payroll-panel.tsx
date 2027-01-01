@@ -141,7 +141,7 @@ function PayrollOverview({ period, setPeriod }: { period: string; setPeriod: (v:
   const calcMut = useMutation({
     mutationFn: () => calc({ data: { period } }),
     onSuccess: (r) => {
-      toast.success(`Berekend voor ${r.calculated} medewerker(s)`);
+      toast.success(`Berekend voor ${r.calculated} medewerker(s)${r.keptPaid ? `. ${r.keptPaid} betaalde loonberekening(en) bleven ongewijzigd` : ""}`);
       qc.invalidateQueries({ queryKey: ["tikklok:payroll-runs", period] });
     },
     onError: (e: any) => toast.error(e.message ?? "Berekening mislukt"),

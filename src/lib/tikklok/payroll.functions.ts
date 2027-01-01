@@ -298,13 +298,9 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
       });
     }
 
-    if (rows.length > 0 && !data.preview) {
-      const { error: upErr } = await supabaseAdmin
-        .from("tk_payroll_runs")
-        .upsert(rows, { onConflict: "employee_id,period_month" });
-      if (upErr) throw new Error("Berekening opslaan mislukt");
-    }
-    return { calculated: rows.length, preview: data.preview ? rows : [] };
+    if (data.preview) return { calculated: rows.length, keptPaid: 0, preview: rows };
+    const { savePayrollRuns } = await import("./payroll-save.server");
+    return { ...(await savePayrollRuns(supabaseAdmin, firstDay, rows)), preview: [] };
   });
 
 export type PayrollRunRow = {

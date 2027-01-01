@@ -4,6 +4,7 @@ import migration from "../../drizzle/migrations/0267_tikklok_cutover_import_audi
 import proofMigration from "../../drizzle/migrations/0268_tikklok_cutover_final_proof_and_file_staging.sql?raw";
 import boundMigration from "../../drizzle/migrations/0270_tikklok_cutover_bound_proof_and_review.sql?raw";
 import exclusionMigration from "../../drizzle/migrations/0280_tikklok_cutover_clock_exclusion_and_authors.sql?raw";
+import correctionMigration from "../../drizzle/migrations/0281_tikklok_cutover_correction_proof_and_paid_payroll.sql?raw";
 import tables from "./fixtures/tikklok-tables.sql?raw";
 import { EXPORT_FORMAT, planCutover, planDigestInput, sha256Hex, sourceDigestInput } from "@/lib/tikklok/cutover-plan";
 import { REAL_COMMIT, cutoverFixture, emp, uuid } from "./cutover-fixture";
@@ -85,6 +86,7 @@ beforeAll(async () => {
   await db.exec(proofMigration);
   await db.exec(boundMigration);
   await db.exec(exclusionMigration);
+  await db.exec(correctionMigration);
   await db.exec("SELECT set_config('tk_import.writing','on',false)");
   for (const e of f.target["tk_employees"] ?? []) await db.query("INSERT INTO public.tk_employees(id,name,tenant_id) VALUES($1,$2,$3)", [e["id"], e["name"], HOME]);
   await db.query("INSERT INTO public.tk_employees(id,name,tenant_id) VALUES($1,'Ander bedrijf',$2)", [emp(8), OTHER]);
@@ -345,11 +347,15 @@ describe("beoordeelde verschillen", () => {
     await dryRun(H("2"));
     await expect(reconcile("tk_payroll_runs", [{ key: uuid(7001), set: { net: 1 } }], H("2"))).rejects.toThrow(/TKI_PAID/);
     const own = (f.target["tk_time_entries"] ?? []).filter((r) => r["employee_id"] === emp(1));
-    // Uren corrigeren vraagt een gecontroleerde export; een oefenbestand telt niet.
-    await expect(reconcile("tk_time_entries", [{ key: own[0]!["id"], set: { clock_out: own[1]!["clock_out"] } }], H("2"))).rejects.toThrow(/TKI_VERIFIED_EXPORT/);
-    await dryRun(H("2"), sourceHash, 0, 1, 0, finalProof({ complete: false }));
-    await expect(reconcile("tk_time_entries", [{ key: own[0]!["id"], set: { clock_out: own[1]!["clock_out"] } }], H("2"))).rejects.toThrow(/TKI_OVERLAP/);
-    await expect(reconcile("tk_time_entries", [{ key: own[0]!["id"], set: { clock_out: null } }], H("2"))).rejects.toThrow(/TKI_OPEN/);
+    // Uren corrigeren vraagt een geldig eindbewijs; een oefenbestand of onvolledige export telt niet.
+    await expect(reconcile("tk_time_entries", [{ key: own[0]!["id"], set: { clock_out: own[1]!["clock_out"] } }], H("2"))).rejects.toThrow(/TKI_PROOF_REQUIRED/);
+    await asServer();
+    const hash = (await call<Record<string, { hash: string }>>("SELECT public.tk_import_entry_hashes($1::uuid,$2::uuid[]) AS r", [ADMIN, [own[0]!["id"]]]))[String(own[0]!["id"])]!.hash;
+    for (const [clock_out, proof, why] of [[own[1]!["clock_out"], finalProof({ complete: false }), /TKI_PROOF_REQUIRED/], [own[1]!["clock_out"], finalProof(), /TKI_OVERLAP/], [null, finalProof(), /TKI_OPEN/], [new Date().toISOString(), finalProof(), /TKI_NOT_HISTORICAL/]] as const) {
+      const changes = [{ key: own[0]!["id"], hash, set: { clock_out } }];
+      await record(H("2"), sourceHash, 0, 1, 0, proof, { clockUpdates: changes });
+      await expect(reconcile("tk_time_entries", changes, H("2"))).rejects.toThrow(why);
+    }
     await expect(reconcile("tk_approved_devices", [{ key: uuid(1), set: { value: "x" } }], H("2"))).rejects.toThrow(/TKI_CATEGORY/);
     expect((await root("SELECT count(*) AS n FROM public.tk_import_runs WHERE kind='reconcile'"))[0]?.["n"]).toBe(1);
   }, TIMEOUT);

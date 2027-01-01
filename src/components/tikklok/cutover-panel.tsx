@@ -542,13 +542,13 @@ export function CutoverPanel() {
                   const count = (report.updateKeys ?? []).filter((u) => u.table === t).length, id = `update:${t}`;
                   return (
                     <li key={t} className="grid gap-2 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                      <span className="min-w-0"><strong>{label(t)} aanpassen</strong> · {count} {count === 1 ? "rij" : "rijen"}, alleen de gekozen velden</span>
+                      <span className="min-w-0"><strong>{label(t)} aanpassen</strong> · {count} {count === 1 ? "rij" : "rijen"}, alleen de gekozen velden{t === "tk_time_entries" && !proof?.final && <span role="status" className="mt-1 block">Uren corrigeren kan pas met een geldig eindbewijs: een volledige, finale export van de stilgezette oude tikklok.</span>}</span>
                       {confirming === id ? (
                         <span className="flex flex-wrap gap-2">
                           <Button size="sm" disabled={reconcile.isPending} onClick={() => reconcile.mutate(t)}>{reconcile.isPending ? "Bezig…" : `Ja, ${count} ${count === 1 ? "rij" : "rijen"} aanpassen`}</Button>
                           <Button size="sm" variant="outline" disabled={reconcile.isPending} onClick={() => setConfirming(null)}>Annuleren</Button>
                         </span>
-                      ) : <Button size="sm" variant="outline" disabled={!report.ready || stale || planned.length > 0 || reconcile.isPending} onClick={() => setConfirming(id)}>Aanpassen</Button>}
+                      ) : <Button size="sm" variant="outline" disabled={!report.ready || stale || planned.length > 0 || reconcile.isPending || (t === "tk_time_entries" && !proof?.final)} onClick={() => setConfirming(id)}>Aanpassen</Button>}
                     </li>
                   );
                 })}

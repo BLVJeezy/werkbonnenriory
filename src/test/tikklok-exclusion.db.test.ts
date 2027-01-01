@@ -5,11 +5,13 @@ import m2 from "../../drizzle/migrations/0268_tikklok_cutover_final_proof_and_fi
 import m3 from "../../drizzle/migrations/0269_tikklok_cutover_target_columns.sql?raw";
 import m4 from "../../drizzle/migrations/0270_tikklok_cutover_bound_proof_and_review.sql?raw";
 import m5 from "../../drizzle/migrations/0280_tikklok_cutover_clock_exclusion_and_authors.sql?raw";
+import m6 from "../../drizzle/migrations/0281_tikklok_cutover_correction_proof_and_paid_payroll.sql?raw";
 import tables from "./fixtures/tikklok-tables.sql?raw";
 import { applyCategory, buildCutover, excludeEntries, reconcileCategory, recordDryRun, verifiedAdmins, type CutoverDb } from "@/lib/tikklok/cutover.server";
 import { EXCLUDE_WORDS, type ReviewInput } from "@/lib/tikklok/cutover-plan";
 import type { Row } from "@/lib/tikklok/reconcile";
-import { singleCompanyEnvelope, type Envelope } from "./cutover-fixture";
+import { savePayrollRuns } from "@/lib/tikklok/payroll-save.server";
+import { reseal, singleCompanyEnvelope, type Envelope } from "./cutover-fixture";
 
 // De echte servercode op een losse testdatabank met twee bedrijven. Alle personen, uren en adressen zijn verzonnen.
 const HOME = "00000000-0000-4000-8000-000000000101", OTHER = "00000000-0000-4000-8000-000000000102";
@@ -29,7 +31,7 @@ const server = (tenant = HOME): CutoverDb => ({
   from: (table: string) => {
     const where = [`tenant_id='${tenant}'`]; let cols = "*", order: string[] = [];
     const run = async (tail = "") => { await pg.exec("RESET ROLE"); return { data: (await pg.query<{ j: Row }>(`SELECT to_jsonb(x) AS j FROM (SELECT ${cols} FROM public.${table} WHERE ${where.join(" AND ")} ${order.length ? `ORDER BY ${order.join(",")}` : ""} ${tail}) x`)).rows.map((r) => r.j), error: null }; };
-    const q = { select: (c: string) => { cols = c; return q; }, order: (c: string) => { order = [...order, c]; return q; }, range: (a: number, b: number) => run(`LIMIT ${b - a + 1} OFFSET ${a}`) };
+    const q = { select: (c: string) => { cols = c; return q; }, order: (c: string) => { order = [...order, c]; return q; }, range: (a: number, b: number) => run(`LIMIT ${b - a + 1} OFFSET ${a}`), eq: (c: string, v: string) => { where.push(`${c}='${v}'`); return q; }, limit: (n: number) => { order = order.map((c) => `${c} DESC`); return run(`LIMIT ${n}`); } };
     return q;
   },
   rpc: async (fn, args = {}) => {
@@ -91,7 +93,7 @@ beforeEach(async () => {
     CREATE FUNCTION public.tk_clock_allowed(p uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
     CREATE FUNCTION public.tk_set_clock_writer(p_writer text, p_confirmation text) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;
     CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(), bucket_id text, name text, metadata jsonb, created_at timestamptz DEFAULT now());`);
-  for (const m of [m1, m2, m3, m4, m5]) await pg.exec(m);
+  for (const m of [m1, m2, m3, m4, m5, m6]) await pg.exec(m);
   const put = async (table: string, rows: Row[], tenant = HOME) => { await root("SELECT 1"); await pg.exec("SELECT set_config('tk_import.writing','on',false)"); for (const r of rows) await pg.query(`INSERT INTO public.${table} SELECT * FROM jsonb_populate_record(NULL::public.${table}, $1::jsonb)`, [JSON.stringify({ pin: "x", ...r, tenant_id: tenant })]); };
   await put("tk_employees", env.tables["employees"]!); await put("tk_employees", [{ ...env.tables["employees"]![0]!, id: FOREIGN, name: "Ander bedrijf" }], OTHER);
   for (const t of ["company_settings", "payroll_settings", "calendar_settings", "time_entries", "time_entry_requests"]) await put(`tk_${t}`, (env.tables[t] ?? []).map((r) => ("reviewed_by" in r ? { ...r, reviewed_by: null } : r)));
@@ -143,6 +145,7 @@ describe("een foutieve registratie die alleen hier staat uitsluiten", () => {
   }, TIMEOUT);
 
   it.each<[string, (e: Envelope) => void]>([
+    ["een voorlopige export", (e) => { e.meta["kind"] = "rehearsal"; }],
     ["een onvolledige export", (e) => { e.meta["complete"] = false; }],
     ["een onbekende versie", (e) => { e.meta["source_commit"] = "unknown"; }],
     ["open punten in de bron", (e) => { e.meta["blockers"] = [{ type: "x" }]; }],
@@ -151,8 +154,9 @@ describe("een foutieve registratie die alleen hier staat uitsluiten", () => {
   ])("weigert met %s", async (_name, change) => {
     change(env);
     const input = await confirmed({ exclusions: await pick([WRONG1]) });
-    const { done } = await dry(input);
+    const { built, done } = await dry(input);
     expect(done.proof.final).toBe(false);
+    expect((await server().rpc("tk_import_exclude", { p_actor: ADMIN, p_rows: built.plan.exclusions, p_source_hash: built.sourceHash, p_plan_hash: built.planHash, p_confirmation: EXCLUDE_WORDS })).error?.message).toMatch(/TKI_PROOF_REQUIRED/);
     await expect(exclude(input, done.planHash)).rejects.toThrow(/geldig eindbewijs/);
     expect(await ids()).toContain(WRONG1);
   }, TIMEOUT);
@@ -212,6 +216,101 @@ describe("een tijdcorrectie uit de bron", () => {
     expect((await root("SELECT approved_entry_id FROM public.tk_time_entry_requests WHERE id='21000000-0000-4000-8000-0000000000f2'"))[0]).toEqual({ approved_entry_id: SHARED });
     await rollback(result.runId);
     expect(await whole(SHARED)).toEqual(old);
+  }, TIMEOUT);
+});
+
+describe("een tijdcorrectie vraagt hetzelfde bewijs als uitsluiten", () => {
+  const KEY = `tk_time_entries:${SHARED}`, PAID_DEC = "19000000-0000-4000-8000-0000000000f2";
+  const logged = async () => (await root("SELECT count(*)::int AS n FROM public.tk_import_runs WHERE kind IN ('reconcile','exclude','apply')"))[0]!["n"];
+  /** De rij wijkt hier af, in een al betaalde maand. */
+  const prepare = async () => {
+    await root(`UPDATE public.tk_time_entries SET clock_in='2026-12-22T08:00:00Z', clock_out='2026-12-23T20:00:00Z' WHERE id='${SHARED}'`);
+    await root(`INSERT INTO public.tk_payroll_runs SELECT * FROM jsonb_populate_record(NULL::public.tk_payroll_runs, (SELECT to_jsonb(x) || '{"id":"${PAID_DEC}","period_month":"2026-12-01","paid_at":"2026-12-31T08:00:00Z"}' FROM public.tk_payroll_runs x WHERE id='${PAID}'))`);
+    return { row: await whole(SHARED), wages: await paid() };
+  };
+  const choose = async () => confirmed({ reviews: [{ key: KEY, digest: (await build(base())).digests.differing[KEY]!, columns: ["clock_in", "clock_out"] }] });
+  const direct = (built: Awaited<ReturnType<typeof build>>, changes: unknown = built.clockUpdates) => server().rpc("tk_import_reconcile", { p_actor: ADMIN, p_category: "tk_time_entries", p_changes: changes, p_source_hash: built.sourceHash, p_plan_hash: built.planHash }).then((r) => r.error?.message ?? "gelukt");
+  const later = async (sql: string) => { await pg.exec("RESET ROLE; ALTER TABLE public.tk_import_runs DISABLE TRIGGER USER"); await root(sql); await pg.exec("RESET ROLE; ALTER TABLE public.tk_import_runs ENABLE TRIGGER USER"); };
+
+  it.each<[string, (e: Envelope) => void, boolean]>([
+    ["een voorlopige export in hetzelfde formaat", (e) => { e.meta["kind"] = "rehearsal"; }, true],
+    ["een onvolledige export", (e) => { e.meta["complete"] = false; }, true],
+    ["open punten in de bron", (e) => { e.meta["blockers"] = [{ type: "x" }]; }, true],
+    ["geen stilzettijdstip", (e) => { e.meta["frozen_at"] = null; }, true],
+    ["een export ouder dan 12 uur", (e) => { e.meta["exported_at"] = ago(13 * 60); e.meta["frozen_at"] = ago(14 * 60); }, true],
+    ["een niet bevestigde bron", () => undefined, false],
+  ])("weigert met %s, in de server en in de databank; rij en betaald loon blijven gelijk", async (_name, change, sourceConfirmed) => {
+    const before = await prepare();
+    change(env);
+    const input = await choose(), built = await buildCutover(server(), ADMIN, env, input, { sourceConfirmed }), done = await recordDryRun(server(), ADMIN, built);
+    expect(done.report.blockers).toEqual([]);
+    expect(done.proof.format).toBe("tikklok-cutover-export/1");
+    expect(done.proof.final).toBe(false);
+    await expect(reconcileCategory(server(), ADMIN, built, done.planHash, "tk_time_entries")).rejects.toThrow(/geldig eindbewijs/);
+    expect(await direct(built)).toMatch(/TKI_PROOF_REQUIRED/);
+    expect({ row: await whole(SHARED), wages: await paid() }).toEqual(before);
+    expect(await logged()).toBe(0);
+  }, TIMEOUT);
+
+  it("een bewijs dat intussen verouderde telt niet meer, ook niet voor uitsluiten", async () => {
+    const before = await prepare(), input = await choose(), { built, done } = await dry(input);
+    expect(done.proof.final).toBe(true);
+    for (const [sql, undo] of [
+      ["created_at = created_at - interval '6 hours 1 minute'", "created_at = created_at + interval '6 hours 1 minute'"],
+      ["source_exported_at = source_exported_at - interval '12 hours', source_frozen_at = source_frozen_at - interval '12 hours'", "source_exported_at = source_exported_at + interval '12 hours', source_frozen_at = source_frozen_at + interval '12 hours'"],
+      ["source_confirmed = false", "source_confirmed = true"], ["proof_final = false", "proof_final = true"],
+    ] as const) {
+      await later(`UPDATE public.tk_import_runs SET ${sql} WHERE id='${done.runId}'`);
+      await expect(reconcileCategory(server(), ADMIN, built, done.planHash, "tk_time_entries")).rejects.toThrow(/geldig eindbewijs/);
+      expect(await direct(built)).toMatch(/TKI_PROOF_REQUIRED/);
+      await later(`UPDATE public.tk_import_runs SET ${undo} WHERE id='${done.runId}'`);
+    }
+    expect({ row: await whole(SHARED), wages: await paid() }).toEqual(before);
+    const gone = await confirmed({ exclusions: await pick([WRONG1]), reviews: input.reviews }), second = await dry(gone);
+    await later(`UPDATE public.tk_import_runs SET created_at = created_at - interval '6 hours 1 minute'`);
+    await expect(exclude(gone, second.done.planHash)).rejects.toThrow(/geldig eindbewijs/);
+    expect((await server().rpc("tk_import_exclude", { p_actor: ADMIN, p_rows: second.built.plan.exclusions, p_source_hash: second.built.sourceHash, p_plan_hash: second.built.planHash, p_confirmation: EXCLUDE_WORDS })).error?.message).toMatch(/TKI_PROOF_REQUIRED/);
+    expect(await ids()).toContain(WRONG1);
+    expect(await logged()).toBe(0);
+  }, TIMEOUT);
+
+  it("aanvaardt alleen exact de rij, de waarden, de bron en de stand uit de proefrun", async () => {
+    const before = await prepare(), { built } = await dry(await choose()), [one] = built.clockUpdates;
+    expect(one!.hash).toMatch(/^[0-9a-f]{64}$/);
+    for (const changes of [[{ ...one, hash: "b".repeat(64) }], [{ key: one!.key, set: one!.set }], [{ ...one, key: KEEP }], [{ ...one, set: { ...one!.set, clock_out: "2026-12-22T09:00:00Z" } }], [one, one]]) expect(await direct(built, changes)).toMatch(/TKI_CORRECTION_SET/);
+    expect(await direct({ ...built, sourceHash: "c".repeat(64) })).toMatch(/TKI_NO_DRY_RUN/);
+    expect({ row: await whole(SHARED), wages: await paid() }).toEqual(before);
+    await root(`UPDATE public.tk_time_entries SET created_at = created_at + interval '1 second' WHERE id='${SHARED}'`);
+    expect(await direct(built)).toMatch(/TKI_TARGET_CHANGED/);
+    expect(await logged()).toBe(0);
+  }, TIMEOUT);
+
+  it("correctie, aanvulling uit de bron en uitsluiting in een betaalde maand laten de betaalde berekening exact staan", async () => {
+    await prepare();
+    const LATE = "20000000-0000-4000-8000-0000000000f9";
+    env.tables["time_entries"]!.push({ id: LATE, employee_id: E1, clock_in: "2026-10-20T07:00:00+00:00", clock_out: "2026-10-20T15:00:00+00:00", created_at: "2026-10-20T07:00:00+00:00" });
+    await reseal(env);
+    const wages = await paid(), reviews = (await choose()).reviews;
+    const first = await confirmed({ reviews, exclusions: await pick([WRONG1]) });
+    await exclude(first, (await dry(first)).done.planHash);
+    const second = await confirmed({ reviews }), fix = await dry(second);
+    await reconcileCategory(server(), ADMIN, fix.built, fix.done.planHash, "tk_time_entries");
+    const third = await confirmed({}), add = await dry(third);
+    expect(await applyCategory(server(), ADMIN, add.built, add.done.planHash, "tk_time_entries")).toMatchObject({ written: 1 });
+    expect(await ids()).toContain(LATE);
+    expect(await ids()).not.toContain(WRONG1);
+    expect(await paid()).toEqual(wages);
+  }, TIMEOUT);
+
+  it("een maand opnieuw berekenen slaat betaalde lonen over, en de databank weigert het ook rechtstreeks", async () => {
+    const wages = await paid(), saved: unknown[] = [];
+    const db = { from: () => { const q = { select: () => q, eq: () => q, not: async () => ({ data: [{ employee_id: E1 }], error: null }), upsert: async (rows: unknown[]) => { saved.push(...rows); return { error: null }; } }; return q; } };
+    expect(await savePayrollRuns(db, "2026-10-01", [{ employee_id: E1 }, { employee_id: E2 }])).toEqual({ calculated: 1, keptPaid: 1 });
+    expect(saved).toEqual([{ employee_id: E2 }]);
+    await expect(pg.query(`UPDATE public.tk_payroll_runs SET net = net + 1 WHERE id='${PAID}'`)).rejects.toThrow(/TK_PAYROLL_PAID/);
+    expect(await paid()).toEqual(wages);
+    await pg.query(`UPDATE public.tk_payroll_runs SET paid_at = NULL WHERE id='${PAID}'`); // betaling uitdrukkelijk ongedaan maken
+    await pg.query(`UPDATE public.tk_payroll_runs SET net = net + 1 WHERE id='${PAID}'`);
   }, TIMEOUT);
 });
 
