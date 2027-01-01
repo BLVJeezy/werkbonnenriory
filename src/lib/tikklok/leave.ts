@@ -77,3 +77,12 @@ export function provisionalReasons(warnings: Pick<ReportWarning, "code" | "days"
   }
   return [...byText].map(([text, days]) => ({ text, days: [...days].sort() }));
 }
+
+type NoteLink = { file_sha256: string; created_at: string };
+/** Belgische dag waarop het laatste nieuwe briefje na de loonbetaling binnenkwam. Een bestand dat er toen al was, telt niet als nieuw. */
+export function lateNoteDate(notes: NoteLink[], allOfEmployee: NoteLink[], paidAt: string): string | null {
+  const paid = Date.parse(paidAt);
+  const known = new Set(allOfEmployee.filter((n) => Date.parse(n.created_at) <= paid).map((n) => n.file_sha256));
+  const fresh = notes.filter((n) => Date.parse(n.created_at) > paid && !known.has(n.file_sha256)).map((n) => Date.parse(n.created_at));
+  return fresh.length ? new Date(Math.max(...fresh)).toLocaleDateString("sv-SE", { timeZone: "Europe/Brussels" }) : null;
+}

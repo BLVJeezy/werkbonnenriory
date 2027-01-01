@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import migration from "../../drizzle/migrations/0283_sick_notes_and_leave_flow.sql?raw";
 import zonderBriefje from "../../drizzle/migrations/0284_sick_report_without_note.sql?raw";
+import { lateNoteDate } from "@/lib/tikklok/leave";
 import tables from "./fixtures/tikklok-tables.sql?raw";
 
 // De echte databankregels op een losse testdatabank met twee bedrijven. Alle personen en briefjes zijn verzonnen.
@@ -98,6 +99,23 @@ describe("ziek melden zonder briefje", () => {
     await report(2, "2027-02-01", "2027-02-02"); await review(2, "reject");
     await expect(report(2, "2027-02-01", "2027-02-02")).rejects.toThrow("TKL_CONFLICT");
     expect(await report(3, "2027-02-01", "2027-02-02")).toMatchObject({ id: uid(3), stored: true });
+  });
+  it("attest van 2 februari na loonbetaling op 1 februari: één keer bewaard bij de goedgekeurde melding van 6 januari, loon en ziektedag ongewijzigd", async () => {
+    const at = (sql: string) => pg.exec(`ALTER TABLE public.tk_leave_request_documents DISABLE TRIGGER USER; ${sql}; ALTER TABLE public.tk_leave_request_documents ENABLE TRIGGER USER`);
+    const links = () => q<{ file_sha256: string; created_at: string }>("SELECT file_sha256, to_json(created_at)#>>'{}' AS created_at FROM public.tk_leave_request_documents");
+    await report(1, "2027-01-06", "2027-01-06"); await review(1);
+    await at(`UPDATE public.tk_leave_requests SET created_at='2027-01-06T08:00Z', reviewed_at='2027-01-07T08:00Z';
+      INSERT INTO public.tk_payroll_runs(employee_id,period_month,status,gross,paid_at,tenant_id) VALUES ('${E1}','2027-01-01','employee',1000,'2027-02-01T12:00Z','${HOME}')`);
+    const before = [await q("SELECT * FROM public.tk_payroll_runs"), await q("SELECT * FROM public.tk_leave_requests"), await absences()];
+    expect(await sick(2, "2027-01-06", "2027-01-06")).toMatchObject({ id: uid(1), status: "approved", stored: true });
+    await at("UPDATE public.tk_leave_request_documents SET created_at='2027-02-02T08:00Z'");
+    expect(lateNoteDate(await links(), await links(), "2027-02-01T12:00:00+00:00")).toBe("2027-02-02");
+    expect(await sick(3, "2027-01-06", "2027-01-06", 2)).toMatchObject({ id: uid(1), stored: false });
+    expect([(await links()).length, await count("tk_employee_documents"), await count("tk_leave_requests")]).toEqual([1, 1, 1]);
+    expect([await q("SELECT * FROM public.tk_payroll_runs"), await q("SELECT * FROM public.tk_leave_requests"), await absences()]).toEqual(before);
+    expect(await as(TECH, HOME, "SELECT * FROM public.tk_leave_request_documents")).toEqual([]);
+    expect(await as(OTHER_ADMIN, OTHER, "SELECT * FROM public.tk_leave_request_documents")).toEqual([]);
+    expect(await as(ADMIN, HOME, "SELECT * FROM public.tk_leave_request_documents")).toHaveLength(1);
   });
   it("meldt gewerkte uren en betaald loon, en wijzigt het betaalde loon niet", async () => {
     await pg.exec(`INSERT INTO public.tk_time_entries(employee_id,clock_in,clock_out,tenant_id) VALUES ('${E1}','2026-12-31T07:00Z','2026-12-31T09:00Z','${HOME}');

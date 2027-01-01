@@ -18,7 +18,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: new Pro
 import { buildOvertime } from "./hr.functions";
 import { getMonthReport, getClockWarnings } from "./month-report.functions";
 import { loadMonthReport } from "./month-report.server";
-import { addOvertimeAdjustment, deleteOvertimeAdjustment, getAdminOvertime, getOvertimeShortfalls, getReport, recoverOvertime, reviewLeaveRequest } from "./admin.functions";
+import { addOvertimeAdjustment, deleteOvertimeAdjustment, getAdminOvertime, getOvertimeShortfalls, getReport, getSickNoteAlerts, recoverOvertime, reviewLeaveRequest } from "./admin.functions";
 import { calculatePayrollMonth, markPayrollPaid } from "./payroll.functions";
 import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { buildMonthReport } from "./month-report";
@@ -385,5 +385,51 @@ describe("maandtotalen en rooster op de ingangsdatum", () => {
     const r = buildMonthReport(input({ balance: { balanceMinutes: 10, overtimeMinutes: 10, recoveredMinutes: 0, paidMinutes: 0, suspect } }));
     expect(r.provisional).toBe(true);
     expect(r.warnings[0]!.text).toContain("buiten deze maand");
+  });
+});
+
+describe("attest dat na de loonbetaling binnenkomt", () => {
+  const sick = (id: string, over = {}) => ({ id, tenant_id: HOME, employee_id: P1, employees: { name: "Test Een" }, request_type: "sick", starts_on: "2027-01-06", ends_on: "2027-01-06", status: "approved", reviewed_at: "2027-01-07T09:00:00Z", ...over });
+  const note = (request_id: string, created_at: string, sha = "a", over = {}) => ({ request_id, document_id: `${request_id}-${sha}-${created_at}`, employee_id: P1, tenant_id: HOME, file_sha256: sha, created_at, ...over });
+  const paid = (over = {}) => ({ id: "loon", tenant_id: HOME, employee_id: P1, period_month: "2027-01-01", gross: 1000, paid_at: "2027-02-01T12:00:00Z", ...over });
+  const alerts = (period: string, user?: string) => call(getSickNoteAlerts, { period }, user);
+  const start = (notes: unknown[], request = {}, run = {}) => seed({ tk_leave_requests: [sick("z", request)], tk_leave_request_documents: notes as never, tk_payroll_runs: [paid(run)] });
+
+  it("meldt een attest van 2 februari apart bij de betaalde maand januari én bij februari, zonder iets te wijzigen", async () => {
+    start([]);
+    expect(await alerts("2027-01")).toMatchObject([{ hasNote: false, afterPayment: false, lateNote: null }]);
+    expect(await alerts("2027-02")).toEqual([]);
+    db.tables["tk_leave_request_documents"]!.push(note("z", "2027-02-02T08:00:00Z"));
+    for (const period of ["2027-01", "2027-02"]) expect(await alerts(period)).toMatchObject([{ id: "z", month: "2027-01", from: "2027-01-06", to: "2027-01-06", hasNote: true, pending: false, paid: true, afterPayment: false, lateNote: "2027-02-02" }]);
+    expect(await alerts("2027-03")).toEqual([]);
+    expect(Object.keys((await alerts("2027-01"))[0]).sort()).toEqual(["afterPayment", "from", "hasNote", "id", "lateNote", "month", "name", "paid", "pending", "plannedDays", "to"]);
+    expect(db.writes).toEqual([]);
+  });
+  it("meldt niets bij een attest van vóór de betaling, een onbetaalde maand of een bestand dat er al was", async () => {
+    start([note("z", "2027-01-20T08:00:00Z")]);
+    expect((await alerts("2027-01"))[0].lateNote).toBeNull();
+    start([note("z", "2027-02-02T08:00:00Z")], {}, { paid_at: null });
+    expect((await alerts("2027-01"))[0]).toMatchObject({ paid: false, lateNote: null });
+    start([note("eerder", "2027-01-08T08:00:00Z"), note("z", "2027-02-02T08:00:00Z")]);
+    expect((await alerts("2027-01"))[0].lateNote).toBeNull();
+    // Een echt ander attest naast het oude telt wel.
+    db.tables["tk_leave_request_documents"]!.push(note("z", "2027-02-03T23:30:00Z", "b"));
+    expect((await alerts("2027-01"))[0].lateNote).toBe("2027-02-04");
+  });
+  it("behoudt de melding voor een beoordeling na de betaling", async () => {
+    start([], { reviewed_at: "2027-02-03T09:00:00Z" });
+    expect((await alerts("2027-01"))[0]).toMatchObject({ afterPayment: true, lateNote: null });
+    start([note("z", "2027-02-02T08:00:00Z")], { status: "pending", reviewed_at: null });
+    expect((await alerts("2027-01"))[0]).toMatchObject({ pending: true, afterPayment: true, lateNote: "2027-02-02" });
+  });
+  it("kijkt per betaalde maand en mengt geen andere medewerker of ander bedrijf", async () => {
+    start([note("z", "2027-02-02T08:00:00Z")], { starts_on: "2026-12-30" });
+    db.tables["tk_payroll_runs"]!.push(paid({ id: "dec", period_month: "2026-12-01", paid_at: "2026-12-31T12:00:00Z" }), paid({ id: "collega", employee_id: C1, paid_at: "2027-01-01T00:00:00Z" }));
+    expect((await alerts("2027-02")).map((r: any) => [r.month, r.from, r.to])).toEqual([["2026-12", "2026-12-30", "2026-12-31"], ["2027-01", "2027-01-01", "2027-01-06"]]);
+    db.tables["tk_leave_requests"]!.push(sick("ander", { tenant_id: OTHER, employee_id: P2, employees: { name: "Ander Bedrijf" } }));
+    db.tables["tk_leave_request_documents"]!.push(note("ander", "2027-02-02T08:00:00Z", "c", { tenant_id: OTHER, employee_id: P2 }));
+    for (const period of ["2027-01", "2027-02"]) expect(JSON.stringify(await alerts(period))).not.toMatch(/Ander|"ander"/);
+    await expect(alerts("2027-01", "ploeg")).rejects.toThrow();
+    expect((getSickNoteAlerts as any).list).toContain(requireHomeTenant);
   });
 });

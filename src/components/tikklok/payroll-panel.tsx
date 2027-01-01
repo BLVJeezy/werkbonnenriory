@@ -128,12 +128,13 @@ function SickNoteAlert({ period }: { period: string }) {
   const open = rows.filter((r) => r.pending).length;
   const nl = (d: string) => d.split("-").reverse().join("/");
   return (
-    <Card role="region" aria-label="Ziekte in deze loonmaand" className={`p-4 ${open ? "border-warning bg-warning/15" : ""}`}>
+    <Card role="region" aria-label="Ziekte in deze loonmaand" className={`p-4 ${open || rows.some((r) => r.lateNote) ? "border-warning bg-warning/15" : ""}`}>
       <h3 className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4 shrink-0" aria-hidden /> {open ? `${open} ${open === 1 ? "ziekteperiode" : "ziekteperiodes"} nog te verwerken` : "Ziekte in deze loonmaand"}</h3>
       <ul className="mt-2 divide-y text-sm">
         {rows.map((r) => (
-          <li key={r.id} className="py-1.5">
+          <li key={`${r.id}-${r.month}`} className="py-1.5">
             <strong>{r.name}</strong> · {r.from === r.to ? nl(r.from) : `${nl(r.from)} t/m ${nl(r.to)}`} {r.plannedDays != null && ` · ${r.plannedDays} geplande ${r.plannedDays === 1 ? "werkdag" : "werkdagen"}`} · {r.pending ? "nog te beoordelen bij Aanvragen" : "ziekte geregistreerd"}{!r.hasNote && " · nog geen briefje"}
+            {r.lateNote && <span className="mt-1 block"><span className="mr-1 inline-block rounded border border-warning bg-warning/20 px-1.5 py-0.5 text-xs font-bold text-foreground">Attest nagekomen</span>op {nl(r.lateNote)}, na de loonbetaling van {r.month.split("-").reverse().join("/")}.{!r.afterPayment && " Het betaalde loon wijzigt niet: verwerk een verschil zelf."}</span>}
             {r.afterPayment && <span className="block">Het loon van deze maand is al betaald en wijzigt niet: verwerk een verschil zelf.</span>}
           </li>
         ))}

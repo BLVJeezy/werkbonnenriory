@@ -33,8 +33,8 @@ export function MigrationPanel({ employees }: { employees: { id: string; name: s
   return <div className="space-y-8">
     <section className="border-b pb-6">
       <h2 className="text-xl font-bold">Tikklokoverdracht</h2>
-      <p className="mt-2 text-sm text-muted-foreground">De oude tikklok blijft actief. Export van 8 november 2026: 369 regels overgenomen en vergeleken.</p>
-      <Button asChild variant="outline" className="mt-4"><a href="https://tikklokriory.lovable.app/admin" target="_blank" rel="noopener noreferrer"><ExternalLink /> Oude tikklok</a></Button>
+      <p className="mt-2 text-sm text-muted-foreground">Historische overdrachtscontroles en exportgegevens. De oude tikklok is uitsluitend een alleen-lezen archief; gebruik het geïntegreerde beheer voor medewerkers en uren.</p>
+      <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold">Beheerdersarchief en audit</summary><p className="mt-2 text-sm text-muted-foreground">Alleen voor historische controle en export. De oude tikklok niet opnieuw activeren.</p><Button asChild variant="outline" className="mt-3"><a href="https://tikklokriory.lovable.app/admin" target="_blank" rel="noopener noreferrer"><ExternalLink /> Alleen-lezen archief openen</a></Button></details>
     </section>
     <section>
       <h3 className="flex items-center gap-2 font-semibold"><Check className="h-4 w-4" /> Overgenomen gegevens</h3>
@@ -60,7 +60,7 @@ export function MigrationPanel({ employees }: { employees: { id: string; name: s
       <p className="mt-2 text-sm text-muted-foreground">Verjaardagsmails: bronplanning dagelijks 06:30 UTC. Maandrapporten: eerste dag van de maand; oorspronkelijke planning nog te bevestigen.</p>
     </section>
     <section className="border-t pt-6">
-      <h3 className="flex items-center gap-2 font-semibold"><Clock className="h-4 w-4" /> Nog nodig vóór omschakeling</h3>
+      <h3 className="flex items-center gap-2 font-semibold"><Clock className="h-4 w-4" /> Historische controlelijst vóór omschakeling</h3>
       <ul className="mt-3 list-disc space-y-2 pl-5 text-sm">
         <li>Bestandsinventaris en eventuele privébestanden uit de oude tikklok.</li>
         <li>Bronbeheerders met oorspronkelijk gebruikersnummer en e-mailadres.</li>

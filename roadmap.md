@@ -1,9 +1,10 @@
-# Mijn werk: alles van de oude tikklok zonder code (gevraagd 1 jan 2027)
+# Medewerkers — integrated Tikklok source-only fix (1 Jan 2027)
 
-- [x] In de draft: gebouwd op de huidige app (50af79b8) en getest met verzonnen gegevens.
-- [x] In de draft: ziek melden zonder briefje, vergeten uren aanvragen, berichten bevestigen, dossier en documenten, contract tekenen en loonberekeningen in de eigen login.
-- [ ] Verzonnen testgegevens in de draft opruimen, alleen op exacte kenmerken en per instelling teruggezet — wacht op goedkeuring; de draftdata gaat nooit mee naar de app.
-- [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar.
+- [x] Replace the legacy iframe with the existing protected TikklokAdmin; retain the /tikklok-beheer entry point and native management tabs.
+- [x] Keep the read-only legacy link only in an explicitly archival admin migration context; preserve export/audit code.
+- [x] Desktop (1280×1800) and mobile (390×844): both routes and the Medewerkers menu open native tabs; archive link remains collapsed in Overdracht. Crew, marketing and employee fixtures cannot mount Tikklok administration. No iframe, legacy request, second sign-in or runtime/network errors.
+- [x] 15 targeted tests passed; platform build/typecheck log reports build OK. Fixture-only: no accounts or database rows created.
+- No database, policy, account, payroll, main-project, acceptance or publishing changes.
 
 # Tikklok-overstap 1 januari 2027 (gevraagd 23 dec 2026) — docs/tikklok-cutover-2027.md
 
@@ -16,6 +17,14 @@
 - [x] In de draft (1 jan): foutieve registratie per rij uitsluiten met reden en archief, tijdcorrectie met volledige vorige rij, auteur koppelen aan bevestigde beheerder (migratie 0280); getest met verzonnen gegevens, twee bedrijven.
 - [ ] De twee goedgekeurde foutieve lange registraties hier uitsluiten — wacht op aanvaarden, publiceren en een geldige finale export van de bron (wordt daar apart hersteld).
 - [ ] Verse export, proefrun, 3 overlappende + 1 open registratie oplossen in de oude tikklok, overnemen, overschakelen — door de beheerder op de dag zelf.
+
+# Mijn werk: alles van de oude tikklok zonder code (gevraagd 1 jan 2027)
+
+- [x] In de draft: gebouwd op de huidige app (50af79b8) en getest met verzonnen gegevens.
+- [x] In de draft: ziek melden zonder briefje, vergeten uren aanvragen, berichten bevestigen, dossier en documenten, contract tekenen en loonberekeningen in de eigen login.
+- [x] In de draft: menukeuze Medewerkers van de hoofdversie (4765f1fc) overgenomen; attest dat na de loonbetaling binnenkomt is apart zichtbaar bij Loon.
+- [ ] Verzonnen testgegevens in de draft opruimen, alleen op exacte kenmerken en per instelling teruggezet — wacht op goedkeuring; de draftdata gaat nooit mee naar de app.
+- [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar.
 
 # Tikklok volledig uitrollen (gevraagd 15 dec 2026) — docs/time-keeper-integration.md
 

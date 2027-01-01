@@ -14,9 +14,9 @@ import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import type { Tables } from "@/integrations/supabase/types";
 import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
 import { recordHoursChange } from "@/lib/tikklok/hours-history";
-import { shiftMonth } from "@/lib/employee-portal";
+import { brusselsMidnight, shiftMonth } from "@/lib/employee-portal";
 import { addDays } from "@/lib/tikklok/overtime-rules";
-import { conflictTexts, leaveError, type LeaveConflicts } from "@/lib/tikklok/leave";
+import { conflictTexts, lateNoteDate, leaveError, type LeaveConflicts } from "@/lib/tikklok/leave";
 
 async function ensureAdmin(client: AuthClient, userId: string) {
   await assertAccountAdmin(client, userId);
@@ -717,22 +717,42 @@ export const getSickNoteAlerts = createServerFn({ method: "POST" })
     await ensureAdmin(context.supabase, context.userId);
     const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
     const first = `${data.period}-01`, next = `${shiftMonth(data.period, 1)}-01`;
-    const [rows, paid] = await Promise.all([
-      fetchAll<any>((a, b) => db.from("tk_leave_requests").select("id, employee_id, starts_on, ends_on, status, reviewed_at, employees:tk_employees!inner(name)").eq("request_type", "sick").in("status", ["pending", "approved"]).lt("starts_on", next).gte("ends_on", first).order("starts_on").order("id").range(a, b) as never),
-      fetchAll<{ employee_id: string; paid_at: string }>((a, b) => db.from("tk_payroll_runs").select("employee_id, paid_at").eq("period_month", first).not("paid_at", "is", null).order("employee_id").range(a, b) as never),
-    ]).catch(() => { throw new Error("Ziektebriefjes konden niet worden geladen"); });
-    const ids = rows.map((r) => String(r.id));
-    const files = ids.length ? await db.from("tk_leave_request_documents").select("request_id").in("request_id", ids) : { data: [], error: null };
-    if (files.error) throw new Error("Ziektebriefjes konden niet worden geladen");
-    const planned = await (await import("@/lib/tikklok/leave.server")).plannedWork(db, rows.map((r) => r.employee_id));
-    return rows.map((r) => {
-      const from = String(r.starts_on < first ? first : r.starts_on), to = String(r.ends_on >= next ? addDays(next, -1) : r.ends_on);
-      const paidAt = paid.find((p) => p.employee_id === r.employee_id)?.paid_at ?? null;
+    const requests = () => db.from("tk_leave_requests").select("id, employee_id, starts_on, ends_on, status, reviewed_at, employees:tk_employees!inner(name)").eq("request_type", "sick").in("status", ["pending", "approved"]).lt("starts_on", next);
+    const load = async () => {
+      const [current, received] = await Promise.all([
+        fetchAll<any>((a, b) => requests().gte("ends_on", first).order("starts_on").order("id").range(a, b) as never),
+        // Briefjes die in deze maand binnenkwamen, ook voor een eerdere maand: een nagekomen attest mag niet onopgemerkt blijven.
+        fetchAll<{ request_id: string }>((a, b) => db.from("tk_leave_request_documents").select("request_id, document_id").gte("created_at", brusselsMidnight(first)).lt("created_at", brusselsMidnight(next)).order("document_id").range(a, b) as never),
+      ]);
+      const earlierIds = [...new Set(received.map((f) => f.request_id))].filter((id) => !current.some((r) => r.id === id));
+      const earlier = earlierIds.length ? await fetchAll<any>((a, b) => requests().in("id", earlierIds).lt("ends_on", first).order("starts_on").order("id").range(a, b) as never) : [];
+      const people = [...new Set([...earlier, ...current].map((r) => String(r.employee_id)))];
+      if (!people.length) return { current, earlier, files: [], paid: [] };
+      const [files, paid] = await Promise.all([
+        fetchAll<{ request_id: string; employee_id: string; file_sha256: string; created_at: string }>((a, b) => db.from("tk_leave_request_documents").select("request_id, document_id, employee_id, file_sha256, created_at").in("employee_id", people).order("document_id").range(a, b) as never),
+        fetchAll<{ employee_id: string; period_month: string; paid_at: string }>((a, b) => db.from("tk_payroll_runs").select("employee_id, period_month, paid_at").in("employee_id", people).not("paid_at", "is", null).order("employee_id").order("period_month").range(a, b) as never),
+      ]);
+      return { current, earlier, files, paid };
+    };
+    const { current, earlier, files, paid } = await load().catch(() => { throw new Error("Ziektebriefjes konden niet worden geladen"); });
+    const planned = await (await import("@/lib/tikklok/leave.server")).plannedWork(db, [...earlier, ...current].map((r) => r.employee_id));
+    const alert = (r: any, month: string) => {
+      const start = `${month}-01`, end = `${shiftMonth(month, 1)}-01`;
+      const from = String(r.starts_on < start ? start : r.starts_on), to = String(r.ends_on >= end ? addDays(end, -1) : r.ends_on);
+      const paidAt = paid.find((p) => p.employee_id === r.employee_id && String(p.period_month).slice(0, 7) === month)?.paid_at ?? null;
+      const own = files.filter((f) => f.request_id === r.id);
       return {
-        id: String(r.id), name: String(r.employees?.name ?? "Onbekend"), from, to, hasNote: (files.data ?? []).some((f) => f.request_id === r.id), plannedDays: planned(r.employee_id, from, to)?.length ?? null,
+        id: String(r.id), month, name: String(r.employees?.name ?? "Onbekend"), from, to, hasNote: own.length > 0, plannedDays: planned(r.employee_id, from, to)?.length ?? null,
         pending: r.status === "pending", paid: paidAt != null, afterPayment: paidAt != null && (r.status === "pending" || String(r.reviewed_at) > paidAt),
+        lateNote: paidAt == null ? null : lateNoteDate(own, files.filter((f) => f.employee_id === r.employee_id), paidAt),
       };
+    };
+    const late = earlier.flatMap((r) => {
+      const months: string[] = [];
+      for (let m = String(r.starts_on).slice(0, 7); m <= String(r.ends_on).slice(0, 7); m = shiftMonth(m, 1)) months.push(m);
+      return months.map((m) => alert(r, m)).filter((x) => x.lateNote);
     });
+    return [...late, ...current.map((r) => alert(r, data.period))];
   });
 
 /** Eén tijdelijke link van een minuut naar een ziektebriefje van het eigen bedrijf, met de rechten van de beheerder zelf. */
