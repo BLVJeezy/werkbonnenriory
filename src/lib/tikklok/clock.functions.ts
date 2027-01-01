@@ -2,6 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { compare } from "bcryptjs";
 import { requireApprovedDevice } from "@/lib/tikklok/device-access.server";
 import { clockEmployee } from "@/lib/tikklok/clock.server";
+export type { EmployeeMessage } from "@/lib/tikklok/notices.server";
+import { acknowledgeMessagesOf, messagesForEmployee } from "@/lib/tikklok/notices.server";
 
 // PIN-based public functions for the time clock terminal.
 // PIN verification happens server-side using the admin client (bypasses RLS).
@@ -134,55 +136,12 @@ export const getMyRequests = createServerFn({ method: "POST" })
 
 // ---- Berichten van de beheerder ----
 
-export type EmployeeMessage = {
-  id: string;
-  title: string;
-  body: string;
-  created_at: string;
-  for_all: boolean;
-};
-
-async function fetchUnreadMessages(
-  supabaseAdmin: Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"],
-  employeeId: string,
-): Promise<EmployeeMessage[]> {
-  const today = new Date().toISOString().slice(0, 10);
-  const { data: messages, error } = await supabaseAdmin
-    .from("tk_employee_messages")
-    .select("id, title, body, created_at, employee_id, expires_on")
-    .eq("active", true)
-    .or(`employee_id.eq.${employeeId},employee_id.is.null`)
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (error || !messages?.length) return [];
-
-  const valid = messages.filter((m) => !m.expires_on || m.expires_on >= today);
-  if (!valid.length) return [];
-
-  const { data: reads } = await supabaseAdmin
-    .from("tk_employee_message_reads")
-    .select("message_id")
-    .eq("employee_id", employeeId)
-    .in("message_id", valid.map((m) => m.id));
-  const readIds = new Set((reads ?? []).map((r) => r.message_id));
-
-  return valid
-    .filter((m) => !readIds.has(m.id))
-    .map((m) => ({
-      id: m.id,
-      title: m.title,
-      body: m.body,
-      created_at: m.created_at,
-      for_all: m.employee_id == null,
-    }));
-}
-
 export const getMyMessages = createServerFn({ method: "POST" })
   .inputValidator(pinValidator)
   .handler(async ({ data }) => {
     await requireApprovedDevice(data.deviceToken);
     const { employee, supabaseAdmin } = await findEmployeeByPin(data.pin);
-    return { name: employee.name, messages: await fetchUnreadMessages(supabaseAdmin, employee.id) };
+    return { name: employee.name, messages: (await messagesForEmployee(supabaseAdmin, employee.id)).unread };
   });
 
 export const acknowledgeMessages = createServerFn({ method: "POST" })
@@ -197,12 +156,6 @@ export const acknowledgeMessages = createServerFn({ method: "POST" })
     await requireApprovedDevice(data.deviceToken);
     if (!data.messageIds.length) return { ok: true };
     const { employee, supabaseAdmin } = await findEmployeeByPin(data.pin);
-    const { error } = await supabaseAdmin
-      .from("tk_employee_message_reads")
-      .upsert(
-        data.messageIds.map((message_id) => ({ message_id, employee_id: employee.id })),
-        { onConflict: "message_id,employee_id" },
-      );
-    if (error) throw new Error("Bericht bevestigen mislukt");
+    await acknowledgeMessagesOf(supabaseAdmin, employee.id, data.messageIds);
     return { ok: true };
   });

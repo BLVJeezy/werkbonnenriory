@@ -677,7 +677,9 @@ export type LeaveRequestRow = {
   reviewed_at: string | null;
   created_at: string;
   /** Ziektebriefjes bij deze aanvraag. */
-  documents: { id: string; file_name: string; file_size: number }[];
+  documents: { id: string; title: string; file_name: string; file_size: number }[];
+  /** Werkdagen volgens het rooster binnen een ziekteperiode; `null` als het rooster niet vaststaat. */
+  plannedDays: string[] | null;
 };
 
 export const listLeaveRequests = createServerFn({ method: "POST" })
@@ -697,15 +699,17 @@ export const listLeaveRequests = createServerFn({ method: "POST" })
     const { data: rows, error } = await query;
     if (error) throw new Error("Verlofaanvragen konden niet worden geladen");
     const sick = (rows ?? []).filter((r) => r.request_type === "sick").map((r) => r.id);
-    const files = sick.length ? await db.from("tk_leave_request_documents").select("request_id, documents:tk_employee_documents!inner(id, file_name, file_size)").in("request_id", sick).order("created_at") : { data: [], error: null };
+    const files = sick.length ? await db.from("tk_leave_request_documents").select("request_id, documents:tk_employee_documents!inner(id, title, file_name, file_size)").in("request_id", sick).order("created_at") : { data: [], error: null };
     if (files.error) throw new Error("Ziektebriefjes konden niet worden geladen");
+    const planned = await (await import("@/lib/tikklok/leave.server")).plannedWork(db, (rows ?? []).filter((r) => r.request_type === "sick").map((r) => r.employee_id));
     return (rows ?? []).map(({ employees, ...r }: any) => ({
       ...r, employee_name: employees?.name ?? "Onbekend", hours: r.hours == null ? null : Number(r.hours),
+      plannedDays: r.request_type === "sick" ? planned(r.employee_id, r.starts_on, r.ends_on) : null,
       documents: ((files.data ?? []) as any[]).filter((f) => f.request_id === r.id).map((f) => f.documents),
     }));
   });
 
-/** Ziekte met een briefje die een loonmaand raakt, met wat er nog te verwerken is. Zonder medische gegevens. */
+/** Ziekmeldingen en ziektebriefjes die een loonmaand raken, met wat er nog te verwerken is. Zonder medische gegevens. */
 export const getSickNoteAlerts = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((data: unknown) => z.object({ period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).parse(data))
@@ -717,10 +721,15 @@ export const getSickNoteAlerts = createServerFn({ method: "POST" })
       fetchAll<any>((a, b) => db.from("tk_leave_requests").select("id, employee_id, starts_on, ends_on, status, reviewed_at, employees:tk_employees!inner(name)").eq("request_type", "sick").in("status", ["pending", "approved"]).lt("starts_on", next).gte("ends_on", first).order("starts_on").order("id").range(a, b) as never),
       fetchAll<{ employee_id: string; paid_at: string }>((a, b) => db.from("tk_payroll_runs").select("employee_id, paid_at").eq("period_month", first).not("paid_at", "is", null).order("employee_id").range(a, b) as never),
     ]).catch(() => { throw new Error("Ziektebriefjes konden niet worden geladen"); });
+    const ids = rows.map((r) => String(r.id));
+    const files = ids.length ? await db.from("tk_leave_request_documents").select("request_id").in("request_id", ids) : { data: [], error: null };
+    if (files.error) throw new Error("Ziektebriefjes konden niet worden geladen");
+    const planned = await (await import("@/lib/tikklok/leave.server")).plannedWork(db, rows.map((r) => r.employee_id));
     return rows.map((r) => {
+      const from = String(r.starts_on < first ? first : r.starts_on), to = String(r.ends_on >= next ? addDays(next, -1) : r.ends_on);
       const paidAt = paid.find((p) => p.employee_id === r.employee_id)?.paid_at ?? null;
       return {
-        id: String(r.id), name: String(r.employees?.name ?? "Onbekend"), from: String(r.starts_on < first ? first : r.starts_on), to: String(r.ends_on >= next ? addDays(next, -1) : r.ends_on),
+        id: String(r.id), name: String(r.employees?.name ?? "Onbekend"), from, to, hasNote: (files.data ?? []).some((f) => f.request_id === r.id), plannedDays: planned(r.employee_id, from, to)?.length ?? null,
         pending: r.status === "pending", paid: paidAt != null, afterPayment: paidAt != null && (r.status === "pending" || String(r.reviewed_at) > paidAt),
       };
     });

@@ -23,7 +23,7 @@ const requestsOf = async (db: any, employeeId: string): Promise<MyRequest[]> => 
     fetchAll<any>((a, b) => db.from("tk_leave_requests").select("id, request_type, starts_on, ends_on, hours, note, status, review_note, created_at").eq("employee_id", employeeId).order("created_at", { ascending: false }).order("id").range(a, b)),
     fetchAll<{ request_id: string }>((a, b) => db.from("tk_leave_request_documents").select("request_id, document_id").eq("employee_id", employeeId).order("document_id").range(a, b)),
   ]).catch(() => { throw new Error("Je aanvragen konden niet geladen worden"); });
-  return rows.map((r) => ({
+  return rows.map((r): MyRequest => ({
     id: r.id, type: r.request_type, startsOn: r.starts_on, endsOn: r.ends_on, hours: r.hours == null ? null : Number(r.hours), note: r.note, status: r.status, reply: r.review_note, createdAt: r.created_at,
     files: files.filter((f) => f.request_id === r.id).length,
   }));
@@ -82,7 +82,7 @@ export async function loadMyAgenda(context: Session, from: string, to: string): 
   const days = daysBetween(from, to), within = (a: string, b: string) => days.filter((d) => d >= a && d <= b);
   const items: AgendaItem[] = [
     ...(absences.data as any[]).flatMap((a) => within(a.starts_on, a.ends_on).map((date): AgendaItem => ({ id: `absence:${a.id}:${date}`, date, kind: "absence", title: LEAVE_LABEL[a.absence_type] ?? "Afwezig", time: null, body: "", status: "Goedgekeurd", taskId: null, details: [] }))),
-    ...requests.filter((r) => r.status === "pending").flatMap((r) => within(r.startsOn, r.endsOn).map((date): AgendaItem => ({ id: `request:${r.id}:${date}`, date, kind: "absence", title: r.type === "sick" ? "Ziektebriefje ingediend" : `${LEAVE_LABEL[r.type] ?? "Afwezigheid"} aangevraagd`, time: null, body: "", status: "In behandeling", taskId: null, details: [] }))),
+    ...requests.filter((r) => r.status === "pending").flatMap((r) => within(r.startsOn, r.endsOn).map((date): AgendaItem => ({ id: `request:${r.id}:${date}`, date, kind: "absence", title: r.type === "sick" ? "Ziek gemeld" : `${LEAVE_LABEL[r.type] ?? "Afwezigheid"} aangevraagd`, time: null, body: "", status: "In behandeling", taskId: null, details: [] }))),
     ...taskListRows(tasks).map((t): AgendaItem => {
       const site = t.use_site_address && t.site_street;
       const street = [site ? t.site_street : t.street, site ? t.site_house_number : t.house_number].filter(Boolean).join(" ");

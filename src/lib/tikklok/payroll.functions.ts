@@ -311,7 +311,7 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
         ...(reasons.length ? [`Kan nog niet bewaard worden: ${reasons.join("; ")}.`] : []),
         ...(overtime.missingMinutes ? ["Het openstaande overurensaldo mist een beginsaldo: zie Overuren."] : []),
         ...(worked.movedMinutes ? [`${worked.movedMinutes} minuten rond middernacht op de maandgrens volgen de al betaalde buurmaand, zodat ze niet dubbel of niet betaald worden.`] : []),
-        ...(sickNotes?.length ? [`Ziektebriefje nog te verwerken: ${sickNotes.map((r) => `${r.starts_on.split("-").reverse().join("/")} t/m ${r.ends_on.split("-").reverse().join("/")}`).join(", ")}. Deze dagen zijn nog niet als ziekte geregistreerd.`] : []),
+        ...(sickNotes?.length ? [`Ziekmelding of ziektebriefje nog te verwerken: ${sickNotes.map((r) => `${r.starts_on.split("-").reverse().join("/")} t/m ${r.ends_on.split("-").reverse().join("/")}`).join(", ")}. Deze dagen zijn nog niet als ziekte geregistreerd.`] : []),
         ...(absences?.length ? ["Goedgekeurde afwezigheid in deze maand: loon voor ziekte, verlof of gewettigde afwezigheid is niet in dit bedrag berekend. Controleer dit bij het sociaal secretariaat."] : []),
       ];
       const holidays = calculatePaidHolidays({

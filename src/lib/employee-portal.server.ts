@@ -3,6 +3,7 @@ import {
   EMPLOYEE_DOWNLOAD_SECONDS,
   PORTAL_NOT_READY,
   clockErrorMessage,
+  contractTextFile,
   isMissingPortalFunction,
   type HoursEntry,
   type PortalError,
@@ -177,12 +178,12 @@ export async function setEmployeeMarketing(adminClient: LooseClient, input: { em
 export async function loadSharingOptions(adminClient: LooseClient, employeeId: string) {
   const [docs, contracts] = await Promise.all([
     adminClient.from("tk_employee_documents").select("id,title,file_size").eq("employee_id", employeeId).order("created_at", { ascending: false }),
-    adminClient.from("tk_employment_contracts").select("id,job_title,status").eq("employee_id", employeeId).order("created_at", { ascending: false }),
+    adminClient.from("tk_employment_contracts").select("id,job_title,status,employee_signed_at").eq("employee_id", employeeId).order("created_at", { ascending: false }),
   ]);
   if (docs.error || contracts.error) throw new Error("Deelbare items konden niet worden geladen");
   return {
     documents: (docs.data ?? []) as { id: string; title: string; file_size: number }[],
-    contracts: (contracts.data ?? []) as { id: string; job_title: string | null; status: string }[],
+    contracts: (contracts.data ?? []) as { id: string; job_title: string | null; status: string; employee_signed_at: string | null }[],
   };
 }
 
@@ -217,11 +218,5 @@ export async function myContractText(client: PortalClient, contractId: string): 
   if (error) fail(error, "Contract kon niet worden geopend");
   const contract = ((data as MyContract[] | null) ?? []).find(c => c.id === contractId);
   if (!contract) throw new Error("Contract niet gevonden");
-  return {
-    filename: `arbeidsovereenkomst-${contractId}.txt`,
-    text: [contract.job_title ?? "Arbeidsovereenkomst", contract.body,
-      contract.employer_signed_at ? `Werkgever: ${contract.employer_signed_name ?? ""} — ${contract.employer_signed_at}` : "Nog niet ondertekend door werkgever",
-      contract.employee_signed_at ? `Medewerker: ${contract.employee_signed_name ?? ""} — ${contract.employee_signed_at}` : "Nog niet ondertekend door medewerker",
-    ].join("\n\n"),
-  };
+  return contractTextFile(contract);
 }

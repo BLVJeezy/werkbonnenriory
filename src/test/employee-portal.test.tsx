@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Verzonnen gegevens: de serverfuncties en de rol worden hier nagebootst, er is geen echte login of database.
 const api = vi.hoisted(() => ({
   getMyWork: vi.fn(), clockMyself: vi.fn(), getMyHoursWindow: vi.fn(), getMyFiles: vi.fn(), getMyDocumentUrl: vi.fn(), getMyContractText: vi.fn(),
-  balance: { kind: "contractor" } as unknown,
+  balance: { kind: "contractor" } as unknown, dossier: { kind: "contractor", calculations: { disclaimer: "", rows: [] } } as unknown, hourRequests: [] as unknown[], requestMyHours: vi.fn(), signMyOwnContract: vi.fn(),
   sections: { personal: true, tasks: true, marketing: false },
   crews: { activeCrewId: "c1" as string | null, allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] },
 }));
 vi.mock("@/lib/employee-portal.functions", () => api);
-vi.mock("@/lib/tikklok/my-portal.functions", () => ({ getMyBalance: () => Promise.resolve(api.balance), getMyAgenda: vi.fn(), requestMyLeave: vi.fn(), withdrawMyLeave: vi.fn(), uploadMySickNote: vi.fn() }));
+vi.mock("@/lib/tikklok/my-portal.functions", () => ({ getMyBalance: () => Promise.resolve(api.balance), getMyAgenda: vi.fn(), requestMyLeave: vi.fn(), withdrawMyLeave: vi.fn(), uploadMySickNote: vi.fn(), reportMySickDays: vi.fn(), getMyHourRequests: () => Promise.resolve(api.hourRequests), requestMyHours: api.requestMyHours, getMyDossier: () => Promise.resolve(api.dossier), uploadMyOwnDocument: vi.fn(), signMyOwnContract: api.signMyOwnContract }));
 vi.mock("@/lib/payroll/payroll.functions", () => ({ getMyPayslips: vi.fn().mockResolvedValue({ ready: true, payslips: [] }), getMyPayslipUrl: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
@@ -24,6 +24,7 @@ import { MyWork } from "@/components/employee-portal/MyWork";
 
 const wrap = (node: ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
 const CLOCK_ON = { checked: true, allowed: true, canClockOut: true, writer: "integrated", endsOn: null };
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 const DOC = "00000000-0000-4000-8000-0000000000d1";
 
 beforeEach(() => {
@@ -90,7 +91,7 @@ describe("Mijn werk (verzonnen medewerker)", () => {
     expect(await screen.findByRole("button", { name: "Tik in" })).toBeEnabled();
     expect(screen.queryByRole("link", { name: /Mijn taken/ })).toBeNull();
     expect(screen.getByRole("link", { name: /Mijn uren/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Mijn documenten/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Mijn dossier/ })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Marketing" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Nieuwsbrieven/ })).toHaveAttribute("href", "/nieuwsbrieven");
   });
@@ -169,5 +170,36 @@ describe("Mijn uren bij een overlapping", () => {
     wrap(<MyHours />);
     expect(await screen.findByText("Totaal 3 u 00")).toBeTruthy();
     expect(screen.getByText("Mijn overuren")).toBeTruthy();
+  });
+});
+
+describe("zonder tikklokcode vanuit Mijn werk", () => {
+  const paper = (over = {}) => ({ id: DOC, contract_type: "indefinite", status: "awaiting_signature", job_title: null, starts_on: null, ends_on: null, body: "Artikel 1", employer_signed_name: null, employer_signed_at: null, employer_signature_image: null, employee_signed_name: null, employee_signed_at: null, employee_signature_image: null, created_at: "2026-12-01T08:00:00Z", updated_at: "v1", ...over });
+  it("houdt ondertekenen dicht tot er akkoord, naam en handtekening zijn, en vult de naam nooit vooraf in", async () => {
+    api.dossier = { kind: "employee", name: "Testpersoon A", profile: null, contracts: [paper()], calculations: { disclaimer: "Enkel ter info.", rows: [{ month: "2026-12", paid: false, workedMinutes: 90, gross: 100, rsz: 13, tax: 2, net: 85, payable: 75, advances: 10, savedMinutes: 30 }] } };
+    wrap(<MyDocuments />);
+    fireEvent.click(await screen.findByRole("button", { name: "Lezen en ondertekenen", hidden: true }));
+    const confirm = screen.getByRole("button", { name: "Ondertekenen" });
+    expect(screen.getByLabelText("Je volledige naam")).toHaveValue("");
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.change(screen.getByLabelText("Je volledige naam"), { target: { value: "Testpersoon A" } });
+    expect(confirm).toBeDisabled();
+    expect(api.signMyOwnContract).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.getByText(/geen officiële loonbrief/)).toHaveTextContent("Enkel ter info.");
+    expect(screen.getByText("1u30 · 1,50 u")).toBeInTheDocument();
+  });
+  it("vraagt vergeten uren aan en toont de reactie van de beheerder", async () => {
+    api.hourRequests = [{ id: "r1", clockIn: "2027-01-04T07:00:00Z", clockOut: "2027-01-04T15:00:00Z", note: null, status: "rejected", reply: "Toen was je vrij", createdAt: "x" }];
+    api.requestMyHours.mockResolvedValue({ stored: true, overlaps: false });
+    wrap(<MyHours />);
+    expect(await screen.findByText("Reactie: Toen was je vrij")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Uren aanvragen" }));
+    fireEvent.change(screen.getByLabelText("Dag"), { target: { value: "2026-12-31" } });
+    fireEvent.change(screen.getByLabelText("Start"), { target: { value: "23:55" } });
+    fireEvent.change(screen.getByLabelText("Einde"), { target: { value: "00:20" } });
+    expect(screen.getByText("Het einde valt op de volgende dag.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Aanvraag versturen" }));
+    await waitFor(() => expect(api.requestMyHours).toHaveBeenCalledWith({ data: { id: expect.any(String), day: "2026-12-31", start: "23:55", end: "00:20", note: "" } }));
   });
 });

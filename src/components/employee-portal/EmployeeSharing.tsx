@@ -18,7 +18,7 @@ export function EmployeeSharing({ employeeId, employeeName }: { employeeId: stri
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Delen met {employeeName}</DialogTitle>
-          <DialogDescription>Alleen aangevinkte items verschijnen in het persoonlijke portaal. Interne documenten blijven verborgen.</DialogDescription>
+          <DialogDescription>Aangevinkte items, eigen opgeladen documenten en contracten om te ondertekenen verschijnen in het persoonlijke portaal. De rest blijft verborgen.</DialogDescription>
         </DialogHeader>
         {open && <SharingContent employeeId={employeeId} employeeName={employeeName} />}
       </DialogContent>
@@ -54,7 +54,7 @@ function SharingContent({ employeeId, employeeName }: { employeeId: string; empl
         {contracts.map(c => {
           const canShare = ["awaiting_signature", "signed"].includes(c.status);
           return <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3">
-            <div className="min-w-0"><p className="break-words text-sm font-semibold">{c.job_title ?? "Arbeidsovereenkomst"}</p><p className="text-xs text-muted-foreground">{!canShare ? "Concept of archief — alleen intern" : sharedContracts.has(c.id) ? "Zichtbaar voor de medewerker" : "Alleen intern"}</p></div>
+            <div className="min-w-0"><p className="break-words text-sm font-semibold">{c.job_title ?? "Arbeidsovereenkomst"}</p><p className="text-xs text-muted-foreground">{c.status === "awaiting_signature" ? "Staat klaar om te ondertekenen: zichtbaar voor de medewerker" : c.employee_signed_at ? "Door de medewerker ondertekend: zichtbaar voor de medewerker" : !canShare ? "Concept of archief — alleen intern" : sharedContracts.has(c.id) ? "Zichtbaar voor de medewerker" : "Alleen intern"}</p></div>
             <Switch aria-label={`${c.job_title ?? "Arbeidsovereenkomst"} tonen aan ${employeeName}`} checked={sharedContracts.has(c.id)} disabled={!contractShares.ready || change.isPending || (!canShare && !sharedContracts.has(c.id))} onCheckedChange={shared => change.mutate({ contractId: c.id, shared })} />
           </li>;
         })}

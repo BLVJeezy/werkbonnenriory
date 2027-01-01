@@ -10,7 +10,7 @@ import { endDayText, myClockButton } from "@/lib/clock-access";
 import { clockMyself, getMyHoursWindow, getMyWork } from "@/lib/employee-portal.functions";
 import { useEmployeeCrews, usePortalSections } from "@/lib/use-role";
 import { brusselsDay } from "@/lib/tikklok/overtime-rules";
-import { RequestList, SickNoteDialog, type Range } from "./Absence";
+import { RequestList, SickDialog, type SickForm } from "./Absence";
 import { BalanceCard, staffPart, useMyBalance } from "./Balance";
 import { PortalNotice, PortalShell, errorText, portalKeys, timeOf, usePortalNow } from "./shared";
 
@@ -48,7 +48,7 @@ export function MyWork() {
 
   const balance = useMyBalance(ready);
   const staff = staffPart(balance.data);
-  const [sick, setSick] = useState<Range | null>(null);
+  const [sick, setSick] = useState<SickForm | null>(null);
 
   const tik = useMutation({
     mutationFn: (action: "in" | "out") => clockFn({ data: { action } }),
@@ -108,9 +108,11 @@ export function MyWork() {
       {staff && (
         <section aria-labelledby="ziek-titel" className="space-y-3 rounded-lg border bg-card p-4">
           <h2 id="ziek-titel" className="flex items-center gap-2 font-bold"><HeartPulse className="size-4 shrink-0" />Ziek</h2>
-          <Button type="button" variant="outline" className="h-11 w-full" onClick={() => { const today = brusselsDay(Date.now()); setSick({ from: today, to: today }); }}>Ziektebriefje doorgeven</Button>
-          {staff.requests.some((r) => r.type === "sick") && <RequestList requests={staff.requests.filter((r) => r.type === "sick").slice(0, 3)} only="sick" />}
-          <SickNoteDialog range={sick} onClose={() => setSick(null)} />
+          <div className="grid gap-2 min-[420px]:grid-cols-2">
+            {([["report", "Ziek melden"], ["note", "Ziektebriefje doorgeven"]] as const).map(([mode, label]) => <Button key={mode} type="button" variant="outline" className="h-11" onClick={() => { const today = brusselsDay(Date.now()); setSick({ from: today, to: today, mode }); }}>{label}</Button>)}
+          </div>
+          {staff.requests.some((r) => r.type === "sick") && <RequestList requests={staff.requests.filter((r) => r.type === "sick").slice(0, 3)} only="sick" onSick={setSick} />}
+          <SickDialog form={sick} onClose={() => setSick(null)} />
         </section>
       )}
 
@@ -127,9 +129,9 @@ export function MyWork() {
         {sections.planning && (
           <Tile to="/planning" icon={<CalendarClock className="size-5" />} title="Planning" text="Tijdelijk: bestaande taken inplannen en verplaatsen" />
         )}
-        <Tile to="/meldingen" icon={<Bell className="size-5" />} title="Meldingen" text="Herinneringen uit de agenda en wat je al gelezen hebt" />
-        <Tile to="/mijn-uren" icon={<Timer className="size-5" />} title="Mijn uren" text="Je in- en uittikken per dag en per maand" />
-        <Tile to="/mijn-documenten" icon={<FolderOpen className="size-5" />} title="Mijn documenten" text="Je contract en de documenten die met jou gedeeld zijn" />
+        <Tile to="/meldingen" icon={<Bell className="size-5" />} title="Meldingen" text="Berichten van je werkgever en herinneringen uit de agenda" />
+        <Tile to="/mijn-uren" icon={<Timer className="size-5" />} title="Mijn uren" text="Je in- en uittikken, en vergeten uren aanvragen" />
+        <Tile to="/mijn-documenten" icon={<FolderOpen className="size-5" />} title="Mijn dossier" text="Je gegevens, contract, loon en documenten" />
         <Tile to="/rondbrengen" icon={<Gift className="size-5" />} title="Rondbrengen" text="Lijsten die jij rondbrengt: route openen en afvinken" />
       </nav>
 

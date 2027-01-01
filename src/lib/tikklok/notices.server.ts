@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { CalendarEvent } from "./calendar-rules";
 import { acknowledgeable, currentNotices, emptyReminder, publicKioskNotices, staffNotices, type NoticeInput, type NoticeRead, type ReminderConfig } from "./notice-rules";
+import { brusselsDay } from "./overtime-rules";
 import { loose, schemaMissing } from "./pending-schema.server";
 
 export const REMINDERS_NOT_READY = "Herinneringen zijn nog niet geactiveerd in de database. Het agenda-item zelf is wel bewaard.";
@@ -96,4 +97,32 @@ export async function saveReminder(service: unknown, eventId: string, input: Rem
     updated_by: userId, updated_at: new Date().toISOString(),
   }, { onConflict: "event_id" });
   if (error) throw new Error("Herinneringen opslaan mislukt");
+}
+
+// ---- Berichten van de beheerder: gericht aan deze medewerker of aan iedereen ----
+
+export type EmployeeMessage = { id: string; title: string; body: string; created_at: string; for_all: boolean; read_at: string | null };
+
+/** Wat nog te bevestigen is en wat al gelezen werd. Ingetrokken berichten verdwijnen; een verlopen bericht vraagt geen bevestiging meer. */
+export async function messagesForEmployee(service: unknown, employeeId: string): Promise<{ unread: EmployeeMessage[]; history: EmployeeMessage[] }> {
+  const db = service as any;
+  const [messages, reads] = await Promise.all([
+    db.from("tk_employee_messages").select("id, title, body, created_at, employee_id, expires_on").eq("active", true).or(`employee_id.eq.${employeeId},employee_id.is.null`).order("created_at", { ascending: false }).limit(200),
+    db.from("tk_employee_message_reads").select("message_id, read_at").eq("employee_id", employeeId).order("read_at", { ascending: false }).limit(1000),
+  ]);
+  if (messages.error || reads.error) throw new Error("Berichten ophalen mislukt");
+  const today = brusselsDay(Date.now());
+  const readAt = new Map<string, string>((reads.data as any[]).map((r) => [r.message_id, r.read_at]));
+  const rows = (messages.data as any[]).map((m) => ({ id: m.id, title: m.title, body: m.body, created_at: m.created_at, for_all: m.employee_id == null, read_at: readAt.get(m.id) ?? null, expired: !!m.expires_on && m.expires_on < today }));
+  const plain = ({ expired: _expired, ...m }: (typeof rows)[number]): EmployeeMessage => m;
+  return { unread: rows.filter((m) => !m.read_at && !m.expired).map(plain), history: rows.filter((m) => m.read_at).slice(0, 30).map(plain) };
+}
+
+/** Bevestigt alleen berichten die deze medewerker nu te lezen heeft; de eerste bevestiging blijft staan. */
+export async function acknowledgeMessagesOf(service: unknown, employeeId: string, ids: string[]) {
+  const mine = (await messagesForEmployee(service, employeeId)).unread.filter((m) => ids.includes(m.id));
+  if (!mine.length) return { acknowledged: 0 };
+  const { error } = await (service as any).from("tk_employee_message_reads").upsert(mine.map((m) => ({ message_id: m.id, employee_id: employeeId, read_at: new Date().toISOString() })), { onConflict: "message_id,employee_id", ignoreDuplicates: true });
+  if (error) throw new Error("Bericht bevestigen mislukt");
+  return { acknowledged: mine.length };
 }

@@ -70,7 +70,7 @@ export function LeaveRequestsPanel() {
         <div>
           <h2 className="font-semibold text-lg">Vakantie, recuperatie & ziekte</h2>
           <p className="text-sm text-muted-foreground">
-            Aanvragen en ziektebriefjes van vast personeel. Bij goedkeuring komt de periode automatisch in het dossier als afwezigheid.
+            Aanvragen, ziekmeldingen en ziektebriefjes van vast personeel. Bij goedkeuring komt de periode automatisch in het dossier als afwezigheid.
           </p>
         </div>
         <Select value={filter} onValueChange={(v) => setFilter(v as typeof filter)}>
@@ -99,6 +99,7 @@ export function LeaveRequestsPanel() {
                     {LEAVE_LABEL[r.request_type] ?? r.request_type} · {formatDate(r.starts_on)} t/m {formatDate(r.ends_on)}
                     {r.hours != null ? ` · ${r.hours} u` : ""}
                   </div>
+                  {r.request_type === "sick" && <div className="text-sm">{r.plannedDays ? `${r.plannedDays.length} geplande ${r.plannedDays.length === 1 ? "werkdag" : "werkdagen"}${r.plannedDays.length ? `: ${r.plannedDays.slice(0, 10).map(formatDate).join(", ")}${r.plannedDays.length > 10 ? " …" : ""}` : ""}` : "Werkdagen onbekend: het rooster staat niet volledig in het dossier"}{r.documents.length === 0 && " · nog geen briefje"}</div>}
                   <div className="text-xs text-muted-foreground mt-1">Ingediend {formatDate(r.created_at)}</div>
                   {r.note && <div className="text-sm mt-2">"{r.note}"</div>}
                   {r.status !== "pending" && r.review_note && (
@@ -111,9 +112,9 @@ export function LeaveRequestsPanel() {
               </div>
               {r.documents.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {r.documents.map((d, i) => (
+                  {r.documents.map((d) => (
                     <Button key={d.id} type="button" size="sm" variant="outline" disabled={openNote.isPending} onClick={() => openNote.mutate(d.id)}>
-                      <FileText className="mr-1 h-4 w-4" /> Ziektebriefje{r.documents.length > 1 ? ` ${i + 1}` : ""} openen
+                      <FileText className="mr-1 h-4 w-4" /> {d.title} openen
                     </Button>
                   ))}
                 </div>

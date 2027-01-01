@@ -72,8 +72,11 @@ export function formatWorked(ms: number): string {
 }
 
 /** Midnight in Brussels, independent of the employee's device timezone (including DST). */
-export function brusselsMidnight(day: string): string {
-  const base = new Date(`${day}T00:00:00Z`).getTime();
+export const brusselsMidnight = (day: string): string => brusselsInstant(day, "00:00");
+
+/** Belgian wall-clock time as an instant; a time that is skipped when summer time starts is refused. */
+export function brusselsInstant(day: string, time: string): string {
+  const base = new Date(`${day}T${time}:00Z`).getTime();
   if (!Number.isFinite(base)) throw new Error("Ongeldige dag");
   let instant = base;
   const formatter = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Brussels", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -82,6 +85,8 @@ export function brusselsMidnight(day: string): string {
     const wall = Date.UTC(Number(parts["year"]), Number(parts["month"]) - 1, Number(parts["day"]), Number(parts["hour"]), Number(parts["minute"]), Number(parts["second"]));
     instant += base - wall;
   }
+  const shown = new Date(instant).toLocaleString("sv-SE", { timeZone: "Europe/Brussels" }).slice(0, 16);
+  if (shown !== `${day} ${time}`) throw new Error("Dit uur bestaat niet op deze dag door de overgang naar zomertijd");
   return new Date(instant).toISOString();
 }
 
@@ -126,7 +131,7 @@ export type PortalIdentity = {
 export function portalSections(me: PortalIdentity) {
   const employee = me.role === "technician" && me.isEmployee;
   return {
-    /** Mijn werk, Mijn uren, Mijn documenten. */
+    /** Mijn werk, Mijn uren, Mijn dossier. */
     personal: employee,
     /** Tasks of the active crew: a crew login always, an employee only with an approved crew. */
     tasks: me.role === "admin" || (me.role === "technician" && (!me.isEmployee || me.crewCount > 0)),
@@ -151,4 +156,15 @@ export function employeePathAllowed(path: string, sections: Omit<PortalSections,
   if (sections.tasks && showSigned && path === "/afgewerkte-werkbonnen") return true;
   if (sections.planning && path === "/planning") return true;
   return sections.marketing && ["/nieuwsbrieven", "/fotos", "/klanten"].some(p => path === p || path.startsWith(`${p}/`));
+}
+
+/** Platte tekstkopie van een contract; geen ondertekend pdf-document. */
+export function contractTextFile(c: { id: string; job_title: string | null; body: string; employer_signed_at: string | null; employer_signed_name: string | null; employee_signed_at: string | null; employee_signed_name: string | null }) {
+  return {
+    filename: `arbeidsovereenkomst-${c.id}.txt`,
+    text: [c.job_title ?? "Arbeidsovereenkomst", c.body,
+      c.employer_signed_at ? `Werkgever: ${c.employer_signed_name ?? ""} — ${c.employer_signed_at}` : "Nog niet ondertekend door werkgever",
+      c.employee_signed_at ? `Medewerker: ${c.employee_signed_name ?? ""} — ${c.employee_signed_at}` : "Nog niet ondertekend door medewerker",
+    ].join("\n\n"),
+  };
 }

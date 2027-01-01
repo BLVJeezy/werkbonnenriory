@@ -7,6 +7,7 @@ import { currentPortalMonth, formatWorked, monthWindow, shiftMonth, summarizeHou
 import { getMyHoursWindow, getMyWork } from "@/lib/employee-portal.functions";
 import { checkClock } from "@/lib/tikklok/clock-checks";
 import { BalanceCard, useMyBalance } from "./Balance";
+import { HourRequests } from "./HourRequests";
 import { PortalNotice, PortalShell, portalKeys, timeOf, usePortalNow } from "./shared";
 
 const monthLabel = (key: string) => {
@@ -43,7 +44,7 @@ export function MyHours() {
   const isCurrent = month === currentPortalMonth(new Date(now));
 
   return (
-    <PortalShell title="Mijn uren" intro="Je geregistreerde in- en uittikken. Klopt er iets niet, meld het aan de beheerder." back>
+    <PortalShell title="Mijn uren" intro="Je geregistreerde in- en uittikken. Vergeten te tikken? Vraag die uren hier aan." back>
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border bg-card p-2">
         <Button type="button" variant="outline" size="icon" className="size-11" aria-label="Vorige maand" onClick={() => setMonth((m) => shiftMonth(m, -1))}>
           <ChevronLeft className="size-5" />
@@ -66,6 +67,8 @@ export function MyHours() {
           {double > 0 && <p className="mt-1">Dubbele tijd telt één keer in je maandtotaal.</p>}
         </div>
       )}
+
+      <HourRequests />
 
       {hours.isPending && <PortalNotice kind="loading" />}
       {hours.isError && <PortalNotice kind="error" />}

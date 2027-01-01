@@ -79,7 +79,7 @@ export function MessagesPanel() {
           <h3 className="heading-display text-2xl">Nieuw bericht</h3>
         </div>
         <p className="text-sm text-muted-foreground">
-          De medewerker krijgt dit bericht als pop-up bij het intikken en moet het bevestigen.
+          De medewerker krijgt dit bericht als pop-up in Mijn werk en bij het intikken, en moet het bevestigen.
         </p>
         <div className="grid gap-4 md:grid-cols-2">
           <div>

@@ -152,37 +152,8 @@ export const uploadMyDocument = createServerFn({ method: "POST" })
     await requireApprovedDevice(data.deviceToken);
     const { employee, supabaseAdmin } = await requireStaffEmployee(data.pin);
 
-    const bytes = Buffer.from(data.contentBase64, "base64");
-    if (bytes.byteLength === 0) throw new Error("Bestand is leeg");
-    if (bytes.byteLength > MAX_FILE_BYTES) throw new Error("Bestand is groter dan 8 MB");
-    // Het type komt uit de inhoud van het bestand zelf, niet uit wat het toestel meldt.
-    const { sniffDocumentType } = await import("@/lib/tikklok/document-type");
-    const mimeType = sniffDocumentType(bytes);
-    if (!mimeType) throw new Error("Alleen een foto (JPEG, PNG, WebP, HEIC) of een pdf kan worden opgeladen");
-
-    const safeName = data.fileName.replace(/[^A-Za-z0-9._-]/g, "_");
-    const path = `${employee.id}/${Date.now()}-${safeName}`;
-
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from("tikklok-documents")
-      .upload(path, bytes, { contentType: mimeType, upsert: false });
-    if (uploadError) throw new Error("Uploaden mislukt");
-
-    const { error } = await supabaseAdmin.from("tk_employee_documents").insert({
-      employee_id: employee.id,
-      title: data.title,
-      document_type: data.documentType,
-      storage_path: path,
-      file_name: data.fileName,
-      mime_type: mimeType,
-      file_size: bytes.byteLength,
-      expires_on: data.expiresOn,
-    });
-    if (error) {
-      await supabaseAdmin.storage.from("tikklok-documents").remove([path]);
-      throw new Error("Document registreren mislukt");
-    }
-
+    const { storeOwnDocument } = await import("@/lib/tikklok/dossier.server");
+    await storeOwnDocument(supabaseAdmin, employee.id, null, { id: crypto.randomUUID(), documentType: data.documentType, title: data.title, fileName: data.fileName, contentBase64: data.contentBase64, expiresOn: data.expiresOn });
     return { ok: true, name: employee.name };
   });
 

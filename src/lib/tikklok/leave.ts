@@ -24,6 +24,12 @@ export const sickNoteSchema = z.object({
 }).refine(ordered, ORDER);
 export type SickNoteInput = z.output<typeof sickNoteSchema>;
 
+/** Ziek melden zonder briefje; de opmerking is vrij en vraagt nooit naar een reden of diagnose. */
+export const sickReportSchema = z.object({ ...period, note: z.string().trim().max(500).default("") }).refine(ordered, ORDER);
+export type SickReportInput = z.output<typeof sickReportSchema>;
+/** `stored`: er is iets nieuws vastgelegd; `extended`: een lopende melding is langer geworden. `from`/`to` is de periode van het hele dossier. */
+export type SickResult = { id: string | null; status: string; stored: boolean; extended: boolean; from: string; to: string; conflicts?: LeaveConflicts };
+
 const ERRORS: Record<string, string> = {
   TKL_NOT_ACTIVE: "Geen actieve medewerker gevonden voor deze login",
   TKL_CONTRACTOR: "Dit onderdeel is er enkel voor vaste medewerkers, niet voor onderaanneming.",

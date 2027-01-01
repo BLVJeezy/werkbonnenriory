@@ -1,6 +1,7 @@
-# Mijn werk: ziektebriefje, overurensaldo en kalender (gevraagd 1 jan 2027)
+# Mijn werk: alles van de oude tikklok zonder code (gevraagd 1 jan 2027)
 
 - [x] In de draft: gebouwd op de huidige app (50af79b8) en getest met verzonnen gegevens.
+- [x] In de draft: ziek melden zonder briefje, vergeten uren aanvragen, berichten bevestigen, dossier en documenten, contract tekenen en loonberekeningen in de eigen login.
 - [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar.
 
 # Tikklok-overstap 1 januari 2027 (gevraagd 23 dec 2026) — docs/tikklok-cutover-2027.md

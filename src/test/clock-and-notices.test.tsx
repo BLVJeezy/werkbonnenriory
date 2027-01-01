@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Verzonnen gegevens: serverfuncties worden nagebootst; geen echte login, medewerker of database.
 const access = vi.hoisted(() => ({ getClockAccess: vi.fn(), getClockAccessHistory: vi.fn(), saveClockAccess: vi.fn(), saveClockWriter: vi.fn(), saveKioskEnforcement: vi.fn() }));
-const notices = vi.hoisted(() => ({ getMyNotices: vi.fn(), acknowledgeMyNotices: vi.fn() }));
+const notices = vi.hoisted(() => ({ getMyNotices: vi.fn(), acknowledgeMyNotices: vi.fn(), acknowledgeMyMessages: vi.fn() }));
 vi.mock("@/lib/clock-access.functions", () => access);
 vi.mock("@/lib/tikklok/notices.functions", () => notices);
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
@@ -156,6 +156,20 @@ describe("Medewerker — meldingen uit de agenda", () => {
     cleanup();
     wrap(<NoticeCenter enabled={false} />);
     expect(notices.getMyNotices).toHaveBeenCalledTimes(2);
+  });
+
+  it("vraagt voor elk bericht van de werkgever een eigen bevestiging, na de agenda", async () => {
+    const message = (id: string, title: string) => ({ id, title, body: "tekst", created_at: "2026-12-02T07:00:00Z", for_all: false, read_at: null });
+    const messages = { unread: [message("m1", "Werkkledij"), message("m2", "Planning")], history: [] };
+    notices.getMyNotices.mockResolvedValue({ employee: true, due: [notice("event:1", "Teamlunch")], history: [], messages });
+    notices.acknowledgeMyMessages.mockResolvedValue({ acknowledged: 1 });
+    wrap(<NoticeCenter enabled />);
+    expect(await screen.findByText("1 melding uit de agenda")).toBeInTheDocument();
+    expect(screen.queryByText("Werkkledij")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Werkkledij gelezen" }));
+    await waitFor(() => expect(notices.acknowledgeMyMessages).toHaveBeenCalledWith({ data: { ids: ["m1"] } }));
+    expect(notices.acknowledgeMyNotices).not.toHaveBeenCalled();
   });
 
   it("laat het tikken met rust wanneer meldingen niet laden", async () => {

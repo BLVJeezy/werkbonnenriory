@@ -3,7 +3,8 @@ import { setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireHomeTenant } from "@/lib/home-tenant.middleware";
-import { leaveInputSchema, sickNoteSchema } from "./leave";
+import { hourRequestSchema, ownDocumentSchema, signContractSchema } from "./dossier";
+import { leaveInputSchema, sickNoteSchema, sickReportSchema, type SickResult } from "./leave";
 
 // Persoonlijke login. Medewerker en bedrijf komen altijd uit de aangemelde sessie, nooit uit de aanvraag.
 
@@ -11,6 +12,8 @@ const privateResponse = createMiddleware({ type: "function" }).server(async ({ n
   setResponseHeader("Cache-Control", "private, no-store");
   return next();
 });
+
+const sickAnswer = (r: SickResult) => ({ status: r.status, stored: r.stored, extended: r.extended, from: r.from, to: r.to, workedDays: r.conflicts?.workedDays ?? [], paidMonths: r.conflicts?.paidMonths ?? [] });
 
 /** Saldo, opbouw en eigen aanvragen. Onderaannemers krijgen alleen hun bestaande uren. */
 export const getMyBalance = createServerFn({ method: "GET" })
@@ -55,6 +58,55 @@ export const uploadMySickNote = createServerFn({ method: "POST" })
     const { requireStaff } = await import("./my-portal.server");
     const { submitSickNote } = await import("./leave.server");
     const me = await requireStaff(context);
-    const result = await submitSickNote(me.db, me.employee.id, data);
-    return { status: result.status, stored: result.stored, workedDays: result.conflicts?.workedDays ?? [] };
+    return sickAnswer(await submitSickNote(me.db, me.employee.id, data));
+  });
+
+/** Ziek melden zonder briefje; het briefje kan later bij dezelfde periode. */
+export const reportMySickDays = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])
+  .inputValidator((d: unknown) => sickReportSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { requireStaff } = await import("./my-portal.server");
+    const { submitSickReport } = await import("./leave.server");
+    const me = await requireStaff(context);
+    return sickAnswer(await submitSickReport(me.db, me.employee.id, data));
+  });
+
+export const getMyHourRequests = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])
+  .handler(async ({ context }) => {
+    const { loadHourRequests, requirePerson } = await import("./dossier.server");
+    const me = await requirePerson(context);
+    return loadHourRequests(me.db, me.employee.id);
+  });
+
+export const requestMyHours = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])
+  .inputValidator((d: unknown) => hourRequestSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { requirePerson, submitHourRequest } = await import("./dossier.server");
+    return submitHourRequest(await requirePerson(context), data);
+  });
+
+export const getMyDossier = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])
+  .handler(async ({ context }) => (await import("./dossier.server")).loadMyDossier(context));
+
+export const uploadMyOwnDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])
+  .inputValidator((d: unknown) => ownDocumentSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { requireStaff } = await import("./my-portal.server");
+    const { storeOwnDocument } = await import("./dossier.server");
+    const me = await requireStaff(context);
+    return storeOwnDocument(me.db, me.employee.id, context.userId, data);
+  });
+
+export const signMyOwnContract = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])
+  .inputValidator((d: unknown) => signContractSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const { requireStaff } = await import("./my-portal.server");
+    const { signOwnContract } = await import("./dossier.server");
+    return signOwnContract(await requireStaff(context), data);
   });

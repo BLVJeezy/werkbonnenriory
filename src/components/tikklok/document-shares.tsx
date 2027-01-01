@@ -8,7 +8,7 @@ type Doc = { id: string; title: string; file_size: number };
 
 /**
  * Documents of one employee with a switch per document: off (the default) keeps it internal,
- * on shows it to that employee under 'Mijn documenten'. The file stays where it is.
+ * on shows it to that employee under 'Mijn dossier'. The file stays where it is.
  */
 export function DocumentShareList({ employeeId, employeeName, documents }: { employeeId: string; employeeName: string; documents: Doc[] }) {
   const qc = useQueryClient();
@@ -28,7 +28,7 @@ export function DocumentShareList({ employeeId, employeeName, documents }: { emp
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        Documenten zijn standaard intern. Zet de schakelaar aan om een document te tonen aan {employeeName} onder ‘Mijn documenten’.
+        Documenten zijn standaard intern. Zet de schakelaar aan om een document te tonen aan {employeeName} onder ‘Mijn dossier’.
       </p>
       {shares.data && !shares.data.ready && (
         <p role="alert" className="text-sm text-destructive">Delen met de medewerker is nog niet geactiveerd in de database.</p>

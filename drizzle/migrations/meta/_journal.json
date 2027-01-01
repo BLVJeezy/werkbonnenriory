@@ -1779,6 +1779,13 @@
       "when": 1798832201028,
       "tag": "0283_sick_notes_and_leave_flow",
       "breakpoints": true
+    },
+    {
+      "idx": 284,
+      "version": "7",
+      "when": 1798834172819,
+      "tag": "0284_sick_report_without_note",
+      "breakpoints": true
     }
   ]
 }

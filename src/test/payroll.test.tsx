@@ -14,6 +14,7 @@ const download = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
 vi.mock("@/lib/payroll/payroll.functions", () => api);
 vi.mock("@/lib/employee-portal.functions", () => portal);
 vi.mock("@/lib/file-download", () => download);
+vi.mock("@/lib/tikklok/my-portal.functions", () => ({ getMyDossier: () => Promise.resolve({ kind: "none" }), uploadMyOwnDocument: vi.fn(), signMyOwnContract: vi.fn(), uploadMySickNote: vi.fn(), reportMySickDays: vi.fn(), requestMyLeave: vi.fn(), withdrawMyLeave: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

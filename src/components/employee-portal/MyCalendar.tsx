@@ -12,7 +12,7 @@ import { monthGrid, monthTitle } from "@/lib/tikklok/month-report";
 import { brusselsDay } from "@/lib/tikklok/overtime-rules";
 import { getMyAgenda } from "@/lib/tikklok/my-portal.functions";
 import type { AgendaItem } from "@/lib/tikklok/my-portal.server";
-import { LeaveDialog, rangeText, RequestList, SickNoteDialog, type Range } from "./Absence";
+import { LeaveDialog, rangeText, RequestList, SickDialog, type Range, type SickForm } from "./Absence";
 import { useMyBalance } from "./Balance";
 import { PortalNotice, PortalShell, portalKeys, usePortalNow } from "./shared";
 
@@ -46,7 +46,7 @@ export function MyCalendar() {
   const [range, setRange] = useState<Range | null>(null);
   const [item, setItem] = useState<AgendaItem | null>(null);
   const [leave, setLeave] = useState<Range | null>(null);
-  const [sick, setSick] = useState<Range | null>(null);
+  const [sick, setSick] = useState<SickForm | null>(null);
   const today = brusselsDay(usePortalNow());
   const { gridStart, gridEnd } = monthGrid(month);
   const work = useQuery({ queryKey: portalKeys.work, queryFn: () => fetchWork() });
@@ -101,7 +101,7 @@ export function MyCalendar() {
         <h2 className="font-bold">{range ? rangeText(range) : `Vandaag, ${longDay(today)}`}</h2>
         <div className="grid gap-2 sm:grid-cols-2">
           <Button type="button" className="h-11" onClick={() => setLeave(picked)}><CalendarOff className="mr-2 size-4" />Verlof aanvragen</Button>
-          <Button type="button" variant="outline" className="h-11" onClick={() => setSick(picked)}><HeartPulse className="mr-2 size-4" />Ziektebriefje doorgeven</Button>
+          <Button type="button" variant="outline" className="h-11" onClick={() => setSick({ ...picked, mode: "report" })}><HeartPulse className="mr-2 size-4" />Ziek melden</Button>
         </div>
         {listed.length === 0 ? <p className="text-sm text-muted-foreground">{agenda.isPending ? "Agenda laden…" : agenda.isError ? "" : "Niets gepland."}</p> : (
           <ul className="divide-y" aria-label="Agenda van de gekozen dagen">
@@ -117,12 +117,12 @@ export function MyCalendar() {
       <section aria-labelledby="aanvragen-titel" className="rounded-lg border bg-card p-4">
         <h2 id="aanvragen-titel" className="font-bold">Mijn aanvragen</h2>
         {balance.isError && <p role="alert" className="text-sm">Je aanvragen konden niet geladen worden.</p>}
-        {balance.data?.kind === "employee" && <RequestList requests={balance.data.requests} />}
+        {balance.data?.kind === "employee" && <RequestList requests={balance.data.requests} onSick={setSick} />}
       </section>
 
       <ItemDialog item={item} onClose={() => setItem(null)} />
       <LeaveDialog range={leave} onClose={() => setLeave(null)} />
-      <SickNoteDialog range={sick} onClose={() => setSick(null)} />
+      <SickDialog form={sick} onClose={() => setSick(null)} />
     </PortalShell>
   );
 }
