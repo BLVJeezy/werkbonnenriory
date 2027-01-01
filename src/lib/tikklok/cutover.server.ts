@@ -182,6 +182,9 @@ export async function buildCutover(db: CutoverDb, actor: string, rawExport: unkn
 export type BuiltCutover = Awaited<ReturnType<typeof buildCutover>>;
 
 const PROOF_REQUIRED = "Een registratie uitsluiten of uren corrigeren kan alleen met een geldig eindbewijs: een volledige, finale export van de stilgezette oude tikklok van hoogstens 12 uur oud, bevestigd in een proefrun van hoogstens 6 uur oud. Er is niets gewijzigd.";
+const FIRST_EXCLUDE = "Sluit eerst de gekozen registraties uit en doe dan een nieuwe proefrun. Er is niets overgenomen.";
+const FIRST_CORRECT = "Pas eerst de nagekeken uren van de bestaande registraties aan en doe dan een nieuwe proefrun. Er is niets overgenomen.";
+const FIRST_PARENT = "Deze rijen verwijzen naar gegevens die nog overgenomen moeten worden. Neem die eerst over en doe dan een nieuwe proefrun. Er is niets gewijzigd.";
 export function cutoverErrorMessage(error: { message?: string | null; code?: string | null } | null | undefined): string {
   const raw = error?.message ?? "";
   const known: [string, string][] = [
@@ -219,6 +222,7 @@ export function cutoverErrorMessage(error: { message?: string | null; code?: str
     ["TKI_NOT_HISTORICAL", "Een registratie eindigt na het stilzetten van de oude tikklok. Er is niets gewijzigd."],
     ["TKI_LINKED", "Er hangt een correctieverzoek aan deze registratie. Er is niets uitgesloten."],
     ["TKI_AUTHOR", "Een gekozen auteur is geen bevestigde beheerder van dit bedrijf. Er is niets gewijzigd."],
+    ["TKI_FIRST_EXCLUDE", FIRST_EXCLUDE], ["TKI_FIRST_CORRECT", FIRST_CORRECT], ["TKI_FIRST_PARENT", FIRST_PARENT],
     ["TKI_EMPTY", "Er is voor dit onderdeel niets over te nemen."],
     ["TKI_FORMAT", "Dit exportformaat is onbekend. Er is niets vastgelegd."],
     ["TKI_FILE_NOT_IN_EXPORT", "Dit bestand hoort niet bij een document uit een recente, gecontroleerde export. Doe een nieuwe proefrun. Er is niets opgeladen."],
@@ -249,7 +253,7 @@ export async function recordDryRun(admin: CutoverRpc, actor: string, built: Buil
     p_actor: actor, p_source_hash: built.sourceHash, p_plan_hash: built.planHash,
     p_to_insert: built.plan.toInsert + built.plan.updates.length + built.plan.exclusions.length, p_held: built.plan.held.length, p_blockers: built.plan.blockers.length,
     p_summary: { matrix: report.matrix, held: report.held, minutes: report.minutes, differing: report.differing, targetOnly: report.targetOnly, defaulted: report.defaulted, notFinal: proof.notFinal, documents: built.documents, files: built.files, updates: report.updateKeys, reviewed: report.reviewed, clockReview: report.clockReview,
-      authors: built.authors, authorRows: report.authorRows, ...(built.clockUpdates.length ? { clockUpdates: built.clockUpdates } : {}), ...(report.exclusions.length ? { exclusions: report.exclusions, sourceEntryIds: built.sourceEntryIds } : {}) },
+      authors: built.authors, authorRows: report.authorRows, ...(built.clockUpdates.length ? { clockUpdates: built.clockUpdates } : {}), ...(report.waits.length ? { waits: report.waits } : {}), ...(report.exclusions.length ? { exclusions: report.exclusions, sourceEntryIds: built.sourceEntryIds } : {}) },
     p_target_fingerprint: built.fingerprint,
     p_proof: {
       format: proof.format, kind: proof.kind, complete: proof.complete, source_blockers: proof.sourceBlockers, missing_files: proof.missingFiles,
@@ -292,7 +296,11 @@ async function assertFrozenProof(db: CutoverDb, built: BuiltCutover, now = new D
 }
 /** Uitsluiten gaat altijd eerst: daarna telt een nieuwe proefrun met de stand zonder die registraties. */
 function assertNoExclusions(built: BuiltCutover) {
-  if (built.plan.exclusions.length > 0) throw new Error("Sluit eerst de gekozen registraties uit en doe dan een nieuwe proefrun. Er is niets overgenomen.");
+  if (built.plan.exclusions.length > 0) throw new Error(FIRST_EXCLUDE);
+}
+/** Wat naar een nog over te nemen rij verwijst, wacht op die rij. */
+function assertNoWaits(built: BuiltCutover, category: string) {
+  if (built.plan.waits.some((w) => w.table === category)) throw new Error(FIRST_PARENT);
 }
 const written = (data: unknown) => {
   const result = (data ?? {}) as { run?: string; written?: number; already?: boolean };
@@ -301,6 +309,9 @@ const written = (data: unknown) => {
 export async function applyCategory(admin: CutoverRpc, actor: string, built: BuiltCutover, expectedPlanHash: string, category: string) {
   assertCurrent(built, expectedPlanHash);
   assertNoExclusions(built);
+  // Registraties toevoegen kan pas op de verbeterde uren: het plan hierboven rekent met die correcties, de databank nog niet.
+  if (category === "tk_time_entries" && built.clockUpdates.length > 0) throw new Error(FIRST_CORRECT);
+  assertNoWaits(built, category);
   const rows = built.plan.inserts[category] ?? [];
   if (rows.length === 0) throw new Error("Er is voor dit onderdeel niets over te nemen.");
   const { data, error } = await admin.rpc("tk_import_apply", { p_actor: actor, p_category: category, p_rows: rows, p_source_hash: built.sourceHash, p_plan_hash: built.planHash });
@@ -311,6 +322,7 @@ export async function applyCategory(admin: CutoverRpc, actor: string, built: Bui
 export async function reconcileCategory(admin: CutoverDb, actor: string, built: BuiltCutover, expectedPlanHash: string, category: string) {
   assertCurrent(built, expectedPlanHash);
   assertNoExclusions(built);
+  assertNoWaits(built, category);
   const clock = category === "tk_time_entries";
   const changes = clock ? built.clockUpdates : built.plan.updates.filter((u) => u.table === category).map((u) => ({ key: u.targetKey, set: u.set }));
   if (changes.length === 0) throw new Error("Er is voor dit onderdeel niets aan te passen.");

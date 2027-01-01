@@ -107,7 +107,9 @@ export type Plan = {
   blockers: string[];
 };
 
-export type ReconcileInput = { source: Snapshot; target: Snapshot; crosswalk?: Crosswalk; /** Private storage paths already present at the destination. */ targetFiles?: string[] };
+export type ReconcileInput = { source: Snapshot; target: Snapshot; crosswalk?: Crosswalk; /** Private storage paths already present at the destination. */ targetFiles?: string[];
+  /** Target time-entry id → approved column values. Only the overlap scan reads it: comparison, counts and the reported rows keep the current state. */
+  entryEdits?: ReadonlyMap<string, Row> };
 
 export function planReconciliation(input: ReconcileInput): Plan {
   const source = normalizeSnapshot(input.source);
@@ -226,7 +228,10 @@ export function planReconciliation(input: ReconcileInput): Plan {
   const plannedEntries = inserts["tk_time_entries"] ?? [];
   const dropped = new Set<string>();
   const byEmployee = new Map<string, Row[]>();
-  for (const r of target["tk_time_entries"] ?? []) byEmployee.set(String(r["employee_id"]), [...(byEmployee.get(String(r["employee_id"])) ?? []), r]);
+  for (const current of target["tk_time_entries"] ?? []) {
+    const r = { ...current, ...input.entryEdits?.get(String(current["id"])) };
+    byEmployee.set(String(r["employee_id"]), [...(byEmployee.get(String(r["employee_id"])) ?? []), r]);
+  }
   const end = (r: Row) => (r["clock_out"] ? ms(r["clock_out"]) : Infinity);
   for (const entry of plannedEntries) {
     const employee = String(entry["employee_id"]);

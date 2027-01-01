@@ -171,6 +171,8 @@ export function CutoverPanel() {
   const categories = CUTOVER_CATEGORY_ORDER.filter((c) => (report?.insertKeys[c]?.length ?? 0) > 0);
   const nextCategory = categories.find((c) => !applied.has(c));
   const updateTables = [...new Set((report?.updateKeys ?? []).map((u) => u.table))];
+  const clockFixPending = updateTables.includes("tk_time_entries");
+  const waitsFor = (table: string) => [...new Set((report?.waits ?? []).filter((w) => w.table === table).map((w) => label(w.parent)))].join(", ");
   const clockDigest = result?.digests.clockReview ?? null;
   const exclusions = decisions.exclusions ?? [];
   const reasonMissing = exclusions.some((e) => e.reason.trim().length < EXCLUDE_REASON_MIN);
@@ -542,13 +544,13 @@ export function CutoverPanel() {
                   const count = (report.updateKeys ?? []).filter((u) => u.table === t).length, id = `update:${t}`;
                   return (
                     <li key={t} className="grid gap-2 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                      <span className="min-w-0"><strong>{label(t)} aanpassen</strong> · {count} {count === 1 ? "rij" : "rijen"}, alleen de gekozen velden{t === "tk_time_entries" && !proof?.final && <span role="status" className="mt-1 block">Uren corrigeren kan pas met een geldig eindbewijs: een volledige, finale export van de stilgezette oude tikklok.</span>}</span>
+                      <span className="min-w-0"><strong>{label(t)} aanpassen</strong> · {count} {count === 1 ? "rij" : "rijen"}, alleen de gekozen velden{t === "tk_time_entries" && !proof?.final && <span role="status" className="mt-1 block">Uren corrigeren kan pas met een geldig eindbewijs: een volledige, finale export van de stilgezette oude tikklok.</span>}{waitsFor(t) && <span role="status" className="mt-1 block">Neem eerst {waitsFor(t)} over en start een nieuwe proefrun.</span>}</span>
                       {confirming === id ? (
                         <span className="flex flex-wrap gap-2">
                           <Button size="sm" disabled={reconcile.isPending} onClick={() => reconcile.mutate(t)}>{reconcile.isPending ? "Bezig…" : `Ja, ${count} ${count === 1 ? "rij" : "rijen"} aanpassen`}</Button>
                           <Button size="sm" variant="outline" disabled={reconcile.isPending} onClick={() => setConfirming(null)}>Annuleren</Button>
                         </span>
-                      ) : <Button size="sm" variant="outline" disabled={!report.ready || stale || planned.length > 0 || reconcile.isPending || (t === "tk_time_entries" && !proof?.final)} onClick={() => setConfirming(id)}>Aanpassen</Button>}
+                      ) : <Button size="sm" variant="outline" disabled={!report.ready || stale || planned.length > 0 || reconcile.isPending || !!waitsFor(t) || (t === "tk_time_entries" && !proof?.final)} onClick={() => setConfirming(id)}>Aanpassen</Button>}
                     </li>
                   );
                 })}
@@ -560,14 +562,14 @@ export function CutoverPanel() {
                 const done = applied.has(c);
                 return (
                   <li key={c} className="grid gap-2 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                    <span className="min-w-0"><strong>{label(c)}</strong> · {count} {count === 1 ? "rij" : "rijen"}{done ? " · overgenomen" : ""}</span>
+                    <span className="min-w-0"><strong>{label(c)}</strong> · {count} {count === 1 ? "rij" : "rijen"}{done ? " · overgenomen" : ""}{c === "tk_time_entries" && clockFixPending && <span role="status" className="mt-1 block">Pas eerst de nagekeken uren hierboven aan en start een nieuwe proefrun.</span>}</span>
                     {done ? <CheckCircle2 className="size-4 text-emerald-600" aria-label="Overgenomen" /> : confirming === c ? (
                       <span className="flex flex-wrap gap-2">
                         <Button size="sm" disabled={apply.isPending} onClick={() => apply.mutate(c)}>{apply.isPending ? "Bezig…" : `Ja, ${count} ${count === 1 ? "rij" : "rijen"} overnemen`}</Button>
                         <Button size="sm" variant="outline" disabled={apply.isPending} onClick={() => setConfirming(null)}>Annuleren</Button>
                       </span>
                     ) : (
-                      <Button size="sm" variant="outline" disabled={!report.ready || stale || planned.length > 0 || c !== nextCategory || apply.isPending} onClick={() => setConfirming(c)}>Overnemen</Button>
+                      <Button size="sm" variant="outline" disabled={!report.ready || stale || planned.length > 0 || c !== nextCategory || (c === "tk_time_entries" && clockFixPending) || !!waitsFor(c) || apply.isPending} onClick={() => setConfirming(c)}>Overnemen</Button>
                     )}
                   </li>
                 );

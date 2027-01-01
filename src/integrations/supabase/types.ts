@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
+    PostgrestVersion: "16.7"
   }
   public: {
     Tables: {
@@ -9467,6 +9467,10 @@ export type Database = {
       }
       tk_import_check_authors: {
         Args: { p_actor: string; p_authors: Json }
+        Returns: undefined
+      }
+      tk_import_check_order: {
+        Args: { p_category: string; p_kind: string; p_tenant: string }
         Returns: undefined
       }
       tk_import_delete_rows: {

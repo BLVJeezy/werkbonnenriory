@@ -134,3 +134,43 @@ describe("9 gedeelde HR- en loonrijen met andere waarden", () => {
     expect((await review(f, input)).plan.targetOnly[0]?.accepted).toBe(false);
   });
 });
+
+describe("aansluitende registratie naast een gekozen tijdcorrectie", () => {
+  const T = (clock: string) => `2026-10-10T${clock}+00:00`;
+  const row = (n: number, from: string, to: string): Row => ({ id: uuid(n), employee_id: emp(1), clock_in: T(from), clock_out: T(to), created_at: T("06:00:00") });
+  const A = uuid(9101), B = uuid(9102), KEY = `tk_time_entries:${B}`;
+  const setup = (a: Row, b: Row, here: Row) => {
+    const f = cutoverFixture(0);
+    f.exp.tables["time_entries"] = [a, b]; f.target["tk_time_entries"] = [{ ...b, ...here, tenant_id: "t" }];
+    return { ...f, plan: (from: string[] | null) => planCutover({ exp: f.exp, target: f.target, decisions: { keepTarget: from ? [] : [KEY], users: {}, useSource: from ? { [KEY]: from } : {} } }) };
+  };
+  const adjacent = () => setup(row(9101, "07:00:00", "07:20:00"), row(9102, "07:20:00", "15:00:00"), { clock_in: T("07:19:29") });
+  it("telt mee zodra de correctie gekozen is, en blijft achter wanneer Werkbonnen behouden blijft", () => {
+    const f = adjacent(), plan = f.plan(["clock_in"]);
+    expect(plan.inserts["tk_time_entries"]?.map((r) => r["id"])).toEqual([A]);
+    expect(plan.clockReview).toMatchObject([{ id: A, verdict: "candidate", with: [] }]);
+    expect(plan).toMatchObject({ held: [], blockers: [], ready: true, final: false });
+    expect(plan.minutes.find((m) => m.employee === emp(1))).toMatchObject({ sourceMinutes: 480, targetAfterMinutes: 480, exact: true });
+    expect(plan.updates).toEqual([{ table: "tk_time_entries", key: B, targetKey: B, set: { clock_in: T("07:20:00") } }]);
+    expect(plan.differingRows[0]?.target).toEqual({ clock_in: T("07:19:29") });
+    expect(f.target["tk_time_entries"]?.[0]?.["clock_in"]).toBe(T("07:19:29")); // de invoer zelf wijzigt nooit
+    const kept = f.plan(null);
+    expect(kept.held).toEqual([{ table: "tk_time_entries", key: A, reason: "overlap", with: B }]);
+    expect(kept.toInsert).toBe(0);
+  });
+  it("blijft achter als ze ook na de correctie overlapt, al is het één seconde, of als de correctie haar zelf doet overlappen", () => {
+    expect(setup(row(9101, "07:00:00", "07:20:01"), row(9102, "07:20:00", "15:00:00"), { clock_in: T("07:19:29") }).plan(["clock_in"]).held).toMatchObject([{ key: A, reason: "overlap", with: B }]);
+    const widened = setup(row(9101, "07:00:00", "07:20:00"), row(9102, "07:10:00", "15:00:00"), { clock_in: T("07:20:00") }).plan(["clock_in"]);
+    expect(widened.held).toMatchObject([{ key: A, reason: "overlap", with: B }]);
+    expect(widened.inserts["tk_time_entries"]).toBeUndefined();
+  });
+  it("een verzoek kan niet naar een achterblijvende registratie verwijzen, en een onverklaarde bronrij blokkeert", () => {
+    const f = adjacent(), R = uuid(9201), request = { id: R, employee_id: emp(1), clock_in: T("07:00:00"), clock_out: T("07:20:00"), status: "approved", reviewed_by: null, approved_entry_id: A };
+    f.exp.tables["time_entry_requests"] = [request]; f.target["tk_time_entry_requests"] = [{ ...request, status: "pending", approved_entry_id: null, tenant_id: "t" }];
+    const decide = (clock: boolean) => planCutover({ exp: f.exp, target: f.target, decisions: { keepTarget: clock ? [] : [KEY], users: {}, useSource: { [`tk_time_entry_requests:${R}`]: ["approved_entry_id", "status"], ...(clock ? { [KEY]: ["clock_in"] } : {}) } } });
+    expect(decide(true)).toMatchObject({ blockers: [], waits: [{ table: "tk_time_entry_requests", key: R, parent: "tk_time_entries", parentKey: A }] });
+    expect(decide(false).blockers.join()).toMatch(/approved_entry_id verwijst naar .* en die rij komt niet over/);
+    f.exp.tables["time_entry_requests"] = [{ ...request, id: uuid(9202), approved_entry_id: uuid(9999) }]; f.target["tk_time_entry_requests"] = [];
+    expect(f.plan(["clock_in"]).blockers.join()).toMatch(/tk_time_entry_requests: 1 rij\(en\) uit de oude tikklok hebben geen verklaring/);
+  });
+});

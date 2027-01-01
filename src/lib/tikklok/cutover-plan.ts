@@ -56,6 +56,8 @@ export type TargetOnlyClock = { id: string; employee: string; clockIn: string; c
 /** Een verschil met de waarden zelf: alleen voor het scherm van de beheerder, nooit in het logboek of het rapport. */
 export type DifferingRow = { table: string; key: string; columns: string[]; /** Velden die niet uit de oude tikklok overgenomen kunnen worden, met de reden. */ locked: Record<string, string>; source: Row; target: Row };
 export type RowUpdate = { table: string; key: string; targetKey: string; set: Row };
+/** Deze rij verwijst naar een rij die zelf nog overgenomen moet worden: eerst die, dan een nieuwe proefrun. */
+export type RowWait = { table: string; key: string; parent: string; parentKey: string };
 /** Elke registratie die alleen in de oude tikklok bestaat, met de oorspronkelijke tijdstippen. */
 export type ClockReviewRow = { id: string; employee: string; clockIn: string; clockOut: string | null; minutes: number | null; verdict: "candidate" | "overlap" | "open" | "blocked"; with: string[] };
 /** Keuze van de beheerder zoals het scherm ze doorgeeft: gebonden aan de exacte inhoud die hij zag. */
@@ -74,6 +76,7 @@ export type CutoverPlan = {
   differingRows: DifferingRow[];
   /** Beoordeelde aanpassingen van bestaande rijen: alleen de gekozen velden. */
   updates: RowUpdate[];
+  waits: RowWait[];
   reviewed: { table: string; key: string; fromSource: string[]; kept: string[] }[];
   clockReview: ClockReviewRow[];
   blockers: string[];
@@ -320,7 +323,7 @@ export async function verifyCutoverExport(raw: unknown, opts: { now: Date; sourc
 /** De vingerafdruk van de omgezette gegevens (na normaliseren), niet die van de bron: ze bindt het plan aan de inhoud. */
 export const sourceDigestInput = (exp: CutoverExport) => canonicalJson({ tables: normalizeSnapshot(exp.tables), files: [...exp.files].sort((a, b) => a.path.localeCompare(b.path)) });
 /** Het plan legt exact vast welke rijen erbij komen en welke tegengehouden zijn. */
-export const planDigestInput = (plan: CutoverPlan, sourceHash: string) => canonicalJson({ sourceHash, inserts: plan.inserts, held: plan.held, differing: plan.differing, blockers: plan.blockers, targetOnly: plan.targetOnly, defaulted: plan.defaulted, updates: plan.updates, reviewed: plan.reviewed, clockReview: plan.clockReview, ...(plan.exclusions.length ? { exclusions: plan.exclusions } : {}), ...(plan.authorRows.length ? { authorRows: plan.authorRows } : {}) });
+export const planDigestInput = (plan: CutoverPlan, sourceHash: string) => canonicalJson({ sourceHash, inserts: plan.inserts, held: plan.held, differing: plan.differing, blockers: plan.blockers, targetOnly: plan.targetOnly, defaulted: plan.defaulted, updates: plan.updates, reviewed: plan.reviewed, clockReview: plan.clockReview, ...(plan.exclusions.length ? { exclusions: plan.exclusions } : {}), ...(plan.authorRows.length ? { authorRows: plan.authorRows } : {}), ...(plan.waits.length ? { waits: plan.waits } : {}) });
 
 const ms = (v: unknown) => (typeof v === "string" ? Date.parse(v) : NaN);
 const closedMinutes = (r: Row) => (r["clock_out"] ? Math.round((ms(r["clock_out"]) - ms(r["clock_in"])) / 60000) : 0);
@@ -410,8 +413,8 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
   if (exclusions.length > 0) { const out = new Set(exclusions.map((e) => e.id)); target["tk_time_entries"] = allTargetEntries.filter((r) => !out.has(String(r["id"]))); }
   const openIds = sourceEntries.filter((r) => r["clock_out"] == null).map((r) => String(r["id"]));
   const useSource = decisions.useSource ?? {};
-  const reconcile = (kept: string[]) => planReconciliation({
-    source, target,
+  const reconcile = (kept: string[], entryEdits?: ReadonlyMap<string, Row>) => planReconciliation({
+    source, target, ...(entryEdits ? { entryEdits } : {}),
     crosswalk: {
       users: decisions.users,
       openShifts: Object.fromEntries(openIds.map((id) => [id, "skip" as const])),
@@ -441,7 +444,10 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
     if (chosen.length > 0) updates.push({ table: d.table, key: d.key, targetKey: keyOf(d.table, targetRow), set: Object.fromEntries(chosen.map((c) => [c, sourceRow[c] ?? null])) });
     if (chosen.length > 0 || decisions.keepTarget.includes(key)) reviewed.push({ table: d.table, key: d.key, fromSource: chosen, kept: d.columns.filter((c) => !chosen.includes(c)) });
   }
-  const plan = reconcile(reviewed.map((v) => `${v.table}:${v.key}`));
+  // Een goedgekeurde tijdcorrectie telt mee bij het zoeken naar overlap: anders valt een aansluitende registratie uit de
+  // bron weg op een tijdstip dat net verbeterd wordt. Vergelijking, verschillen en aantallen blijven die van de huidige rij.
+  const entryUpdates = new Map(updates.filter((u) => u.table === "tk_time_entries").map((u) => [u.targetKey, u.set]));
+  const plan = reconcile(reviewed.map((v) => `${v.table}:${v.key}`), entryUpdates);
   const inserts: Snapshot = Object.fromEntries(Object.entries(plan.inserts).map(([t, rows]) => [t, [...rows]]));
   const hold = (table: string, key: string, reason: HeldReason, other?: string) => {
     if (held.some((h) => h.table === table && h.key === key)) return;
@@ -461,7 +467,6 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
   const sameEmployee = new Set(plan.employees.filter((e) => e.status === "same-id").map((e) => e.sourceId));
   const sourceOnly = sourceEntries.filter((r) => r["clock_out"] != null && !targetEntryIds.has(String(r["id"])) && sameEmployee.has(String(r["employee_id"])));
   // Na een beoordeelde aanpassing telt de nieuwe stand van de bestaande registratie.
-  const entryUpdates = new Map(updates.filter((u) => u.table === "tk_time_entries").map((u) => [u.targetKey, u.set]));
   const targetEntries = (target["tk_time_entries"] ?? []).map((r) => ({ ...r, ...(entryUpdates.get(String(r["id"])) ?? {}) } as Row));
   const others = [...targetEntries, ...sourceOnly];
   const end = (r: Row) => (r["clock_out"] ? ms(r["clock_out"]) : Infinity);
@@ -522,9 +527,9 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
     }
   }
   for (const row of source["tk_time_entry_requests"] ?? []) {
-    // De proefrun slaat zo'n rij al over; hier krijgt ze een reden in het rapport.
-    const id = String(row["id"]);
-    if (row["approved_entry_id"] != null && held.some((h) => h.table === "tk_time_entries" && h.key === String(row["approved_entry_id"])) && !(target["tk_time_entry_requests"] ?? []).some((r) => String(r["id"]) === id)) hold("tk_time_entry_requests", id, "depends", String(row["approved_entry_id"]));
+    // De proefrun slaat zo'n rij al over; hier krijgt ze een reden in het rapport. Ook een bestaand verzoek dat daardoor niet vergeleken is.
+    const id = String(row["id"]), here = (target["tk_time_entry_requests"] ?? []).some((r) => String(r["id"]) === id);
+    if (row["approved_entry_id"] != null && held.some((h) => h.table === "tk_time_entries" && h.key === String(row["approved_entry_id"])) && (!here || !differingRows.some((d) => d.table === "tk_time_entry_requests" && d.key === id))) hold("tk_time_entry_requests", id, "depends", String(row["approved_entry_id"]));
   }
 
   // Wat de proefrun als open punt meldt en hier al een eigen reden kreeg, is geen blokkering meer.
@@ -537,6 +542,29 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
     delete inserts[table];
   }
   for (const key of Object.keys(inserts)) if ((inserts[key] ?? []).length === 0) delete inserts[key];
+
+  // Verwijzingen: wat op een nog over te nemen rij wacht, komt na die rij; een gekozen verwijzing naar een rij die niet komt, kan niet.
+  const waits: RowWait[] = [];
+  for (const [table, rule] of Object.entries(RECONCILE_TABLES)) {
+    for (const [column, parent] of Object.entries(rule.fks ?? {})) {
+      const here = new Set((target[parent] ?? []).map((r) => keyOf(parent, r))), coming = new Set((inserts[parent] ?? []).map((r) => keyOf(parent, r)));
+      const rows = [...(inserts[table] ?? []).map((r) => ({ key: keyOf(table, r), set: r, update: false })), ...updates.filter((u) => u.table === table).map((u) => ({ key: u.key, set: u.set, update: true }))];
+      for (const row of rows) {
+        const parentKey = row.set[column] == null ? null : String(row.set[column]);
+        if (parentKey === null || here.has(parentKey)) continue;
+        if (coming.has(parentKey)) waits.push({ table, key: row.key, parent, parentKey });
+        else if (row.update) blockers.push(`${table} ${row.key}: het gekozen veld ${column} verwijst naar ${parentKey}, en die rij komt niet over`);
+      }
+    }
+  }
+  // Niets valt stil weg: elke bronrij is gelijk, beoordeeld, afwijkend, over te nemen of met een reden tegengehouden.
+  for (const t of plan.tables) {
+    const rule = RECONCILE_TABLES[t.table];
+    if (!rule || rule.singleton || t.table === "tk_employees") continue;
+    const expected = (source[t.table] ?? []).filter((r) => !rule.employee || r[rule.employee] == null || sameEmployee.has(String(r[rule.employee]))).length;
+    const missing = expected - t.identical - t.keptTarget - t.differing - (inserts[t.table] ?? []).length - held.filter((h) => h.table === t.table).length;
+    if (missing !== 0) blockers.push(`${t.table}: ${Math.abs(missing)} rij(en) uit de oude tikklok hebben geen verklaring in het plan; er wordt niets overgenomen`);
+  }
   // Wat alleen in Werkbonnen bestaat blijft, maar pas na een uitdrukkelijke bevestiging per onderdeel van de export.
   const targetOnly = plan.tables.filter((t) => t.targetOnly > 0 && t.table in source).map((t) => {
     const inSource = new Set((source[t.table] ?? []).map((r) => keyOf(t.table, r)));
@@ -592,7 +620,7 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
   const toInsert = Object.values(inserts).reduce((n, rows) => n + rows.length, 0);
   const unique = [...new Set(blockers)];
   return {
-    inserts, matrix, held, differing: plan.differing, differingRows, updates, reviewed, clockReview, blockers: unique, userRefs: sourceUserRefs(source), authorRows, targetOnlyClocks, exclusions, targetOnly, defaulted, minutes,
+    inserts, matrix, held, differing: plan.differing, differingRows, updates, waits, reviewed, clockReview, blockers: unique, userRefs: sourceUserRefs(source), authorRows, targetOnlyClocks, exclusions, targetOnly, defaulted, minutes,
     notCarriedOver: [...plan.notCarriedOver, ...notCarriedOver], toInsert,
     ready: unique.length === 0, final: unique.length === 0 && held.length === 0 && toInsert === 0 && updates.length === 0 && exclusions.length === 0,
   };

@@ -6,9 +6,10 @@ import m3 from "../../drizzle/migrations/0269_tikklok_cutover_target_columns.sql
 import m4 from "../../drizzle/migrations/0270_tikklok_cutover_bound_proof_and_review.sql?raw";
 import m5 from "../../drizzle/migrations/0280_tikklok_cutover_clock_exclusion_and_authors.sql?raw";
 import m6 from "../../drizzle/migrations/0281_tikklok_cutover_correction_proof_and_paid_payroll.sql?raw";
+import m7 from "../../drizzle/migrations/0282_tikklok_cutover_fixed_order.sql?raw";
 import tables from "./fixtures/tikklok-tables.sql?raw";
 import { applyCategory, buildCutover, excludeEntries, reconcileCategory, recordDryRun, verifiedAdmins, type CutoverDb } from "@/lib/tikklok/cutover.server";
-import { EXCLUDE_WORDS, type ReviewInput } from "@/lib/tikklok/cutover-plan";
+import { CUTOVER_CATEGORY_ORDER, EXCLUDE_WORDS, type ReviewInput } from "@/lib/tikklok/cutover-plan";
 import type { Row } from "@/lib/tikklok/reconcile";
 import { savePayrollRuns } from "@/lib/tikklok/payroll-save.server";
 import { reseal, singleCompanyEnvelope, type Envelope } from "./cutover-fixture";
@@ -93,7 +94,9 @@ beforeEach(async () => {
     CREATE FUNCTION public.tk_clock_allowed(p uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
     CREATE FUNCTION public.tk_set_clock_writer(p_writer text, p_confirmation text) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;
     CREATE TABLE storage.objects(id uuid DEFAULT gen_random_uuid(), bucket_id text, name text, metadata jsonb, created_at timestamptz DEFAULT now());`);
-  for (const m of [m1, m2, m3, m4, m5, m6]) await pg.exec(m);
+  for (const m of [m1, m2, m3, m4, m5, m6, m7]) await pg.exec(m);
+  // Zoals in de echte databank: een correctieverzoek verwijst alleen naar een bestaande registratie.
+  await pg.exec("ALTER TABLE public.tk_time_entry_requests ADD CONSTRAINT approved_entry_fk FOREIGN KEY (approved_entry_id) REFERENCES public.tk_time_entries(id) ON DELETE SET NULL");
   const put = async (table: string, rows: Row[], tenant = HOME) => { await root("SELECT 1"); await pg.exec("SELECT set_config('tk_import.writing','on',false)"); for (const r of rows) await pg.query(`INSERT INTO public.${table} SELECT * FROM jsonb_populate_record(NULL::public.${table}, $1::jsonb)`, [JSON.stringify({ pin: "x", ...r, tenant_id: tenant })]); };
   await put("tk_employees", env.tables["employees"]!); await put("tk_employees", [{ ...env.tables["employees"]![0]!, id: FOREIGN, name: "Ander bedrijf" }], OTHER);
   for (const t of ["company_settings", "payroll_settings", "calendar_settings", "time_entries", "time_entry_requests"]) await put(`tk_${t}`, (env.tables[t] ?? []).map((r) => ("reviewed_by" in r ? { ...r, reviewed_by: null } : r)));
@@ -336,4 +339,120 @@ describe("auteur uit de oude tikklok", () => {
     const forged = await server().rpc("tk_import_record_dry_run", { p_actor: ADMIN, p_source_hash: "a".repeat(64), p_plan_hash: "b".repeat(64), p_to_insert: 0, p_held: 0, p_blockers: 0, p_summary: { authors: [{ source: OLD1, target: OTHER_ADMIN, email: "ander@example.com" }] }, p_proof: { format: "legacy" }, p_target_fingerprint: (await server().rpc("tk_import_target_fingerprint", { p_actor: ADMIN })).data });
     expect(forged.error?.message).toMatch(/TKI_AUTHOR/);
   }, TIMEOUT);
+});
+
+describe("een registratie uit de bron die aansluit op een te corrigeren registratie", () => {
+  // Zoals de echte proefrun, met verzonnen uren: 244 gesloten in de bron, 69 alleen daar, 2 tijdcorrecties, 2 uit te sluiten.
+  const nr = (n: number) => `22000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const A = nr(9001), B = nr(9002), C = nr(9003), INSIDE = nr(9004), R_SHARED = "21000000-0000-4000-8000-0000000000a1", R_NEW = "21000000-0000-4000-8000-0000000000a2";
+  const entry = (id: string, employee_id: string, clock_in: string, clock_out: string): Row => ({ id, employee_id, clock_in, clock_out, created_at: clock_in });
+  const request = (id: string, employee_id: string, approved_entry_id: string | null, status: string): Row => ({ ...env.tables["time_entry_requests"]![0]!, id, employee_id, status, approved_entry_id, reviewed_by: null });
+  const users = { [OLD1]: ADMIN, [OLD2]: ADMIN };
+  const insert = async (table: string, rows: Row[]) => { for (const row of rows) await root(`INSERT INTO public.${table} SELECT * FROM jsonb_populate_record(NULL::public.${table}, '${JSON.stringify({ ...row, tenant_id: HOME })}'::jsonb)`); };
+  const call = (fn: "tk_import_apply" | "tk_import_reconcile", built: Awaited<ReturnType<typeof build>>, category: string, rows: unknown) => server().rpc(fn, { p_actor: ADMIN, p_category: category, [fn === "tk_import_apply" ? "p_rows" : "p_changes"]: rows, p_source_hash: built.sourceHash, p_plan_hash: built.planHash });
+  const times = (rows: Row[]) => rows.map((r) => `${String(r["id"])} ${new Date(r["clock_in"] as string).toISOString()} ${new Date(r["clock_out"] as string).toISOString()}`).sort();
+
+  async function prepare(change: () => void = () => undefined) {
+    await root(`DELETE FROM public.tk_time_entry_requests WHERE approved_entry_id='${LINKED}'`);
+    await root(`DELETE FROM public.tk_time_entries WHERE id IN ('${KEEP}','${LINKED}')`);
+    await root(`UPDATE public.tk_time_entry_requests SET reviewed_by='${ADMIN}' WHERE id='21000000-0000-4000-8000-000000000002'`);
+    await root(`INSERT INTO public.tk_payroll_runs SELECT * FROM jsonb_populate_record(NULL::public.tk_payroll_runs, (SELECT to_jsonb(x) || '{"id":"19000000-0000-4000-8000-0000000000f3","period_month":"2026-06-01"}' FROM public.tk_payroll_runs x WHERE id='${PAID}'))`);
+    const plain = Array.from({ length: 237 }, (_, i) => { const day = new Date(Date.UTC(2026, 0, 5 + Math.floor(i / 2))).toISOString().slice(0, 10); return entry(nr(i + 1), i % 2 ? E2 : E1, `${day}T07:00:00+00:00`, `${day}T15:00:00+00:00`); });
+    const shared = plain.slice(0, 171), b = entry(B, E1, "2026-06-15T07:20:00+00:00", "2026-06-15T15:00:00+00:00"), c = entry(C, E2, "2026-06-16T07:00:00+00:00", "2026-06-16T15:00:00+00:00");
+    env.tables["time_entries"]!.push(...plain, b, c, entry(A, E1, "2026-06-15T07:00:00+00:00", "2026-06-15T07:20:00+00:00"), entry(INSIDE, E1, "2026-10-06T08:00:00+00:00", "2026-10-06T16:00:00+00:00"), entry(nr(9005), E2, "2026-10-08T08:00:00+00:00", "2026-10-08T16:00:00+00:00"));
+    env.tables["time_entry_requests"]!.push(request(R_SHARED, E1, A, "approved"), request(R_NEW, E1, INSIDE, "approved"));
+    change();
+    await reseal(env);
+    await insert("tk_time_entries", [...shared, { ...b, clock_in: "2026-06-15T07:19:29+00:00" }, { ...c, clock_out: "2026-06-16T15:04:00+00:00" }]);
+    await insert("tk_time_entry_requests", [request(R_SHARED, E1, null, "pending")]);
+  }
+  const choose = async () => {
+    const { digests, plan } = await build(base({ users }));
+    return { first: plan, reviews: plan.differing.map((d) => ({ key: `${d.table}:${d.key}`, digest: digests.differing[`${d.table}:${d.key}`]!, columns: d.columns })) };
+  };
+
+  it("bewijst vooraf de juiste uren en loopt dan uitsluitend in de vaste volgorde: uitsluiten, corrigeren, toevoegen, verwijzen", async () => {
+    await prepare();
+    const wages = await paid(), before = { a: await whole(WRONG1), b: await whole(B) };
+    const { first, reviews } = await choose();
+    expect(env.tables["time_entries"]).toHaveLength(244);
+    expect(first.clockReview).toHaveLength(69);
+    expect(first.clockReview.find((r) => r.id === A)).toMatchObject({ verdict: "overlap", with: [B] }); // zonder keuze blijft ze achter
+    expect(reviews.map((r) => [r.key, r.columns])).toEqual([[`tk_time_entries:${B}`, ["clock_in"]], [`tk_time_entries:${C}`, ["clock_out"]], [`tk_time_entry_requests:${R_SHARED}`, ["approved_entry_id", "status"]]]);
+
+    // 1. Eén proefrun met alle keuzes: exact tot op de minuut, dus een geldig eindbewijs.
+    const one = await confirmed({ users, reviews, exclusions: await pick([WRONG1, WRONG2]) }), d1 = await dry(one);
+    expect(d1.done.report.blockers).toEqual([]);
+    expect(d1.done.report.held.filter((h) => h.table === "tk_time_entries")).toEqual([]);
+    expect(d1.done.report.clockReview.map((r) => r.verdict)).toEqual(Array(69).fill("candidate"));
+    expect(d1.done.report.insertKeys["tk_time_entries"]).toHaveLength(69);
+    expect(d1.done.report.matrix.find((m) => m.table === "tk_time_entries")).toMatchObject({ source: 244, target: 177, identical: 173, keptTarget: 2, toInsert: 69, differing: 0, held: 0 });
+    expect(d1.done.report.minutes.every((m) => m.exact)).toBe(true);
+    expect(d1.done.proof.final).toBe(true);
+    expect(d1.built.plan.differingRows.find((d) => d.key === B)?.target).toEqual({ clock_in: "2026-06-15T07:19:29+00:00" }); // de echte huidige rij blijft in het rapport
+    const summary = (await root(`SELECT summary FROM public.tk_import_runs WHERE id='${d1.done.runId}'`))[0]!["summary"] as Row;
+    expect((summary["waits"] as Row[]).filter((w) => w["table"] === "tk_time_entry_requests")).toEqual([{ table: "tk_time_entry_requests", key: R_NEW, parent: "tk_time_entries", parentKey: INSIDE }, { table: "tk_time_entry_requests", key: R_SHARED, parent: "tk_time_entries", parentKey: A }]);
+    expect(summary["clockUpdates"]).toHaveLength(2);
+    expect((await call("tk_import_apply", d1.built, "tk_time_entries", d1.built.plan.inserts["tk_time_entries"])).error?.message).toMatch(/TKI_FIRST_EXCLUDE/);
+    expect((await call("tk_import_reconcile", d1.built, "tk_time_entries", d1.built.clockUpdates)).error?.message).toMatch(/TKI_FIRST_EXCLUDE/);
+    const gone = await exclude(one, d1.done.planHash);
+    expect(gone.written).toBe(2);
+
+    // 2. Toevoegen kan nog niet, ook niet voor een rij die met niets overlapt; verwijzen ook niet.
+    const d2 = await dry(await confirmed({ users, reviews }));
+    expect(d2.done.report.blockers).toEqual([]);
+    expect(d2.done.proof.final).toBe(true);
+    const rows = d2.built.plan.inserts["tk_time_entries"]!;
+    await expect(applyCategory(server(), ADMIN, d2.built, d2.done.planHash, "tk_time_entries")).rejects.toThrow(/Pas eerst de nagekeken uren/);
+    for (const set of [rows, rows.filter((r) => r["id"] === A), rows.filter((r) => r["id"] === INSIDE)]) expect((await call("tk_import_apply", d2.built, "tk_time_entries", set)).error?.message).toMatch(/TKI_FIRST_CORRECT/);
+    await expect(reconcileCategory(server(), ADMIN, d2.built, d2.done.planHash, "tk_time_entry_requests")).rejects.toThrow(/Neem die eerst over/);
+    expect(await ids()).toHaveLength(175 + 1); // de ene extra rij is van het andere bedrijf
+    expect(await whole(B)).toEqual(before.b);
+    const fixed = await reconcileCategory(server(), ADMIN, d2.built, d2.done.planHash, "tk_time_entries");
+    expect(fixed.written).toBe(2);
+
+    // 3. Nu pas de 69, één keer; het verzoek nog steeds niet vóór zijn registratie.
+    const d3 = await dry(await confirmed({ users, reviews }));
+    expect(d3.built.clockUpdates).toEqual([]);
+    const request3 = d3.built.plan.updates.filter((u) => u.table === "tk_time_entry_requests").map((u) => ({ key: u.targetKey, set: u.set }));
+    expect((await call("tk_import_reconcile", d3.built, "tk_time_entry_requests", request3)).error?.message).toMatch(/TKI_FIRST_PARENT/);
+    expect((await call("tk_import_apply", d3.built, "tk_time_entry_requests", d3.built.plan.inserts["tk_time_entry_requests"])).error?.message).toMatch(/TKI_FIRST_PARENT/);
+    expect(await applyCategory(server(), ADMIN, d3.built, d3.done.planHash, "tk_time_entries")).toMatchObject({ written: 69, already: false });
+    expect(await applyCategory(server(), ADMIN, d3.built, d3.done.planHash, "tk_time_entries")).toMatchObject({ written: 69, already: true });
+    expect(times(await root("SELECT id, clock_in, clock_out FROM public.tk_time_entries WHERE tenant_id='" + HOME + "'"))).toEqual(times(env.tables["time_entries"]!));
+
+    // 4. Daarna het verzoek, met de verwijzing naar A, en de overige onderdelen.
+    const d4 = await dry(await confirmed({ users, reviews }));
+    expect(d4.built.plan.waits.filter((w) => w.table === "tk_time_entry_requests")).toEqual([]);
+    await reconcileCategory(server(), ADMIN, d4.built, d4.done.planHash, "tk_time_entry_requests");
+    expect((await root(`SELECT status, approved_entry_id FROM public.tk_time_entry_requests WHERE id='${R_SHARED}'`))[0]).toEqual({ status: "approved", approved_entry_id: A });
+    for (const category of CUTOVER_CATEGORY_ORDER) {
+      const next = await dry(await confirmed({ users, reviews }));
+      if (next.built.plan.inserts[category]) await applyCategory(server(), ADMIN, next.built, next.done.planHash, category);
+    }
+    const end = await dry(await confirmed({ users }));
+    expect(end.built.plan).toMatchObject({ toInsert: 0, held: [], blockers: [], updates: [], waits: [], final: true });
+    expect(end.done.proof.final).toBe(true);
+    expect((await paid()).filter((r) => (r as Row)["paid_at"] != null)).toEqual(wages.filter((r) => (r as Row)["paid_at"] != null));
+    // Logboek: de vaste volgorde en de volledige vorige rijen.
+    expect((await root("SELECT kind, category FROM public.tk_import_runs WHERE kind <> 'dry_run' ORDER BY created_at LIMIT 4")).map((r) => `${String(r["kind"])} ${String(r["category"])}`)).toEqual(["exclude tk_time_entries", "reconcile tk_time_entries", "apply tk_time_entries", "reconcile tk_time_entry_requests"]);
+    const archive = async (run: string, key: string) => (await root(`SELECT before_values FROM public.tk_import_run_rows WHERE run_id='${run}' AND row_key='${key}'`))[0]!["before_values"];
+    expect([await archive(gone.runId, WRONG1), await archive(fixed.runId, B)]).toEqual([before.a, before.b]);
+  }, 240_000);
+
+  it("een voorlopige export met exact dezelfde keuzes blijft geweigerd, en een correctie die zelf overlapt blokkeert alles", async () => {
+    await prepare(() => { env.meta["kind"] = "rehearsal"; });
+    const reviews = (await choose()).reviews, input = await confirmed({ users, reviews, exclusions: await pick([WRONG1, WRONG2]) }), { built, done } = await dry(input), all = await ids();
+    expect(built.plan.minutes.every((m) => m.exact)).toBe(true);
+    expect(done.proof.final).toBe(false);
+    await expect(exclude(input, done.planHash)).rejects.toThrow(/geldig eindbewijs/);
+    expect((await server().rpc("tk_import_exclude", { p_actor: ADMIN, p_rows: built.plan.exclusions, p_source_hash: built.sourceHash, p_plan_hash: built.planHash, p_confirmation: EXCLUDE_WORDS })).error?.message).toMatch(/TKI_PROOF_REQUIRED/);
+    env.meta["kind"] = "final";
+    env.tables["time_entries"] = env.tables["time_entries"]!.map((r) => (r["id"] === C ? { ...r, clock_in: "2026-03-02T08:00:00+00:00", clock_out: "2026-03-02T09:00:00+00:00" } : r));
+    await reseal(env);
+    const clash = await confirmed({ users, reviews: (await choose()).reviews }), bad = await dry(clash);
+    expect(bad.done.report.blockers.join()).toMatch(new RegExp(`Registratie ${C}: de gekozen tijdstippen overlappen`));
+    await expect(reconcileCategory(server(), ADMIN, bad.built, bad.done.planHash, "tk_time_entries")).rejects.toThrow(/blokkerende punten/);
+    expect(await ids()).toEqual(all);
+  }, 120_000);
 });
