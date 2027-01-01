@@ -80,6 +80,8 @@ import { OvertimeAdminPanel } from "@/components/tikklok/overtime-admin-panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { deleteDevice, listDevices, updateDeviceStatus } from "@/lib/tikklok/device-admin.functions";
 import { MigrationPanel } from '@/components/tikklok/migration-panel';
+import { CutoverPanel } from '@/components/tikklok/cutover-panel';
+import { DayReportPanel } from '@/components/tikklok/day-report-panel';
 import { DocumentShareList } from '@/components/tikklok/document-shares';
 
 export function TikklokAdmin() {
@@ -173,7 +175,7 @@ export function TikklokAdmin() {
           </TabsContent>
 
           <TabsContent value="reports" className="mt-6">
-            <Tabs defaultValue="hours"><TabsList><TabsTrigger value="hours">Werkuren</TabsTrigger><TabsTrigger value="costs">Loonkosten en overuren</TabsTrigger></TabsList><TabsContent value="hours"><ReportsPanel employees={employeesQ.data ?? []} /></TabsContent><TabsContent value="costs"><PayrollCostReports /></TabsContent></Tabs>
+            <Tabs defaultValue="hours"><TabsList><TabsTrigger value="hours">Werkuren</TabsTrigger><TabsTrigger value="costs">Loonkosten en overuren</TabsTrigger><TabsTrigger value="days">Dagrapport</TabsTrigger></TabsList><TabsContent value="days" className="mt-6"><DayReportPanel /></TabsContent><TabsContent value="hours"><ReportsPanel employees={employeesQ.data ?? []} /></TabsContent><TabsContent value="costs"><PayrollCostReports /></TabsContent></Tabs>
           </TabsContent>
 
           <TabsContent value="administrators" className="mt-6">
@@ -200,7 +202,7 @@ export function TikklokAdmin() {
             <DevicesPanel />
           </TabsContent>
           <TabsContent value="migration" className="mt-6">
-            <MigrationPanel employees={employeesQ.data ?? []} />
+            <div className="space-y-10"><CutoverPanel /><MigrationPanel employees={employeesQ.data ?? []} /></div>
           </TabsContent>
         </Tabs>
       </main>

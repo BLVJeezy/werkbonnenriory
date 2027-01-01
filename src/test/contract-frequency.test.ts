@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { lineFrequency, parseFrequency, splitByFrequency } from "@/lib/contract-frequency";
 
 const half = { every: 6, unit: "maand" as const };
@@ -52,6 +52,9 @@ describe("akkoord op een contractvoorstel met verschillende frequenties", () => 
   });
 
   it("maakt per frequentie een eigen contract met alleen zijn eigen lijnen", async () => {
+    // Het contractnummer begint met het lopende jaar: leg "vandaag" vast, anders faalt deze test elk nieuw jaar.
+    vi.useFakeTimers({ now: new Date("2026-12-15T10:00:00Z"), toFake: ["Date"] });
+    onTestFinished(() => { vi.useRealTimers(); });
     const { signQuoteRecord } = await import("@/lib/quote-sign.server");
     const f = fakeDb(quote([line("Dakgoten", 100, { group: "Vooraan Links" }), line("Regenput", 250, { group: "Vooraan Rechts", repeatEvery: 1, repeatUnit: "jaar" }), line("Septische put", 300, { group: "Achteraan", repeatEvery: 1, repeatUnit: "jaar" })]));
     await signQuoteRecord(f.db, { column: "id", value: "q1" }, { signature: "s", name: "Klant", options: [] });

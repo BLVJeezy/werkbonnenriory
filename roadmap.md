@@ -1,3 +1,13 @@
+# Tikklok-overstap 1 januari 2027 (gevraagd 23 dec 2026) — docs/tikklok-cutover-2027.md
+
+- [x] In de draft: gecontroleerde overname met proefrun, logboek en terugdraai; één-klok-controle; dagrapport met CSV; contractafdruk zonder pop-up; getest met verzonnen gegevens.
+- [x] In de draft (24 dec): alleen een gecontroleerde finale export (`tikklok-cutover-export/1`) telt als bewijs; geen ingetypt stilzettijdstip meer; vastleggen en overnemen alleen via de server; private documenten klaarzetten door de beheerder met controle van grootte en vingerafdruk.
+- [ ] Stop "alleen lezen" en finale export in de oude tikklok (Time Keeper Pro, draft 8b6f413c) activeren — wacht op de eigenaar.
+- [ ] Originele documenten downloaden uit de oude tikklok en hier klaarzetten (docs §3c) — door de beheerder, met de echte export.
+- [x] Overgezet op de hoofdversie van 1 jan 2027 (migraties 0267–0270); eindbewijs gebonden aan de exacte stand, bestandsreservatie zonder verwijderen, keuze per veld, één schrijver; getest met verzonnen gegevens op het echte scherm (beheerder en medewerker).
+- [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar. Let op: daarna weigert Werkbonnen nieuwe registraties tot er overgeschakeld is.
+- [ ] Verse export, proefrun, 3 overlappende + 1 open registratie oplossen in de oude tikklok, overnemen, overschakelen — door de beheerder op de dag zelf.
+
 # Tikklok volledig uitrollen (gevraagd 15 dec 2026) — docs/time-keeper-integration.md
 
 - [x] Database: weeknotities, feestdagloon, 'Mag in- en uittikken', overschakeling per bedrijf en agendaherinneringen toegepast als 0206, per bedrijf afgeschermd; Riory-scherm en afscherming voor een ander bedrijf nagekeken met een testlogin.

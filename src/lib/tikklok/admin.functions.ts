@@ -279,7 +279,7 @@ export const reviewTimeEntryRequest = createServerFn({ method: "POST" })
         .insert({ employee_id: req.employee_id, clock_in: req.clock_in, clock_out: req.clock_out })
         .select("id")
         .single();
-      if (insErr) throw new Error("Registratie aanmaken mislukt");
+      if (insErr) throw new Error(entryError(insErr, "Registratie aanmaken mislukt"));
       approvedEntryId = created.id;
     }
 
@@ -386,6 +386,10 @@ export const getReport = createServerFn({ method: "POST" })
     });
   });
 
+/** Zolang de oude tikklok de klok is, weigert de databank hier elke nieuwe of gewijzigde registratie. */
+const entryError = (error: { message?: string } | null, fallback: string) =>
+  error?.message?.includes("TK_WRITER_STANDALONE") ? "De oude tikklok is nog de enige klok. Pas registraties daar aan; ze komen mee met de overdracht. Er is niets gewijzigd." : fallback;
+
 function parseISO(v: string, label: string) {
   const d = new Date(v);
   if (isNaN(d.getTime())) throw new Error(`Ongeldige ${label}`);
@@ -410,7 +414,7 @@ export const updateTimeEntry = createServerFn({ method: "POST" })
       .from("tk_time_entries")
       .update({ clock_in: data.clock_in, clock_out: data.clock_out })
       .eq("id", data.id);
-    if (error) throw new Error("Bijwerken mislukt");
+    if (error) throw new Error(entryError(error, "Bijwerken mislukt"));
     return { ok: true };
   });
 
@@ -439,7 +443,7 @@ export const createManualTimeEntry = createServerFn({ method: "POST" })
       .insert(data)
       .select("id")
       .single();
-    if (error) throw new Error("Uren toevoegen mislukt");
+    if (error) throw new Error(entryError(error, "Uren toevoegen mislukt"));
     return { ok: true, id: created.id };
   });
 
@@ -453,7 +457,7 @@ export const deleteTimeEntry = createServerFn({ method: "POST" })
     await ensureAdmin(context.supabase, context.userId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin.from("tk_time_entries").delete().eq("id", data.id);
-    if (error) throw new Error("Verwijderen mislukt");
+    if (error) throw new Error(entryError(error, "Verwijderen mislukt"));
     return { ok: true };
   });
 

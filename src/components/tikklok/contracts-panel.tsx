@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { printContract } from "@/lib/tikklok/contract-print";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -59,28 +60,6 @@ export function ContractsPanel() {
   );
 }
 
-function printContract(row: ContractRow) {
-  const win = window.open("", "_blank");
-  if (!win) {
-    toast.error("Sta pop-ups toe om het contract af te drukken");
-    return;
-  }
-  const escaped = row.body.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
-  const escape = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
-  const signatures = [
-    { label: "Zaakvoerder", name: row.employer_signed_name, date: row.employer_signed_at, image: row.employer_signature_image },
-    { label: "Werknemer", name: row.employee_signed_name, date: row.employee_signed_at, image: row.employee_signature_image },
-  ].filter((s) => s.image && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(s.image)).map((s) =>
-    `<section style="break-inside:avoid;margin-top:24px"><strong>${s.label}</strong><br><img alt="Handtekening ${s.label}" src="${escape(s.image ?? "")}" style="max-width:280px;height:80px;object-fit:contain"><br>${escape(s.name ?? "")} · ${escape(s.date ? new Date(s.date).toLocaleString("nl-BE") : "")}</section>`
-  ).join("");
-  win.document.write(
-    `<!doctype html><html lang="nl"><head><meta charset="utf-8"><title>${escape(contractTypeLabel(row.contract_type))} – ${escape(row.employee_name ?? "")}</title><style>@page{margin:2.2cm}body{font-family:Calibri,"Helvetica Neue",Arial,sans-serif;max-width:17cm;margin:0 auto;line-height:1.35;white-space:pre-wrap;font-size:11pt;text-align:justify}h1{font-size:11pt;text-align:center;font-weight:bold;margin:0 0 1.2em}</style></head><body><h1>${contractTypeLabel(row.contract_type)}</h1>${escaped.split("\n").slice(1).join("\n").replace(/^\s+/, "")}${signatures}</body></html>`,
-  );
-  win.document.close();
-  win.focus();
-  win.print();
-}
-
 function ContractList() {
   const qc = useQueryClient();
   const contractsQ = useQuery({ queryKey: ["tikklok:contracts"], queryFn: () => listContracts() });
@@ -88,6 +67,7 @@ function ContractList() {
   const [editing, setEditing] = useState<ContractRow | null>(null);
   const [bodyDraft, setBodyDraft] = useState("");
   const [signing, setSigning] = useState<ContractRow | null>(null);
+  const [printing, setPrinting] = useState<string | null>(null);
   const [signName, setSignName] = useState("");
   const [signImage, setSignImage] = useState<string | null>(null);
   const companyQ = useQuery({ queryKey: ["tikklok:company-settings"], queryFn: () => getCompanySettings() });
@@ -198,8 +178,13 @@ function ContractList() {
                 >
                   Tekst bekijken
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => printContract(row)}>
-                  <Printer className="h-4 w-4 mr-1" /> Afdrukken
+                <Button size="sm" variant="outline" disabled={printing !== null} onClick={async () => {
+                  setPrinting(row.id);
+                  try { await printContract(row); }
+                  catch (error) { toast.error(error instanceof Error ? error.message : "Afdrukken mislukt. Probeer opnieuw."); }
+                  finally { setPrinting(null); }
+                }}>
+                  <Printer className="h-4 w-4 mr-1" /> {printing === row.id ? "Voorbereiden…" : "Afdrukken"}
                 </Button>
                 {row.status === "draft" && (
                   <Button

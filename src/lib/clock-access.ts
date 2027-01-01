@@ -64,6 +64,7 @@ export function clockAccessErrorMessage(error: PortalError): string {
   if (raw.includes("TKC_REASON_REQUIRED")) return "Geef een reden om de open registratie af te sluiten";
   if (raw.includes("TK_MULTIPLE_OPEN")) return "Er staan meerdere registraties open. Kijk ze eerst na in het urenoverzicht.";
   if (raw.includes("TKC_REVIEW_REQUIRED")) return "Beslis eerst voor elke bestaande tikker of die mag tikken";
+  if (raw.includes("TKC_PREFLIGHT") || raw.includes("TKC_USE_CUTOVER")) return "Overschakelen kan nog niet: de controle onder Tikklok → Overdracht is niet volledig groen. Er is niets gewijzigd.";
   if (raw.includes("TKC_CONFIRM_REQUIRED")) return `Typ letterlijk "${WRITER_CONFIRMATION}" om over te schakelen`;
   if ((error?.code ?? "") === "42501" || /beheerder/i.test(raw)) return "Alleen de beheerder kan dit doen";
   return "Opslaan mislukt. Er is niets gewijzigd.";

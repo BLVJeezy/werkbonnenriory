@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { asLooseClient, assertPortalAdmin } from "./employee-portal.server";
 import { clockAccessInputSchema, clockWriterSchema, kioskEnforcementSchema } from "./clock-access";
+import type { CutoverDb } from "./tikklok/cutover.server";
 import { asClockAccessClient, listClockAccess, listClockAccessEvents, setClockAccess, setClockWriter, setKioskEnforcement } from "./clock-access.server";
 
 const privateResponse = createMiddleware({ type: "function" }).server(async ({ next }) => {
@@ -50,5 +51,10 @@ export const saveClockWriter = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => clockWriterSchema.parse(d))
   .handler(async ({ data, context }) => {
     await assertPortalAdmin(asLooseClient(context.supabase), context.userId);
-    return setClockWriter(asClockAccessClient(context.supabase), data);
+    if (data.writer === "standalone") return setClockWriter(asClockAccessClient(context.supabase), data);
+    // Naar Werkbonnen: alleen met het eindbewijs, en elk document wordt op dit moment opnieuw nagerekend.
+    const { adminDbForUser } = await import("./tenant.server");
+    const { activateCutover } = await import("./tikklok/cutover.server");
+    await activateCutover((await adminDbForUser(context.userId)) as unknown as CutoverDb, context.userId, data.confirmation);
+    return { ok: true as const };
   });

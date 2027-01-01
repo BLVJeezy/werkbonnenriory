@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
+    PostgrestVersion: "16.7"
   }
   public: {
     Tables: {
@@ -7066,6 +7066,199 @@ export type Database = {
           },
         ]
       }
+      tk_import_files: {
+        Row: {
+          actor: string
+          byte_size: number
+          created_at: string
+          document_id: string
+          employee_id: string
+          id: string
+          kind: string
+          object_id: string | null
+          object_version: string | null
+          reservation_id: string | null
+          run_id: string
+          sha256: string
+          storage_path: string
+          tenant_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          actor: string
+          byte_size: number
+          created_at?: string
+          document_id: string
+          employee_id: string
+          id?: string
+          kind: string
+          object_id?: string | null
+          object_version?: string | null
+          reservation_id?: string | null
+          run_id: string
+          sha256: string
+          storage_path: string
+          tenant_id?: string | null
+        }
+        Update: {
+          actor?: string
+          byte_size?: number
+          created_at?: string
+          document_id?: string
+          employee_id?: string
+          id?: string
+          kind?: string
+          object_id?: string | null
+          object_version?: string | null
+          reservation_id?: string | null
+          run_id?: string
+          sha256?: string
+          storage_path?: string
+          tenant_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_import_files_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "tk_import_files"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_import_files_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "tk_import_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tk_import_run_rows: {
+        Row: {
+          before_values: Json | null
+          op: string
+          row_hash: string
+          row_key: string
+          run_id: string
+          table_name: string
+          tenant_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          before_values?: Json | null
+          op?: string
+          row_hash: string
+          row_key: string
+          run_id: string
+          table_name: string
+          tenant_id?: string | null
+        }
+        Update: {
+          before_values?: Json | null
+          op?: string
+          row_hash?: string
+          row_key?: string
+          run_id?: string
+          table_name?: string
+          tenant_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_import_run_rows_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "tk_import_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tk_import_runs: {
+        Row: {
+          actor: string
+          blockers: number
+          category: string | null
+          created_at: string
+          held: number
+          id: string
+          kind: string
+          of_run: string | null
+          plan_hash: string
+          proof_final: boolean
+          rows_written: number
+          source_commit: string | null
+          source_confirmed: boolean
+          source_exported_at: string | null
+          source_format: string | null
+          source_frozen_at: string | null
+          source_hash: string
+          source_kind: string | null
+          source_manifest_hash: string | null
+          summary: NonNullable<Json>
+          target_fingerprint: string | null
+          tenant_id: string | null
+          to_insert: number
+        }
+        ComputedFields: never
+        Insert: {
+          actor: string
+          blockers?: number
+          category?: string | null
+          created_at?: string
+          held?: number
+          id?: string
+          kind: string
+          of_run?: string | null
+          plan_hash: string
+          proof_final?: boolean
+          rows_written?: number
+          source_commit?: string | null
+          source_confirmed?: boolean
+          source_exported_at?: string | null
+          source_format?: string | null
+          source_frozen_at?: string | null
+          source_hash: string
+          source_kind?: string | null
+          source_manifest_hash?: string | null
+          summary?: NonNullable<Json>
+          target_fingerprint?: string | null
+          tenant_id?: string | null
+          to_insert?: number
+        }
+        Update: {
+          actor?: string
+          blockers?: number
+          category?: string | null
+          created_at?: string
+          held?: number
+          id?: string
+          kind?: string
+          of_run?: string | null
+          plan_hash?: string
+          proof_final?: boolean
+          rows_written?: number
+          source_commit?: string | null
+          source_confirmed?: boolean
+          source_exported_at?: string | null
+          source_format?: string | null
+          source_frozen_at?: string | null
+          source_hash?: string
+          source_kind?: string | null
+          source_manifest_hash?: string | null
+          summary?: NonNullable<Json>
+          target_fingerprint?: string | null
+          tenant_id?: string | null
+          to_insert?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_import_runs_of_run_fkey"
+            columns: ["of_run"]
+            isOneToOne: false
+            referencedRelation: "tk_import_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tk_leave_requests: {
         Row: {
           absence_id: string | null
@@ -9243,7 +9436,106 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      tk_cutover_activate: {
+        Args: {
+          p_actor: string
+          p_confirmation: string
+          p_files: Json
+          p_run: string
+          p_target_fingerprint: string
+        }
+        Returns: Json
+      }
+      tk_cutover_check: { Args: { t: string }; Returns: Json }
+      tk_cutover_preflight: { Args: Record<PropertyKey, never>; Returns: Json }
+      tk_import_actor_guard: { Args: { p_actor: string }; Returns: string }
+      tk_import_apply: {
+        Args: {
+          p_actor: string
+          p_category: string
+          p_plan_hash: string
+          p_rows: Json
+          p_source_hash: string
+        }
+        Returns: Json
+      }
+      tk_import_delete_rows: {
+        Args: { p_run: string; p_table: string; p_tenant: string }
+        Returns: number
+      }
+      tk_import_file_reserve: {
+        Args: {
+          p_actor: string
+          p_document: string
+          p_path: string
+          p_run: string
+          p_sha256: string
+          p_size: number
+        }
+        Returns: Json
+      }
+      tk_import_file_settle: {
+        Args: { p_actor: string; p_object_id: string; p_reservation: string }
+        Returns: Json
+      }
+      tk_import_file_state: { Args: Record<PropertyKey, never>; Returns: Json }
+      tk_import_fingerprint_of: { Args: { p_tenant: string }; Returns: string }
+      tk_import_guard: { Args: Record<PropertyKey, never>; Returns: string }
+      tk_import_patch_row: {
+        Args: {
+          p_expect: string
+          p_key: string
+          p_set: Json
+          p_table: string
+          p_tenant: string
+        }
+        Returns: Json
+      }
+      tk_import_patchable: { Args: { p_table: string }; Returns: string[] }
+      tk_import_read_row: {
+        Args: { p_key: string; p_table: string; p_tenant: string }
+        Returns: Json
+      }
+      tk_import_reconcile: {
+        Args: {
+          p_actor: string
+          p_category: string
+          p_changes: Json
+          p_plan_hash: string
+          p_source_hash: string
+        }
+        Returns: Json
+      }
+      tk_import_record_dry_run: {
+        Args: {
+          p_actor: string
+          p_blockers: number
+          p_held: number
+          p_plan_hash: string
+          p_proof: Json
+          p_source_hash: string
+          p_summary: Json
+          p_target_fingerprint: string
+          p_to_insert: number
+        }
+        Returns: Json
+      }
+      tk_import_rollback: {
+        Args: { p_confirmation: string; p_run: string }
+        Returns: Json
+      }
+      tk_import_row_key: { Args: { p_table: string; r: Json }; Returns: string }
       tk_import_snapshot: { Args: { p_data: Json }; Returns: Json }
+      tk_import_state: { Args: Record<PropertyKey, never>; Returns: Json }
+      tk_import_tables: { Args: Record<PropertyKey, never>; Returns: string[] }
+      tk_import_target_columns: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      tk_import_target_fingerprint: {
+        Args: { p_actor: string }
+        Returns: string
+      }
       tk_list_clock_access: {
         Args: Record<PropertyKey, never>
         Returns: {
