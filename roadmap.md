@@ -2,6 +2,7 @@
 
 - [x] In de draft: gebouwd op de huidige app (50af79b8) en getest met verzonnen gegevens.
 - [x] In de draft: ziek melden zonder briefje, vergeten uren aanvragen, berichten bevestigen, dossier en documenten, contract tekenen en loonberekeningen in de eigen login.
+- [ ] Verzonnen testgegevens in de draft opruimen, alleen op exacte kenmerken en per instelling teruggezet — wacht op goedkeuring; de draftdata gaat nooit mee naar de app.
 - [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar.
 
 # Tikklok-overstap 1 januari 2027 (gevraagd 23 dec 2026) — docs/tikklok-cutover-2027.md
