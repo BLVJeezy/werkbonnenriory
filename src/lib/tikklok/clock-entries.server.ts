@@ -24,8 +24,8 @@ export async function loadHourRecords(db: any, employeeId: string): Promise<Hour
     rows("tk_time_entry_requests", "id, clock_in, clock_out, status, approved_entry_id"),
     rows("tk_employee_incidents", "id, incident_type, occurred_on, ends_on"),
     rows("tk_overtime_adjustments", "source_week, adjustment_type, minutes, leave_request_id"),
-    rows("tk_employment_contracts", "ends_on, status"),
+    rows("tk_employment_contracts", "id, status, starts_on, ends_on, weekly_hours, employer_signed_at, employee_signed_at"),
     loadHolidayParameters(db, employeeId),
   ]);
-  return { history, absences, leaveRequests, timeRequests, incidents, adjustments, contracts: contracts.filter((c) => c.status === "signed"), holidayParameters };
+  return { history, absences, leaveRequests, timeRequests, incidents, adjustments, contracts: contracts.filter((c) => c.status === "signed"), terms: contracts, holidayParameters };
 }

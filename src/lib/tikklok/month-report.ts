@@ -76,6 +76,8 @@ export type ReportWeek = {
   recoveredMinutes: number;
   paidMinutes: number;
   explained: boolean;
+  /** Bevat dagen onder een eerder contract: deze cijfers zitten niet in het openstaande saldo. */
+  historical: boolean;
   notes: string[];
 };
 export type MonthReport = {
@@ -88,6 +90,8 @@ export type MonthReport = {
   weeks: ReportWeek[];
   month_totals: Totals & { overMinutes: number | null; shortMinutes: number | null; excludedWeeks: number[]; coveredByKind: { kind: AbsenceKind; minutes: number }[] };
   balance: Balance | null;
+  /** Uitleg bij dagen onder een eerder contract, apart van het saldo van vandaag; null = er zijn er geen. */
+  historicalNote: string | null;
   /** True zolang er in deze maand nog iets na te kijken is. */
   provisional: boolean;
   warnings: ReportWarning[];
@@ -126,7 +130,7 @@ export const monthTitle = (month: string) =>
 
 export function buildMonthReport(input: MonthReportInput): MonthReport {
   const { first, last, gridStart, gridEnd } = monthGrid(input.month);
-  const facts = hourFacts(input, { gridStart, gridEnd, first, last });
+  const facts = hourFacts(input, { gridStart, gridEnd, first, last, earlierContracts: true });
   const { today, mode, startDate, current, clock, warnings, warn, employed, worked, basis, scheduledOn, holiday, spotsOn, pending, unknownDays, expectedOn, coverOn } = facts;
   const gridDays = daysBetween(gridStart, gridEnd);
   const holidayName = (day: string) => {
@@ -154,7 +158,8 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
     const mine = spotsOn(date);
     const sick = mine.some((s) => s.kind === "sick"), off = holiday(date) && employed(date);
     let covered = 0, rest = 0, kind: AbsenceKind | null = null;
-    if (!employed(date)) labels.push({ text: startDate && date < startDate ? "Nog niet in dienst" : "Niet meer in dienst", tone: "muted" });
+    if (facts.issueOn(date)) labels.push({ text: "Dienstperiode na te kijken", tone: "pending" });
+    else if (!employed(date)) labels.push({ text: !startDate || date >= startDate ? "Niet meer in dienst" : facts.earlier.periods.some((p) => p.to < date) ? "Niet in dienst" : "Nog niet in dienst", tone: "muted" });
     if (sick) { kind = "sick"; covered = plan ?? 0; }
     else if (off) { kind = "holiday"; covered = plan ?? 0; }
     else if (mine[0] && plan != null) {
@@ -187,11 +192,11 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
     coveredMinutes: days.reduce((n, d) => n + d.coveredMinutes, 0),
   });
 
-  const overtimeWeeks: { surplusMinutes: number; slices: { date: string; workedMinutes: number }[] }[] = [];
+  const overtimeWeeks: { historical: boolean; surplusMinutes: number; slices: { date: string; workedMinutes: number }[] }[] = [];
   const weeks: ReportWeek[] = [];
   const nothing: string[] = [];
   const excludedWeeks: number[] = [];
-  let shortInMonth = 0, settled = false;
+  let shortInMonth = 0, historicalShort = 0, settled = false;
   for (let weekStart = gridStart; weekStart <= gridEnd; weekStart = addDays(weekStart, 7)) {
     const weekEnd = addDays(weekStart, 6);
     const judged = facts.judgeWeek(weekStart);
@@ -200,13 +205,14 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
     const full = sum(days);
     const checks = warnings.filter((w) => w.level === "check" && w.days.some((d) => d >= weekStart && d <= weekEnd && d <= today));
     const over = undetermined || weekStart > today ? null : judged.surplus;
-    const status: WeekStatus = dates.every((d) => !employed(d)) ? "none"
+    const status: WeekStatus = dates.every((d) => !employed(d) && !facts.issueOn(d)) ? "none"
       : weekStart > today ? "upcoming"
       : checks.length ? "check"
       : undetermined && weekEnd < today ? (dates.some((d) => facts.workingOn(d)) ? "running" : "check")
       : weekEnd >= today ? (!undetermined && expected > 0 && basisMinutes + cover >= expected ? "ok" : "running")
       : (short ?? 0) > 0 ? "short" : "ok";
     const notes: string[] = [];
+    const historical = dates.some(facts.earlier.employed);
     const changes = input.history.map((h) => String(h.effective_from)).filter((d) => d > weekStart && d <= weekEnd && employed(addDays(d, -1)));
     if (changes.length && !judged.unknownTarget) notes.push(`Nieuw rooster vanaf ${[...new Set(changes)].sort().map(dayShort).join(" en ")}; per dag gerekend.`);
     const carried = clock.counted.flatMap((e) => e.slices.filter((s) => s.day >= weekStart && s.day <= weekEnd && weekStartOf(e.day) !== weekStart)).reduce((n, s) => n + s.minutes, 0);
@@ -215,7 +221,8 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
     if (carriedOut) notes.push(`${hoursMinutes(carriedOut)} na zondag middernacht telt voor overuren in deze week.`);
     if (over === 0 && cover > 0 && basisMinutes + cover > expected) notes.push("Verlof dekt een tekort, maar levert geen overuren op.");
     const adjusted = (type: string) => input.adjustments.filter((a) => a.source_week === weekStart && a.adjustment_type === type).reduce((n, a) => n + Number(a.minutes), 0);
-    if (over) overtimeWeeks.push({ surplusMinutes: over, slices: judged.slices });
+    if (historical && adjusted("extra")) notes.push("Toegevoegd is een geboekte correctie op het saldo, geen gewerkte tijd van deze week.");
+    if (over) overtimeWeeks.push({ historical, surplusMinutes: over, slices: judged.slices });
     const iso = isoWeekOf(weekStart);
     if (undetermined && weekStart <= today && status !== "none") excludedWeeks.push(iso.week);
     if (short != null && status !== "none") {
@@ -224,14 +231,14 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
       let left = short;
       for (const d of [...dates].reverse()) {
         const part = Math.min(left, Math.max(0, expectedOn(d) - (basis.get(d) ?? 0) - coverOn(d)));
-        if (d >= first && d <= last) shortInMonth += part;
+        if (d >= first && d <= last) { shortInMonth += part; if (historical) historicalShort += part; }
         left -= part;
       }
     }
     weeks.push({
       weekStart, isoWeek: iso.week, isoYear: iso.year, partial: days.some((d) => !d.inMonth), days, full, inMonth: sum(days.filter((d) => d.inMonth)),
       overMinutes: over, shortMinutes: short, status, extraMinutes: adjusted("extra"), recoveredMinutes: adjusted("recovered"), paidMinutes: adjusted("paid"),
-      explained: input.explainedWeeks.includes(weekStart), notes,
+      explained: input.explainedWeeks.includes(weekStart), historical, notes,
     });
   }
   if (nothing.length) warn("note", "nothing", input.month, nothing, `Geen registratie en geen afwezigheid op ${nothing.length === 1 ? "deze werkdag" : `${nothing.length} werkdagen`}: ${nothing.map((d) => dayShort(d).slice(0, 5)).join(", ")}.`, "staff");
@@ -244,6 +251,10 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
   const byDay = new Map<string, string[]>();
   for (const w of warnings) for (const day of w.days) byDay.set(day, [...(byDay.get(day) ?? []), w.id]);
   for (const week of weeks) for (const day of week.days) day.warningIds = byDay.get(day.date) ?? [];
+  const periods = facts.earlier.periods.filter((p) => p.from <= gridEnd && p.to >= gridStart);
+  const historicalOver = monthlyOvertimeMinutes(overtimeWeeks.filter((w) => w.historical), input.month);
+  const historicalNote = !periods.length || !startDate ? null
+    : `Historische berekening voor ${periods.map((p) => `${dayShort(p.from)} t/m ${dayShort(p.to)}`).join(" en ")}, volgens het eerdere ondertekende contract en het rooster van toen. In deze maand: ${hoursMinutes(historicalOver)} overuren en ${hoursMinutes(historicalShort)} te weinig uit die weken. Dit staat los van het openstaande saldo van vandaag en wordt er niet bij opgeteld of van afgetrokken: dat saldo telt vanaf ${dayShort(startDate)}, samen met de geboekte correcties.`;
   const totals = sum(weeks.flatMap((w) => w.days).filter((d) => d.inMonth));
   return {
     employee: { id: input.employee.id, name: input.employee.name },
@@ -257,6 +268,7 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
       coveredByKind: [...coveredByKind].map(([kind, minutes]) => ({ kind, minutes })),
     },
     balance: input.balance,
+    historicalNote,
     provisional: warnings.some((w) => w.level === "check" && (!w.days.length || w.days.some((d) => d <= today))),
     warnings,
     entries: input.entries,

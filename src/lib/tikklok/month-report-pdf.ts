@@ -53,7 +53,7 @@ function weekCell(week: ReportWeek): Cell {
   if (week.partial) rows.push({ text: "Volledige week ma-zo:", color: muted });
   rows.push(pair("Te werken", week.full.scheduledMinutes), pair("Gewerkt", week.full.workedMinutes));
   if (week.full.coveredMinutes) rows.push(pair("Gedekt", week.full.coveredMinutes));
-  rows.push(pair("Overuren", week.overMinutes), pair("Te weinig", week.shortMinutes));
+  rows.push(pair(week.historical ? "Historische overuren" : "Overuren", week.overMinutes), pair(week.historical ? "Historisch te weinig" : "Te weinig", week.shortMinutes));
   if (week.partial) rows.push({ text: `Deze maand: ${hoursBoth(week.inMonth.workedMinutes)} gewerkt`, color: muted });
   if (week.extraMinutes) rows.push(pair("Toegevoegd", week.extraMinutes));
   if (week.recoveredMinutes) rows.push(pair("Teruggenomen", week.recoveredMinutes));
@@ -103,6 +103,7 @@ export function addMonthPages(pdf: PDFDocument, fonts: Fonts, report: MonthRepor
   y -= 24;
   if (t.coveredByKind.length) { put(`Waarvan ${t.coveredByKind.map((k) => `${ABSENCE_LABEL[k.kind].toLowerCase()} ${hoursBoth(k.minutes)}`).join(", ")}`, M, y, 7, regular, muted); y -= 10; }
   if (t.excludedWeeks.length) { put(`Nog niet meegeteld in overuren en tekort: week ${t.excludedWeeks.join(", ")}, omdat daar nog iets open staat.`, M, y, 7, regular, muted); y -= 10; }
+  if (report.historicalNote) { for (const text of wrapPdf(bold, report.historicalNote, 7.5, width)) { put(text, M, y, 7.5, bold); y -= 9.5; } y -= 2; }
   const checks = report.warnings.filter((w) => w.level === "check").length;
   if (checks) { put(`Let op: ${checks} ${checks === 1 ? "melding" : "meldingen"} na te kijken, zie onderaan. Totalen en saldo zijn voorlopig.`, M, y, 8, bold, TEXT.short); y -= 12; }
   y -= 4;

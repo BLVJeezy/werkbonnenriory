@@ -5,6 +5,7 @@
  */
 import { addDays, brusselsDay, scheduleByDay, toRegime, weekStartOf, type HoursHistoryRow } from "./overtime-rules";
 import { paidHolidayDates } from "./paid-holidays";
+import { earlierEmployment, type ContractTerm, type EmploymentIssueCode } from "./employment-periods";
 import { checkClock, clockTime, daysBetween, dayShort, type ClockEntry, type ReportWarning } from "./clock-checks";
 
 export type AbsenceKind = "sick" | "holiday" | "recovery" | "vacation" | "unpaid" | "other";
@@ -24,21 +25,27 @@ export type HourRecords = {
   holidayParameters: { holidayDate?: string; replacementDate?: string | null }[];
   /** Alleen ondertekende contracten. */
   contracts: { ends_on: string | null }[];
+  /** Alle contracten met datums en handtekeningen; alleen het maandrooster leest hieruit eerdere dienstperiodes. */
+  terms?: ContractTerm[];
 };
 export type HourProfile = { weekly_hours: number | string | null; daily_schedule: unknown; employment_start_date: string | null; overtime_calculation_mode: string | null; employment_status: string | null };
 export type FactsInput = HourRecords & { now: string; employee: { active: boolean }; profile: HourProfile | null; entries: ClockEntry[] };
 /** `first`/`last` begrenzen de dagen waarvoor een ontbrekend rooster gemeld wordt. */
-export type FactsRange = { gridStart: string; gridEnd: string; first: string; last: string };
+export type FactsRange = {
+  gridStart: string; gridEnd: string; first: string; last: string;
+  /** Alleen voor het maandrooster: ook dagen vóór de startdatum beoordelen waarvoor een ondertekend contract bestaat. Nooit voor het saldo. */
+  earlierContracts?: boolean;
+};
 
 /** Zolang dit op een dag openstaat, is een verschil op die week misleidend. */
 const UNDETERMINED = new Set(["open", "invalid", "pending", "correction", "sick-report", "leave-lost", "recovery-hours", "no-schedule", "no-end", "schedule-unknown", "schedule-split"]);
 /** Zonder deze gegevens is ook niet bekend hoeveel overuren er zijn. */
-const NO_TARGET = new Set(["schedule-unknown", "schedule-split"]);
+const NO_TARGET = new Set<string>(["schedule-unknown", "schedule-split", ...["contract-open", "contract-dates", "contract-overlap", "contract-hours"] satisfies EmploymentIssueCode[]]);
 
 type Spot = { kind: AbsenceKind; limit: number | null };
 export type HourFacts = ReturnType<typeof hourFacts>;
 
-export function hourFacts(input: FactsInput, { gridStart, gridEnd, first, last }: FactsRange) {
+export function hourFacts(input: FactsInput, { gridStart, gridEnd, first, last, earlierContracts = false }: FactsRange) {
   const nowMs = Date.parse(input.now);
   const today = brusselsDay(nowMs);
   const profile = input.profile;
@@ -59,18 +66,22 @@ export function hourFacts(input: FactsInput, { gridStart, gridEnd, first, last }
   const workedAfterEnd = contractEnd != null && input.entries.some((e) => brusselsDay(e.clock_in) > contractEnd);
   const endDate = workedAfterEnd ? null : contractEnd;
   if (workedAfterEnd && contractEnd && contractEnd < gridEnd) warn("note", "contract-end", contractEnd, [], `Het ondertekende contract liep af op ${dayShort(contractEnd)}, maar er zijn nadien uren geregistreerd. Het rooster uit het dossier loopt door.`, "staff");
-  const employed = (day: string) => (!startDate || day >= startDate) && (!endDate || day <= endDate);
+  const earlier = earlierEmployment(earlierContracts ? input.terms ?? [] : [], startDate, input.history, current.weeklyHours);
+  const counts = (day: string) => !startDate || day >= startDate || earlier.employed(day);
+  const employed = (day: string) => (startDate && day < startDate ? earlier.employed(day) : !endDate || day <= endDate);
 
   // Gewerkte tijd: per kalenderdag voor de weergave, en per startdag voor de bestaande overurenregel.
   const worked = new Map<string, number>(), basis = new Map<string, number>();
   const add = (map: Map<string, number>, day: string, minutes: number) => map.set(day, (map.get(day) ?? 0) + minutes);
-  const eligible = clock.counted.filter((e) => !startDate || e.day >= startDate);
+  const eligible = clock.counted.filter((e) => counts(e.day));
   for (const entry of clock.counted) for (const slice of entry.slices) add(worked, slice.day, slice.minutes);
   for (const entry of eligible) add(basis, entry.day, entry.minutes);
-  const before = input.entries.filter((e) => startDate && brusselsDay(e.clock_in) < startDate && inGrid(brusselsDay(e.clock_in)));
-  if (before.length && startDate) warn(before.some((e) => weekStartOf(brusselsDay(e.clock_in)) === weekStartOf(startDate)) ? "check" : "note", "before-start", startDate, [...new Set(before.map((e) => brusselsDay(e.clock_in)))].sort(), `Registratie vóór de startdatum van het dossier (${dayShort(startDate)}). Deze uren tellen niet voor overuren.`, "entry", before.map((e) => e.id));
+  const issueOn = (day: string) => earlier.issueOn(day, worked.has(day));
+  const before = input.entries.filter((e) => !counts(brusselsDay(e.clock_in)) && inGrid(brusselsDay(e.clock_in)) && !issueOn(brusselsDay(e.clock_in)));
+  if (before.length && startDate) warn(before.some((e) => { const week = weekStartOf(brusselsDay(e.clock_in)); return week === weekStartOf(startDate) || daysBetween(week, addDays(week, 6)).some(earlier.employed); }) ? "check" : "note", "before-start", startDate, [...new Set(before.map((e) => brusselsDay(e.clock_in)))].sort(), earlier.periods.length ? `Registratie buiten elke bevestigde dienstperiode: vóór de startdatum van het dossier (${dayShort(startDate)}) en niet gedekt door een contract dat beide partijen ondertekenden. Deze uren tellen niet voor overuren.` : `Registratie vóór de startdatum van het dossier (${dayShort(startDate)}). Deze uren tellen niet voor overuren.`, "entry", before.map((e) => e.id));
 
-  const schedule = scheduleByDay(input.history, current, mode, employed);
+  const planned = scheduleByDay(input.history, current, mode, employed);
+  const schedule = (day: string): { minutes: number | null; gap: "unknown" | "split" | "contract" | null } => (issueOn(day) ? { minutes: null, gap: "contract" } : planned(day));
   const scheduled = new Map(gridDays.map((day) => [day, schedule(day)]));
   const scheduledOn = (day: string) => (scheduled.get(day) ?? schedule(day)).minutes;
   const gaps = (gap: "unknown" | "split") => gridDays.filter((day) => scheduled.get(day)?.gap === gap);
@@ -81,6 +92,10 @@ export function hourFacts(input: FactsInput, { gridStart, gridEnd, first, last }
   if (unknown.length && firstRegime) warn("check", "schedule-unknown", firstRegime, unknown, `Het rooster van vóór ${dayShort(firstRegime)} staat niet in de historiek. Overuren en tekort van die dagen zijn niet berekend. Bewaar in het dossier eerst de oude uren met hun ingangsdatum en daarna opnieuw de huidige.`, "staff");
   for (const week of new Set(gaps("split").map(weekStartOf))) {
     warn("check", "schedule-split", week, gridDays.filter((d) => weekStartOf(d) === week && employed(d)), "De weekuren wijzigen midden in deze week en er is geen dagrooster. De te werken uren zijn dan niet per dag te bepalen: vul het dagrooster in of laat de wijziging op maandag ingaan.", "staff");
+  }
+  for (const issue of earlier.issues) {
+    const days = gridDays.filter((day) => issueOn(day) === issue);
+    if (days.length) warn("check", issue.code, issue.key, days, issue.text, "staff");
   }
   if (!contractEnd && (profile?.employment_status === "ended" || !input.employee.active)) {
     const activeWeeks = new Set([...worked.keys()].map(weekStartOf));
@@ -187,7 +202,7 @@ export function hourFacts(input: FactsInput, { gridStart, gridEnd, first, last }
   };
 
   return {
-    nowMs, today, mode, startDate, current, clock, warnings, warn, employed, worked, basis, eligible, scheduledOn, holiday, spotsOn, pending,
+    nowMs, today, mode, startDate, current, clock, warnings, warn, employed, earlier, issueOn, worked, basis, eligible, scheduledOn, holiday, spotsOn, pending,
     unknownDays, expectedOn, coverOn, workingOn, judgeWeek,
   };
 }

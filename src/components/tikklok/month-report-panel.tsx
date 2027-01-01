@@ -58,8 +58,8 @@ function WeekFigures({ week }: { week: ReportWeek }) {
         <Row label="Te werken" minutes={week.full.scheduledMinutes} />
         <Row label="Gewerkt" minutes={week.full.workedMinutes} />
         {week.full.coveredMinutes > 0 && <Row label="Gedekt" minutes={week.full.coveredMinutes} />}
-        <Row label="Overuren" minutes={week.overMinutes} />
-        <Row label="Te weinig" minutes={week.shortMinutes} />
+        <Row label={week.historical ? "Historische overuren" : "Overuren"} minutes={week.overMinutes} />
+        <Row label={week.historical ? "Historisch te weinig" : "Te weinig"} minutes={week.shortMinutes} />
         {week.extraMinutes > 0 && <Row label="Toegevoegd" minutes={week.extraMinutes} />}
         {week.recoveredMinutes > 0 && <Row label="Teruggenomen" minutes={week.recoveredMinutes} />}
         {week.paidMinutes > 0 && <Row label="Uitbetaald" minutes={week.paidMinutes} />}
@@ -147,6 +147,7 @@ function MonthTotals({ report }: { report: MonthReport }) {
         ))}
       </dl>
       {t.coveredByKind.length > 0 && <p className="mt-2 text-sm text-muted-foreground">Gedekt: {t.coveredByKind.map((k) => `${ABSENCE_LABEL[k.kind].toLowerCase()} ${hoursBoth(k.minutes)}`).join(", ")}.</p>}
+      {report.historicalNote && <p className="mt-2 rounded-md border p-2 text-sm" data-testid="historische-berekening">{report.historicalNote}</p>}
       {t.excludedWeeks.length > 0 && <p className="mt-2 text-sm">Nog niet meegeteld in overuren en tekort: week {t.excludedWeeks.join(", ")}, omdat daar nog iets open staat.</p>}
       {report.provisional && <p className="mt-2 text-sm font-semibold">Voorlopig: er is nog iets na te kijken. Totalen en saldo passen zich aan zodra je het verbetert.</p>}
     </div>
