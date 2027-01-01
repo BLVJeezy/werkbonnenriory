@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import { assertAccountAdmin } from "@/lib/admin-accounts";
-import { CUTOVER_CATEGORY_ORDER } from "./cutover-plan";
+import { CUTOVER_CATEGORY_ORDER, EXCLUDE_REASON_MIN } from "./cutover-plan";
 import { RECONCILE_TABLES } from "./reconcile";
 
 // Elke keuze draagt de vingerafdruk van wat de beheerder zag: verandert de inhoud, dan telt de keuze niet meer.
@@ -13,6 +13,9 @@ const decisions = z.object({
   users: z.record(z.string().max(100), z.string().uuid().nullable()),
   targetOnly: z.array(z.string().regex(/^tk_[a-z_]{3,60}:\d{1,7}@[0-9a-f]{32}$/)).max(40),
   clockReview: digest.nullable(),
+  // Per foutieve registratie: de vingerafdruk van de volledige rij die de beheerder zag, en zijn reden.
+  exclusions: z.array(z.object({ id: z.string().uuid(), hash: z.string().regex(/^[0-9a-f]{64}$/), reason: z.string().trim().min(EXCLUDE_REASON_MIN, "Geef per registratie een reden van minstens 10 tekens").max(500) }).strict()).max(20).default([]),
+  authors: z.record(z.string().max(100), z.string().trim().max(320)).default({}),
 }).strict();
 const exportFile = z.record(z.string(), z.unknown());
 // Geen ingetypt stilzettijdstip: dat komt uitsluitend uit de gecontroleerde export.
@@ -22,6 +25,7 @@ const applyInput = z.object({
   category: z.string().refine((v) => CUTOVER_CATEGORY_ORDER.includes(v), "Onbekend onderdeel"),
 }).strict();
 const reconcileInput = applyInput.extend({ category: z.string().refine((v) => v in RECONCILE_TABLES && !RECONCILE_TABLES[v]?.never, "Onbekend onderdeel") });
+const excludeInput = applyInput.omit({ category: true }).extend({ confirmation: z.string().max(40) });
 const rollbackInput = z.object({ runId: z.string().uuid(), confirmation: z.string().max(40) }).strict();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const reportInput = z.object({ from: day, to: day }).strict().refine((v) => v.from <= v.to, "De einddag ligt vóór de begindag");
@@ -83,6 +87,16 @@ export const reconcileCutoverCategory = createServerFn({ method: "POST" })
     return reconcileCategory(db, actor, await buildCutover(db, actor, data.export, data.decisions), data.planHash, data.category);
   });
 
+/** Foutieve historische registraties die alleen in Werkbonnen staan: uitsluiten, met de originele rij in het logboek. */
+export const excludeCutoverEntries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, requireHomeTenant])
+  .inputValidator((input: unknown) => excludeInput.parse(input))
+  .handler(async ({ data, context }) => {
+    const { db, actor } = await gate(context);
+    const { buildCutover, excludeEntries } = await import("./cutover.server");
+    return excludeEntries(db, actor, await buildCutover(db, actor, data.export, data.decisions), data.planHash, data.confirmation);
+  });
+
 export const rollbackCutoverRun = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth, requireHomeTenant])
   .inputValidator((input: unknown) => rollbackInput.parse(input))
@@ -98,9 +112,10 @@ export const rollbackCutoverRun = createServerFn({ method: "POST" })
 export const getCutoverState = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth, requireHomeTenant])
   .handler(async ({ context }) => {
-    const { rpc } = await gate(context);
-    const { readCutoverState } = await import("./cutover.server");
-    return { ...(await readCutoverState(rpc)), me: context.userId };
+    const { db, rpc, actor } = await gate(context);
+    const { readCutoverState, verifiedAdmins } = await import("./cutover.server");
+    const [state, admins] = await Promise.all([readCutoverState(rpc), verifiedAdmins(db, actor)]);
+    return { ...state, me: actor, admins: admins.filter((a) => a.id !== actor) };
   });
 
 /** Ruwe registraties, correctieverzoeken en afwezigheden voor het dagrapport. Rekenen gebeurt in day-report.ts. */

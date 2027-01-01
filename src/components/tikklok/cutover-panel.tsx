@@ -6,8 +6,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CUTOVER_CATEGORY_ORDER, EXPORT_FORMAT, HELD_LABEL, sha256Hex, type CutoverReport, type ShownDifference, type ExportProof, type FileCheck, type ReviewDigests, type ReviewInput } from "@/lib/tikklok/cutover-plan";
-import { applyCutoverCategory, getCutoverState, reconcileCutoverCategory, rollbackCutoverRun, runCutoverDryRun, stageCutoverDocument } from "@/lib/tikklok/cutover.functions";
+import { CUTOVER_CATEGORY_ORDER, EXCLUDE_REASON_MIN, EXCLUDE_WORDS, EXPORT_FORMAT, HELD_LABEL, sha256Hex, type CutoverReport, type ShownDifference, type ExportProof, type FileCheck, type ReviewDigests, type ReviewInput } from "@/lib/tikklok/cutover-plan";
+import { applyCutoverCategory, excludeCutoverEntries, getCutoverState, reconcileCutoverCategory, rollbackCutoverRun, runCutoverDryRun, stageCutoverDocument } from "@/lib/tikklok/cutover.functions";
 import { deliverFile } from "@/lib/tikklok/file-download";
 
 const ROLLBACK_WORDS = "OVERNAME TERUGDRAAIEN";
@@ -24,7 +24,7 @@ const label = (table: string | null) => (table ? LABEL[table] ?? table : "—");
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("nl-BE", { timeZone: "Europe/Brussels", dateStyle: "short", timeStyle: "short" }) : "—");
 const hm = (minutes: number) => `${Math.floor(minutes / 60)} u ${String(minutes % 60).padStart(2, "0")}`;
 const message = (e: unknown) => (e instanceof Error && e.message ? e.message : "De bewerking is mislukt. Er is niets gewijzigd.");
-const emptyDecisions = (): ReviewInput => ({ reviews: [], users: {}, targetOnly: [], clockReview: null });
+const emptyDecisions = (): ReviewInput => ({ reviews: [], users: {}, targetOnly: [], clockReview: null, exclusions: [], authors: {} });
 /** Oorspronkelijk tijdstip, onvertaald in UTC, met daarnaast de Belgische tijd. */
 const utc = (iso: string | null) => (iso ? `${new Date(iso).toISOString().slice(0, 16).replace("T", " ")} UTC` : "nog open");
 const shown = (value: string | null | undefined) => (!value ? "(leeg)" : value.length > 400 ? `${value.slice(0, 400)}…` : value);
@@ -48,7 +48,7 @@ function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 }
 
 type DocumentRow = { id: string; employee_id: string; path: string; sha256: string | null; size: number; mime: string; state: FileCheck; in_target: boolean };
-type DryRun = { runId: string; sourceHash: string; planHash: string; proof: ExportProof; report: CutoverReport; documents: DocumentRow[]; digests: ReviewDigests; expired: string[]; differingRows: ShownDifference[] };
+type DryRun = { runId: string; sourceHash: string; planHash: string; proof: ExportProof; report: CutoverReport; documents: DocumentRow[]; digests: ReviewDigests; clockHashes: Record<string, { hash: string; paid: boolean }>; expired: string[]; differingRows: ShownDifference[] };
 type FileResult = { name: string; ok: boolean; text: string };
 
 export function CutoverPanel() {
@@ -59,6 +59,7 @@ export function CutoverPanel() {
   const rollbackFn = useServerFn(rollbackCutoverRun);
   const stageFn = useServerFn(stageCutoverDocument);
   const reconcileFn = useServerFn(reconcileCutoverCategory);
+  const excludeFn = useServerFn(excludeCutoverEntries);
   const state = useQuery({ queryKey: ["tikklok:cutover"], queryFn: () => stateFn() });
   const fileRef = useRef<HTMLInputElement>(null);
   const [exportData, setExportData] = useState<Record<string, unknown> | null>(null);
@@ -71,6 +72,8 @@ export function CutoverPanel() {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [rollbackRun, setRollbackRun] = useState<string | null>(null);
   const [words, setWords] = useState("");
+  const [excludeWords, setExcludeWords] = useState("");
+  const [authorPick, setAuthorPick] = useState<Record<string, string>>({});
   const refresh = () => qc.invalidateQueries({ queryKey: ["tikklok:cutover"] });
 
   const dryRun = useMutation({
@@ -136,9 +139,18 @@ export function CutoverPanel() {
     onError: (e) => toast.error(message(e)),
     onSettled: refresh,
   });
+  const exclude = useMutation({
+    mutationFn: () => {
+      if (!exportData || !result) throw new Error("Doe eerst een proefrun");
+      return excludeFn({ data: { export: exportData, decisions, planHash: result.planHash, confirmation: excludeWords } });
+    },
+    onSuccess: (data) => { toast.success(`${data.written} ${data.written === 1 ? "registratie" : "registraties"} uitgesloten. De originele gegevens staan in het logboek.`); setExcludeWords(""); setDecisions((d) => ({ ...d, exclusions: [] })); setStale(true); },
+    onError: (e) => toast.error(message(e)),
+    onSettled: refresh,
+  });
 
   async function pickFile(file: File | undefined) {
-    setResult(null); setExportData(null); setFileName(""); setDecisions(emptyDecisions()); setSourceConfirmed(false); setFileResults([]);
+    setResult(null); setExportData(null); setFileName(""); setDecisions(emptyDecisions()); setAuthorPick({}); setExcludeWords(""); setSourceConfirmed(false); setFileResults([]);
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) { toast.error("Het exportbestand is groter dan 25 MB"); return; }
     try {
@@ -151,6 +163,7 @@ export function CutoverPanel() {
   const meta = exportData && typeof exportData["meta"] === "object" && exportData["meta"] !== null ? (exportData["meta"] as Record<string, unknown>) : null;
   const isEnvelope = meta?.["format"] === EXPORT_FORMAT;
   const pre = state.data?.preflight;
+  const admins = state.data?.admins ?? [];
   const proof = result?.proof;
   const staged = state.data?.files ?? [];
   const report = result?.report;
@@ -159,6 +172,20 @@ export function CutoverPanel() {
   const nextCategory = categories.find((c) => !applied.has(c));
   const updateTables = [...new Set((report?.updateKeys ?? []).map((u) => u.table))];
   const clockDigest = result?.digests.clockReview ?? null;
+  const exclusions = decisions.exclusions ?? [];
+  const reasonMissing = exclusions.some((e) => e.reason.trim().length < EXCLUDE_REASON_MIN);
+  const planned = report?.exclusions ?? [];
+  const setExclusion = (id: string, hash: string, reason: string | null) => {
+    const rest = exclusions.filter((e) => e.id !== id);
+    changeDecision({ ...decisions, exclusions: reason === null ? rest : [...rest, { id, hash, reason }] });
+  };
+  const setAuthor = (source: string, target: string | null | undefined, email?: string) => {
+    const users = { ...decisions.users }, authors = { ...(decisions.authors ?? {}) };
+    delete users[source]; delete authors[source];
+    if (target !== undefined) users[source] = target;
+    if (target && email) authors[source] = email;
+    changeDecision({ ...decisions, users, authors });
+  };
   const setReview = (d: ShownDifference, columns: string[] | null) => {
     const key = `${d.table}:${d.key}`, digest = result?.digests.differing[key];
     if (!digest) return;
@@ -216,8 +243,9 @@ export function CutoverPanel() {
             )}
           </div>
         </div>
-        <Button className="mt-4" disabled={!exportData || dryRun.isPending} onClick={() => dryRun.mutate()}>{dryRun.isPending ? "Vergelijken…" : "Proefrun starten"}</Button>
+        <Button className="mt-4" disabled={!exportData || dryRun.isPending || reasonMissing} onClick={() => dryRun.mutate()}>{dryRun.isPending ? "Vergelijken…" : "Proefrun starten"}</Button>
         {stale && result && <p role="status" className="mt-3 text-sm font-semibold text-destructive">De stand is veranderd. Start een nieuwe proefrun voor je verder gaat.</p>}
+        {reasonMissing && <p role="status" className="mt-2 text-sm">Geef eerst per uit te sluiten registratie een reden van minstens {EXCLUDE_REASON_MIN} tekens.</p>}
       </section>
 
       {report && result && (
@@ -274,7 +302,12 @@ export function CutoverPanel() {
                               <span className="break-words text-xs font-semibold">{FIELD[c] ?? c}</span>
                               <span className="min-w-0 break-words text-xs">Werkbonnen: <strong>{shown(d.target[c])}</strong><br />Oude tikklok: <strong>{shown(d.source[c])}</strong>{d.locked[c] && <><br /><span className="text-muted-foreground">Blijft van Werkbonnen: {d.locked[c]}</span></>}</span>
                               <select aria-label={`${label(d.table)} ${d.key} ${c}`} className="h-9 rounded-md border bg-background px-2 text-sm" disabled={!!d.locked[c]} value={fromSource ? "source" : "target"}
-                                onChange={(e) => setReview(d, e.target.value === "source" ? [...(review?.columns ?? []), c] : (review?.columns ?? []).filter((x) => x !== c))}>
+                                onChange={(e) => {
+                                  // Begin en einde van een registratie horen samen: kies je het ene, dan volgt het andere.
+                                  const times = ["clock_in", "clock_out"], group = d.table === "tk_time_entries" && times.includes(c) ? times.filter((x) => d.columns.includes(x)) : [c];
+                                  const others = (review?.columns ?? []).filter((x) => !group.includes(x));
+                                  setReview(d, e.target.value === "source" ? [...others, ...group] : others);
+                                }}>
                                 <option value="target">Werkbonnen behouden</option>
                                 <option value="source">Oude tikklok overnemen</option>
                               </select>
@@ -319,7 +352,7 @@ export function CutoverPanel() {
           {report.targetOnly.length > 0 && (
             <div>
               <p className="font-semibold">Bestaat alleen in Werkbonnen</p>
-              <p className="text-sm text-muted-foreground">Deze rijen staan niet in de export. Ze worden nooit gewist; bevestig per onderdeel dat ze blijven.</p>
+              <p className="text-sm text-muted-foreground">Deze rijen staan niet in de export. Bevestig per onderdeel dat ze blijven. Alleen een foutieve klokregistratie kun je hieronder één voor één uitsluiten.</p>
               <ul className="mt-2 divide-y">
                 {report.targetOnly.map((t) => {
                   const key = `${t.table}:${t.count}@${result.digests.targetOnly[t.table] ?? ""}`;
@@ -338,6 +371,51 @@ export function CutoverPanel() {
             </div>
           )}
 
+          {report.targetOnlyClocks.length > 0 && (
+            <div>
+              <p className="font-semibold">Foutieve klokregistratie uitsluiten</p>
+              <p className="text-sm text-muted-foreground">Deze registraties staan niet in de oude tikklok. Sluit er alleen een uit als je zeker weet dat ze fout is. De volledige originele rij blijft in het logboek; ze telt daarna niet meer mee als gewerkte tijd. Betaalde loonberekeningen veranderen niet.</p>
+              <ul className="mt-2 divide-y" aria-label="Registraties alleen in Werkbonnen">
+                {report.targetOnlyClocks.map((c) => {
+                  const info = result.clockHashes[c.id], choice = exclusions.find((e) => e.id === c.id && e.hash === info?.hash);
+                  return (
+                    <li key={c.id} className="space-y-2 py-3 text-sm">
+                      <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
+                        <input type="checkbox" className="mt-1 size-4" aria-label={`Uitsluiten ${c.id}`} disabled={!!c.locked || !info} checked={!!choice} onChange={(e) => info && setExclusion(c.id, info.hash, e.target.checked ? "" : null)} />
+                        <span className="min-w-0">
+                          <strong>{when(c.clockIn)} – {when(c.clockOut)}</strong>{c.minutes === null ? "" : ` · ${hm(c.minutes)}`}<br />
+                          <span className="font-mono text-xs">{utc(c.clockIn)} → {utc(c.clockOut)}</span><br />
+                          <span className="break-all font-mono text-xs text-muted-foreground">{c.id} · medewerker {c.employee}{info ? ` · vingerafdruk ${info.hash.slice(0, 16)}` : ""}</span>
+                          {c.locked && <><br /><span className="text-muted-foreground">Kan niet uitgesloten worden: {c.locked}.</span></>}
+                          {info?.paid && <><br /><span className="font-semibold">Deze maand is al betaald; die loonberekening blijft ongewijzigd.</span></>}
+                        </span>
+                      </label>
+                      {choice && (
+                        <div className="space-y-1 pl-6">
+                          <Label htmlFor={`reden-${c.id}`}>Waarom is deze registratie fout?</Label>
+                          <Input id={`reden-${c.id}`} maxLength={500} value={choice.reason} onChange={(e) => setExclusion(c.id, choice.hash, e.target.value)} />
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {planned.length > 0 && !stale && (
+                <div className="mt-3 space-y-3 rounded-lg border p-3 text-sm">
+                  <p className="font-semibold">{planned.length} {planned.length === 1 ? "registratie" : "registraties"} klaar om uit te sluiten</p>
+                  {!proof?.final ? <p role="status">Uitsluiten kan pas met een geldig eindbewijs: een volledige, finale export van de stilgezette oude tikklok.</p>
+                    : !report.ready ? <p role="status">Los eerst de blokkerende punten hierboven op.</p> : (
+                      <div className="space-y-2">
+                        <Label htmlFor="uitsluiten-bevestigen">Typ "{EXCLUDE_WORDS}"</Label>
+                        <Input id="uitsluiten-bevestigen" value={excludeWords} autoComplete="off" onChange={(e) => setExcludeWords(e.target.value)} />
+                        <Button variant="destructive" disabled={excludeWords !== EXCLUDE_WORDS || exclude.isPending} onClick={() => exclude.mutate()}>{exclude.isPending ? "Bezig…" : "Uitsluiten"}</Button>
+                      </div>
+                    )}
+                </div>
+              )}
+            </div>
+          )}
+
           {report.defaulted.length > 0 && (
             <div>
               <p className="font-semibold">Leeg in de oude tikklok, hier verplicht</p>
@@ -351,22 +429,30 @@ export function CutoverPanel() {
           {report.userRefs.length > 0 && (
             <div>
               <p className="font-semibold">Auteurs uit de oude tikklok</p>
-              <p className="text-sm text-muted-foreground">Logins van de oude tikklok komen niet mee. Kies per login wat er bij "ingevoerd door" komt te staan.</p>
+              <p className="text-sm text-muted-foreground">Logins van de oude tikklok komen niet mee. Kies per login wat er bij "ingevoerd door" komt te staan. Het oorspronkelijke nummer blijft altijd in het logboek.</p>
               <ul className="mt-2 divide-y">
                 {report.userRefs.map((u) => (
                   <li key={u} className="grid gap-2 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                     <span className="min-w-0 break-all font-mono text-xs">{u}</span>
                     <select aria-label={`Auteur ${u}`} className="h-9 rounded-md border bg-background px-2 text-sm"
-                      value={u in decisions.users ? (decisions.users[u] === null ? "leeg" : "ik") : ""}
+                      value={authorPick[u] ?? (u in decisions.users ? (decisions.users[u] === null ? "leeg" : "ik") : "")}
                       onChange={(e) => {
-                        const users = { ...decisions.users };
-                        if (e.target.value === "") delete users[u]; else users[u] = e.target.value === "ik" ? state.data?.me ?? null : null;
-                        changeDecision({ ...decisions, users });
+                        const v = e.target.value, other = admins.some((a) => a.id === v);
+                        setAuthorPick((p) => { const next = { ...p }; if (other) next[u] = v; else delete next[u]; return next; });
+                        // Een andere beheerder telt pas na de uitdrukkelijke bevestiging hieronder.
+                        setAuthor(u, v === "leeg" ? null : v === "ik" ? state.data?.me : undefined);
                       }}>
                       <option value="">Kies…</option>
                       <option value="leeg">Leeg laten</option>
                       <option value="ik">Mijn login</option>
+                      {admins.map((a) => <option key={a.id} value={a.id}>Beheerder {a.email}</option>)}
                     </select>
+                    {admins.filter((a) => a.id === authorPick[u]).map((a) => (
+                      <label key={a.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2 sm:col-span-2">
+                        <input type="checkbox" className="mt-1 size-4" checked={decisions.users[u] === a.id} onChange={(e) => setAuthor(u, e.target.checked ? a.id : undefined, a.email)} />
+                        <span className="min-w-0">Ik heb in de oude tikklok nagekeken dat deze login exact hetzelfde e-mailadres heeft: <strong className="break-all">{a.email}</strong>. De export zelf bevat geen e-mailadressen.</span>
+                      </label>
+                    ))}
                   </li>
                 ))}
               </ul>
@@ -427,7 +513,7 @@ export function CutoverPanel() {
                 {result.documents.map((d) => (
                   <li key={d.id} className="grid gap-x-4 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto]">
                     <span className="min-w-0"><span className="break-all font-mono text-xs">{d.path}</span><br /><span className="text-muted-foreground">{bytes(d.size)}{d.in_target ? " · document staat al in Werkbonnen" : ""}</span></span>
-                    <span className={d.state === "ok" ? "text-emerald-700" : "font-semibold text-destructive"}>{FILE_STATE[d.state]}</span>
+                    <span className={d.state === "ok" ? "text-emerald-700" : "font-semibold text-destructive"}>{d.sha256 === null && d.state !== "ok" && proof?.format !== "legacy" ? "ontbreekt ook in de oude tikklok: herstel het daar en maak een nieuwe export" : FILE_STATE[d.state]}</span>
                   </li>
                 ))}
               </ul>
@@ -462,7 +548,7 @@ export function CutoverPanel() {
                           <Button size="sm" disabled={reconcile.isPending} onClick={() => reconcile.mutate(t)}>{reconcile.isPending ? "Bezig…" : `Ja, ${count} ${count === 1 ? "rij" : "rijen"} aanpassen`}</Button>
                           <Button size="sm" variant="outline" disabled={reconcile.isPending} onClick={() => setConfirming(null)}>Annuleren</Button>
                         </span>
-                      ) : <Button size="sm" variant="outline" disabled={!report.ready || stale || reconcile.isPending} onClick={() => setConfirming(id)}>Aanpassen</Button>}
+                      ) : <Button size="sm" variant="outline" disabled={!report.ready || stale || planned.length > 0 || reconcile.isPending} onClick={() => setConfirming(id)}>Aanpassen</Button>}
                     </li>
                   );
                 })}
@@ -481,7 +567,7 @@ export function CutoverPanel() {
                         <Button size="sm" variant="outline" disabled={apply.isPending} onClick={() => setConfirming(null)}>Annuleren</Button>
                       </span>
                     ) : (
-                      <Button size="sm" variant="outline" disabled={!report.ready || stale || c !== nextCategory || apply.isPending} onClick={() => setConfirming(c)}>Overnemen</Button>
+                      <Button size="sm" variant="outline" disabled={!report.ready || stale || planned.length > 0 || c !== nextCategory || apply.isPending} onClick={() => setConfirming(c)}>Overnemen</Button>
                     )}
                   </li>
                 );
@@ -513,12 +599,13 @@ export function CutoverPanel() {
           {(state.data?.runs ?? []).map((r) => (
             <li key={r.id} className="grid gap-2 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
               <span className="min-w-0">
-                <strong>{r.kind === "dry_run" ? (r.proof_final ? "Proefrun met eindbewijs" : r.source_format === "legacy" ? "Proefrun (oefening)" : "Proefrun") : r.kind === "apply" ? `Overname ${label(r.category)}` : r.kind === "reconcile" ? `Aanpassing ${label(r.category)}` : r.kind === "activate" ? "Overgeschakeld naar Werkbonnen" : `Teruggedraaid ${label(r.category)}`}</strong> · {when(r.created_at)}<br />
+                <strong>{r.kind === "dry_run" ? (r.proof_final ? "Proefrun met eindbewijs" : r.source_format === "legacy" ? "Proefrun (oefening)" : "Proefrun") : r.kind === "apply" ? `Overname ${label(r.category)}` : r.kind === "reconcile" ? `Aanpassing ${label(r.category)}` : r.kind === "exclude" ? "Foutieve registraties uitgesloten" : r.kind === "activate" ? "Overgeschakeld naar Werkbonnen" : `Teruggedraaid ${label(r.category)}`}</strong> · {when(r.created_at)}<br />
                 <span className="text-muted-foreground">
                   {r.kind === "dry_run" ? `${r.to_insert} over te nemen, ${r.held} tegengehouden, ${r.blockers} blokkerend` : `${r.rows_written} rijen`}{r.rolled_back ? " · teruggedraaid" : ""} · plan {r.plan_hash.slice(0, 8)}
                 </span>
+                {(r.excluded ?? []).map((x) => <span key={x.id} className="mt-1 block text-xs">{when(x.clock_in)} – {when(x.clock_out)} · {x.reason}<br /><span className="break-all font-mono text-muted-foreground">{x.id} · medewerker {x.employee}</span></span>)}
               </span>
-              {(r.kind === "apply" || r.kind === "reconcile") && !r.rolled_back && (rollbackRun === r.id ? (
+              {(r.kind === "apply" || r.kind === "reconcile" || r.kind === "exclude") && !r.rolled_back && (rollbackRun === r.id ? (
                 <span className="grid gap-2">
                   <Label htmlFor={`terug-${r.id}`}>Typ "{ROLLBACK_WORDS}"</Label>
                   <Input id={`terug-${r.id}`} value={words} autoComplete="off" onChange={(e) => setWords(e.target.value)} />

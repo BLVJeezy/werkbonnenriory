@@ -6,6 +6,8 @@
 - [ ] Originele documenten downloaden uit de oude tikklok en hier klaarzetten (docs §3c) — door de beheerder, met de echte export.
 - [x] Overgezet op de hoofdversie van 1 jan 2027 (migraties 0267–0270); eindbewijs gebonden aan de exacte stand, bestandsreservatie zonder verwijderen, keuze per veld, één schrijver; getest met verzonnen gegevens op het echte scherm (beheerder en medewerker).
 - [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar. Let op: daarna weigert Werkbonnen nieuwe registraties tot er overgeschakeld is.
+- [x] In de draft (1 jan): foutieve registratie per rij uitsluiten met reden en archief, tijdcorrectie met volledige vorige rij, auteur koppelen aan bevestigde beheerder (migratie 0280); getest met verzonnen gegevens, twee bedrijven.
+- [ ] De twee goedgekeurde foutieve lange registraties hier uitsluiten — wacht op aanvaarden, publiceren en een geldige finale export van de bron (wordt daar apart hersteld).
 - [ ] Verse export, proefrun, 3 overlappende + 1 open registratie oplossen in de oude tikklok, overnemen, overschakelen — door de beheerder op de dag zelf.
 
 # Tikklok volledig uitrollen (gevraagd 15 dec 2026) — docs/time-keeper-integration.md

@@ -46,14 +46,20 @@ export type ExportProof = {
   final: boolean; notFinal: string[];
 };
 export type FileCheck = "ok" | "missing" | "mismatch" | "unverified";
-export type CutoverDecisions = { keepTarget: string[]; /** "tabel:sleutel" → velden die uitdrukkelijk uit de oude tikklok komen; de andere verschillende velden blijven die van Werkbonnen. */ useSource?: Record<string, string[]>; users: Record<string, string | null>; /** "tabel:aantal": rijen die alleen in Werkbonnen bestaan en uitdrukkelijk blijven. */ targetOnly?: string[] | undefined };
+export type CutoverDecisions = { keepTarget: string[]; /** "tabel:sleutel" → velden die uitdrukkelijk uit de oude tikklok komen; de andere verschillende velden blijven die van Werkbonnen. */ useSource?: Record<string, string[]>; users: Record<string, string | null>; /** "tabel:aantal": rijen die alleen in Werkbonnen bestaan en uitdrukkelijk blijven. */ targetOnly?: string[] | undefined; /** Registraties die alleen hier staan en per rij beoordeeld uitgesloten worden. */ exclude?: ClockExclusion[] };
+/** De vingerafdruk komt uit de databank en dekt de volledige rij die de beheerder zag. */
+export type ClockExclusion = { id: string; hash: string; reason: string };
+export const EXCLUDE_WORDS = "REGISTRATIES UITSLUITEN";
+export const EXCLUDE_REASON_MIN = 10;
+/** Een klokregistratie die alleen in Werkbonnen staat, met de reden waarom ze niet uitgesloten kan worden. */
+export type TargetOnlyClock = { id: string; employee: string; clockIn: string; clockOut: string | null; minutes: number | null; locked: string | null };
 /** Een verschil met de waarden zelf: alleen voor het scherm van de beheerder, nooit in het logboek of het rapport. */
 export type DifferingRow = { table: string; key: string; columns: string[]; /** Velden die niet uit de oude tikklok overgenomen kunnen worden, met de reden. */ locked: Record<string, string>; source: Row; target: Row };
 export type RowUpdate = { table: string; key: string; targetKey: string; set: Row };
 /** Elke registratie die alleen in de oude tikklok bestaat, met de oorspronkelijke tijdstippen. */
 export type ClockReviewRow = { id: string; employee: string; clockIn: string; clockOut: string | null; minutes: number | null; verdict: "candidate" | "overlap" | "open" | "blocked"; with: string[] };
 /** Keuze van de beheerder zoals het scherm ze doorgeeft: gebonden aan de exacte inhoud die hij zag. */
-export type ReviewInput = { users: Record<string, string | null>; reviews: { key: string; digest: string; columns: string[] }[]; targetOnly: string[]; clockReview: string | null };
+export type ReviewInput = { users: Record<string, string | null>; reviews: { key: string; digest: string; columns: string[] }[]; targetOnly: string[]; clockReview: string | null; exclusions?: ClockExclusion[] | undefined; /** Bronlogin → e-mailadres dat de beheerder uitdrukkelijk als hetzelfde bevestigde. */ authors?: Record<string, string> | undefined };
 export type HeldReason = "open" | "overlap" | "file-missing" | "file-mismatch" | "file-unverified" | "payroll-duplicate" | "depends" | "required";
 /** Per tabel van Werkbonnen: verplichte velden met een vaste standaardwaarde, en verplichte velden zonder. */
 export type TargetColumns = Record<string, { defaults: Record<string, unknown>; required: string[] }>;
@@ -72,6 +78,10 @@ export type CutoverPlan = {
   clockReview: ClockReviewRow[];
   blockers: string[];
   userRefs: string[];
+  /** Welke rijen een gekozen auteur krijgen, met het oorspronkelijke nummer uit de oude tikklok. */
+  authorRows: { table: string; key: string; column: string; source: string }[];
+  targetOnlyClocks: TargetOnlyClock[];
+  exclusions: ClockExclusion[];
   /** Rijen die alleen in Werkbonnen bestaan, per onderdeel van de export: vragen een uitdrukkelijke bevestiging. */
   targetOnly: { table: string; count: number; accepted: boolean; keys: string[] }[];
   /** Lege velden uit de bron die de standaardwaarde van Werkbonnen kregen, omdat het veld hier verplicht is. */
@@ -310,7 +320,7 @@ export async function verifyCutoverExport(raw: unknown, opts: { now: Date; sourc
 /** De vingerafdruk van de omgezette gegevens (na normaliseren), niet die van de bron: ze bindt het plan aan de inhoud. */
 export const sourceDigestInput = (exp: CutoverExport) => canonicalJson({ tables: normalizeSnapshot(exp.tables), files: [...exp.files].sort((a, b) => a.path.localeCompare(b.path)) });
 /** Het plan legt exact vast welke rijen erbij komen en welke tegengehouden zijn. */
-export const planDigestInput = (plan: CutoverPlan, sourceHash: string) => canonicalJson({ sourceHash, inserts: plan.inserts, held: plan.held, differing: plan.differing, blockers: plan.blockers, targetOnly: plan.targetOnly, defaulted: plan.defaulted, updates: plan.updates, reviewed: plan.reviewed, clockReview: plan.clockReview });
+export const planDigestInput = (plan: CutoverPlan, sourceHash: string) => canonicalJson({ sourceHash, inserts: plan.inserts, held: plan.held, differing: plan.differing, blockers: plan.blockers, targetOnly: plan.targetOnly, defaulted: plan.defaulted, updates: plan.updates, reviewed: plan.reviewed, clockReview: plan.clockReview, ...(plan.exclusions.length ? { exclusions: plan.exclusions } : {}), ...(plan.authorRows.length ? { authorRows: plan.authorRows } : {}) });
 
 const ms = (v: unknown) => (typeof v === "string" ? Date.parse(v) : NaN);
 const closedMinutes = (r: Row) => (r["clock_out"] ? Math.round((ms(r["clock_out"]) - ms(r["clock_in"])) / 60000) : 0);
@@ -330,7 +340,7 @@ const SIGNED_COLUMNS = new Set(["body", "params", "employer_signed_name", "emplo
 function lockReason(table: string, column: string, source: Row, target: Row): string | null {
   if (OWNED_BY_TARGET.has(column)) return "dit veld beheert Werkbonnen zelf";
   if (table === "tk_employment_contracts" && SIGNED_COLUMNS.has(column) && (target["employer_signed_at"] != null || target["employee_signed_at"] != null)) return "het contract is hier al ondertekend";
-  if (table === "tk_payroll_runs" && target["status"] === "paid") return "deze loonberekening is hier al betaald";
+  if (table === "tk_payroll_runs" && (target["paid_at"] != null || target["status"] === "paid")) return "deze loonberekening is hier al betaald";
   if (!(column in source)) return "de oude tikklok kent dit veld niet";
   return null;
 }
@@ -377,6 +387,27 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
   }
 
   const sourceEntries = source["tk_time_entries"] ?? [];
+  const held: HeldRow[] = [];
+  const blockers: string[] = [...(input.exp.integrity ?? [])];
+
+  // Registraties die alleen hier staan. Ze blijven, tenzij de beheerder een foutieve rij uitdrukkelijk uitsluit.
+  const allTargetEntries = target["tk_time_entries"] ?? [];
+  const inSourceEntries = new Set(sourceEntries.map((r) => String(r["id"])));
+  const linkedEntries = new Set([...(target["tk_time_entry_requests"] ?? []), ...(source["tk_time_entry_requests"] ?? [])].map((r) => r["approved_entry_id"]).filter((v) => v != null).map(String));
+  const clockedIn = new Set(allTargetEntries.filter((r) => r["clock_out"] == null).map((r) => String(r["employee_id"])));
+  const targetOnlyClocks: TargetOnlyClock[] = !source["tk_time_entries"] ? [] : allTargetEntries.filter((r) => !inSourceEntries.has(String(r["id"]))).map((r) => ({
+    id: String(r["id"]), employee: String(r["employee_id"]), clockIn: String(r["clock_in"]), clockOut: r["clock_out"] == null ? null : String(r["clock_out"]), minutes: r["clock_out"] == null ? null : closedMinutes(r),
+    locked: r["clock_out"] == null ? "deze registratie is nog open" : clockedIn.has(String(r["employee_id"])) ? "deze medewerker heeft nog een open registratie" : linkedEntries.has(String(r["id"])) ? "er hangt een correctieverzoek aan deze registratie" : null,
+  })).sort((a, b) => a.clockIn.localeCompare(b.clockIn) || a.id.localeCompare(b.id));
+  const exclusions: ClockExclusion[] = [];
+  for (const wanted of [...(decisions.exclude ?? [])].sort((a, b) => a.id.localeCompare(b.id))) {
+    const row = targetOnlyClocks.find((r) => r.id === wanted.id);
+    const why = !row ? "ze staat ook in de oude tikklok of bestaat hier niet" : row.locked ?? (wanted.reason.trim().length < EXCLUDE_REASON_MIN ? "de reden ontbreekt of is te kort" : null);
+    if (why) blockers.push(`Registratie ${wanted.id} kan niet uitgesloten worden: ${why}`);
+    else exclusions.push({ id: wanted.id, hash: wanted.hash, reason: wanted.reason.trim() });
+  }
+  // Vanaf hier rekent het plan met de stand ná het uitsluiten; de databank sluit eerst uit en vraagt dan een nieuwe proefrun.
+  if (exclusions.length > 0) { const out = new Set(exclusions.map((e) => e.id)); target["tk_time_entries"] = allTargetEntries.filter((r) => !out.has(String(r["id"]))); }
   const openIds = sourceEntries.filter((r) => r["clock_out"] == null).map((r) => String(r["id"]));
   const useSource = decisions.useSource ?? {};
   const reconcile = (kept: string[]) => planReconciliation({
@@ -388,9 +419,6 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
     },
     targetFiles: Object.entries(fileChecks).filter(([, state]) => state === "ok").map(([path]) => path),
   });
-  const held: HeldRow[] = [];
-  const blockers: string[] = [...(input.exp.integrity ?? [])];
-
   // Elk verschil met beide waarden, en daaruit de uitdrukkelijk gekozen velden uit de oude tikklok.
   const differingRows: DifferingRow[] = [], updates: RowUpdate[] = [], reviewed: CutoverPlan["reviewed"] = [];
   for (const d of reconcile([]).differing) {
@@ -407,6 +435,9 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
     const key = `${d.table}:${d.key}`, chosen = [...new Set(useSource[key] ?? [])].sort();
     const invalid = chosen.find((c) => !d.columns.includes(c) || locked[c]);
     if (invalid) { blockers.push(`${d.table} ${d.key}: het veld ${invalid} kan niet uit de oude tikklok overgenomen worden${locked[invalid] ? ` (${locked[invalid]})` : ""}`); continue; }
+    // Begin en einde van één registratie komen samen uit dezelfde bron: een mengvorm heeft nergens bestaan.
+    const times = d.table === "tk_time_entries" ? d.columns.filter((c) => c === "clock_in" || c === "clock_out") : [];
+    if (times.some((c) => chosen.includes(c)) && !times.every((c) => chosen.includes(c))) { blockers.push(`Registratie ${d.key}: neem begin én einde samen over uit de oude tikklok, of geen van beide`); continue; }
     if (chosen.length > 0) updates.push({ table: d.table, key: d.key, targetKey: keyOf(d.table, targetRow), set: Object.fromEntries(chosen.map((c) => [c, sourceRow[c] ?? null])) });
     if (chosen.length > 0 || decisions.keepTarget.includes(key)) reviewed.push({ table: d.table, key: d.key, fromSource: chosen, kept: d.columns.filter((c) => !chosen.includes(c)) });
   }
@@ -545,12 +576,25 @@ export function planCutover(input: { exp: CutoverExport; target: Snapshot; decis
     };
   }).sort((a, b) => a.clockIn.localeCompare(b.clockIn) || a.id.localeCompare(b.id));
 
+  // Wie de rij in de oude tikklok invoerde, blijft per rij bewaard, ook als hier een andere login of niets komt te staan.
+  const authorRows: CutoverPlan["authorRows"] = [];
+  for (const [table, rule] of Object.entries(RECONCILE_TABLES)) {
+    const columns = rule.users ?? [];
+    if (rule.never || columns.length === 0) continue;
+    const touched = new Map<string, string[]>([...(inserts[table] ?? []).map((r) => [keyOf(table, r), columns] as [string, string[]]), ...updates.filter((u) => u.table === table).map((u) => [u.key, columns.filter((c) => c in u.set)] as [string, string[]])]);
+    for (const row of source[table] ?? []) for (const column of touched.get(keyOf(table, row)) ?? []) if (row[column] != null) authorRows.push({ table, key: keyOf(table, row), column, source: String(row[column]) });
+  }
+
+  if (exclusions.length > 0) {
+    const m = matrix.find((r) => r.table === "tk_time_entries");
+    if (m) { m.target += exclusions.length; m.status = `eerst ${exclusions.length} uit te sluiten; ${m.status}`; }
+  }
   const toInsert = Object.values(inserts).reduce((n, rows) => n + rows.length, 0);
   const unique = [...new Set(blockers)];
   return {
-    inserts, matrix, held, differing: plan.differing, differingRows, updates, reviewed, clockReview, blockers: unique, userRefs: sourceUserRefs(source), targetOnly, defaulted, minutes,
+    inserts, matrix, held, differing: plan.differing, differingRows, updates, reviewed, clockReview, blockers: unique, userRefs: sourceUserRefs(source), authorRows, targetOnlyClocks, exclusions, targetOnly, defaulted, minutes,
     notCarriedOver: [...plan.notCarriedOver, ...notCarriedOver], toInsert,
-    ready: unique.length === 0, final: unique.length === 0 && held.length === 0 && toInsert === 0 && updates.length === 0,
+    ready: unique.length === 0, final: unique.length === 0 && held.length === 0 && toInsert === 0 && updates.length === 0 && exclusions.length === 0,
   };
 }
 

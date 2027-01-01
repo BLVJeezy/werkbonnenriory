@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
+    PostgrestVersion: "16.7"
   }
   public: {
     Tables: {
@@ -7136,7 +7136,9 @@ export type Database = {
       tk_import_run_rows: {
         Row: {
           before_values: Json | null
+          detail: Json | null
           op: string
+          reason: string | null
           row_hash: string
           row_key: string
           run_id: string
@@ -7146,7 +7148,9 @@ export type Database = {
         ComputedFields: never
         Insert: {
           before_values?: Json | null
+          detail?: Json | null
           op?: string
+          reason?: string | null
           row_hash: string
           row_key: string
           run_id: string
@@ -7155,7 +7159,9 @@ export type Database = {
         }
         Update: {
           before_values?: Json | null
+          detail?: Json | null
           op?: string
+          reason?: string | null
           row_hash?: string
           row_key?: string
           run_id?: string
@@ -9459,9 +9465,28 @@ export type Database = {
         }
         Returns: Json
       }
+      tk_import_check_authors: {
+        Args: { p_actor: string; p_authors: Json }
+        Returns: undefined
+      }
       tk_import_delete_rows: {
         Args: { p_run: string; p_table: string; p_tenant: string }
         Returns: number
+      }
+      tk_import_entry_hash: { Args: { p: Json }; Returns: string }
+      tk_import_entry_hashes: {
+        Args: { p_actor: string; p_ids: string[] }
+        Returns: Json
+      }
+      tk_import_exclude: {
+        Args: {
+          p_actor: string
+          p_confirmation: string
+          p_plan_hash: string
+          p_rows: Json
+          p_source_hash: string
+        }
+        Returns: Json
       }
       tk_import_file_reserve: {
         Args: {
@@ -9481,6 +9506,10 @@ export type Database = {
       tk_import_file_state: { Args: Record<PropertyKey, never>; Returns: Json }
       tk_import_fingerprint_of: { Args: { p_tenant: string }; Returns: string }
       tk_import_guard: { Args: Record<PropertyKey, never>; Returns: string }
+      tk_import_paid_basis: {
+        Args: { p_row: Json; p_tenant: string }
+        Returns: Json
+      }
       tk_import_patch_row: {
         Args: {
           p_expect: string
@@ -9536,6 +9565,7 @@ export type Database = {
         Args: { p_actor: string }
         Returns: string
       }
+      tk_import_verified_admins: { Args: { p_actor: string }; Returns: Json }
       tk_list_clock_access: {
         Args: Record<PropertyKey, never>
         Returns: {

@@ -5,8 +5,8 @@
  */
 import { EMPLOYEE_DOCUMENT_BUCKET } from "@/lib/employee-portal";
 import {
-  acceptedDecisions, cutoverReport, planCutover, planDigestInput, reviewDigests, safeStoragePath, sha256Hex, shownDifferences, sourceDigestInput, verifyCutoverExport, EXPORT_FORMAT,
-  type CutoverExport, type FileCheck, type ReviewInput, type TargetColumns,
+  acceptedDecisions, canonicalJson, cutoverReport, planCutover, planDigestInput, reviewDigests, safeStoragePath, sha256Hex, shownDifferences, sourceDigestInput, verifyCutoverExport, EXPORT_FORMAT,
+  EXCLUDE_WORDS, type CutoverExport, type FileCheck, type ReviewInput, type TargetColumns,
 } from "./cutover-plan";
 import { RECONCILE_TABLES, type Row, type Snapshot } from "./reconcile";
 
@@ -115,6 +115,33 @@ async function targetFingerprint(db: CutoverRpc, actor: string): Promise<string>
   return data;
 }
 
+export type VerifiedAdmin = { id: string; email: string };
+/** Beheerders van dit bedrijf met een bevestigd e-mailadres: de enige andere logins die auteur kunnen worden. */
+export async function verifiedAdmins(db: CutoverRpc, actor: string): Promise<VerifiedAdmin[]> {
+  const { data, error } = await db.rpc("tk_import_verified_admins", { p_actor: actor });
+  if (error) throw new Error(cutoverErrorMessage(error));
+  return (data as VerifiedAdmin[] | null) ?? [];
+}
+export type AuthorChoice = { source: string; target: string | null; basis: "leeg" | "eigen-login" | "zelfde-email-bevestigd"; email: string | null };
+/** Nooit een vrij gekozen login: leeg, de handelende beheerder, of een bevestigde beheerder met het uitdrukkelijk bevestigde adres. */
+export function checkAuthors(actor: string, admins: VerifiedAdmin[], input: ReviewInput): AuthorChoice[] {
+  return Object.entries(input.users).sort(([a], [b]) => a.localeCompare(b)).map(([source, target]) => {
+    if (target === null) return { source, target, basis: "leeg" as const, email: null };
+    if (target === actor) return { source, target, basis: "eigen-login" as const, email: null };
+    const admin = admins.find((a) => a.id === target), stated = (input.authors?.[source] ?? "").trim().toLowerCase();
+    if (!admin || stated === "" || stated !== admin.email.trim().toLowerCase()) throw new Error("Een auteur kan alleen een beheerder van dit bedrijf met een bevestigd e-mailadres zijn, nadat je bevestigt dat de oude login hetzelfde adres heeft. Er is niets gewijzigd.");
+    return { source, target, basis: "zelfde-email-bevestigd" as const, email: stated };
+  });
+}
+
+/** Vingerafdruk van elke registratie die alleen hier staat, en of de maand al betaald is. */
+async function entryHashes(db: CutoverRpc, actor: string, ids: string[]): Promise<Record<string, { hash: string; paid: boolean }>> {
+  if (ids.length === 0) return {};
+  const { data, error } = await db.rpc("tk_import_entry_hashes", { p_actor: actor, p_ids: ids });
+  if (error) throw new Error(cutoverErrorMessage(error));
+  return (data as Record<string, { hash: string; paid: boolean }> | null) ?? {};
+}
+
 export async function buildCutover(db: CutoverDb, actor: string, rawExport: unknown, input: ReviewInput, opts: { now?: Date; sourceConfirmed?: boolean } = {}) {
   const { exp, proof } = await verifyCutoverExport(rawExport, { now: opts.now ?? new Date(), sourceConfirmed: opts.sourceConfirmed === true });
   // Eerst de stand vastleggen, dan lezen: wat tijdens het lezen verandert, maakt deze vergelijking ongeldig.
@@ -126,10 +153,15 @@ export async function buildCutover(db: CutoverDb, actor: string, rawExport: unkn
   const { data: columns, error: columnsError } = await db.rpc("tk_import_target_columns");
   if (columnsError) throw new Error("De structuur van de tikklokgegevens kon niet worden gelezen. Er is niets gewijzigd.");
   const base = { exp, target, fileChecks, targetColumns: (columns ?? {}) as TargetColumns };
-  const open = planCutover({ ...base, decisions: { keepTarget: [], users: input.users } });
+  const authors = checkAuthors(actor, Object.values(input.users).some((v) => v !== null && v !== actor) ? await verifiedAdmins(db, actor) : [], input);
+  const clocks = planCutover({ ...base, decisions: { keepTarget: [], users: input.users } }).targetOnlyClocks;
+  const hashes = await entryHashes(db, actor, clocks.map((c) => c.id));
+  // Een keuze geldt alleen voor exact de rij die de beheerder zag; anders vervalt ze en blijft de rij staan.
+  const exclude = (input.exclusions ?? []).filter((e) => hashes[e.id]?.hash === e.hash);
+  const open = planCutover({ ...base, decisions: { keepTarget: [], users: input.users, exclude } });
   const digests = await reviewDigests(open, target);
   const { decisions, expired } = acceptedDecisions(input, digests, open);
-  const plan = planCutover({ ...base, decisions });
+  const plan = planCutover({ ...base, decisions: { ...decisions, exclude } });
   const extra: string[] = [];
   const candidates = plan.clockReview.filter((r) => r.verdict === "candidate").length;
   const finalDigests = { ...digests, clockReview: (await reviewDigests(plan, target)).clockReview };
@@ -138,8 +170,9 @@ export async function buildCutover(db: CutoverDb, actor: string, rawExport: unkn
   plan.blockers.push(...extra.filter((b) => !plan.blockers.includes(b)));
   if (plan.blockers.length > 0) { plan.ready = false; plan.final = false; }
   const sourceHash = await sha256Hex(sourceDigestInput(exp));
-  const planHash = await sha256Hex(planDigestInput(plan, sourceHash));
-  return { exp, proof, plan, sourceHash, planHash, fingerprint, files, digests: finalDigests, expired, documents: documentManifest(exp, target, fileChecks) };
+  const planHash = await sha256Hex(authors.length ? canonicalJson([planDigestInput(plan, sourceHash), authors]) : planDigestInput(plan, sourceHash));
+  const sourceEntryIds = (exp.tables["time_entries"] ?? exp.tables["tk_time_entries"] ?? []).map((r) => String(r["id"]));
+  return { exp, proof, plan, sourceHash, planHash, fingerprint, files, digests: finalDigests, expired, authors, sourceEntryIds, clockHashes: hashes, documents: documentManifest(exp, target, fileChecks) };
 }
 export type BuiltCutover = Awaited<ReturnType<typeof buildCutover>>;
 
@@ -170,6 +203,16 @@ export function cutoverErrorMessage(error: { message?: string | null; code?: str
     ["TKI_SIGNED", "Een ondertekend contract wordt nooit gewijzigd. Er is niets aangepast."],
     ["TKI_PAID", "Een betaalde loonberekening wordt nooit gewijzigd. Er is niets aangepast."],
     ["TKI_COLUMN", "Een gekozen veld kan niet uit de oude tikklok overgenomen worden. Er is niets aangepast."],
+    ["TKI_PROOF_REQUIRED", "Uitsluiten kan alleen met een geldig eindbewijs: een volledige, finale export van de stilgezette oude tikklok van minder dan 12 uur oud. Er is niets uitgesloten."],
+    ["TKI_VERIFIED_EXPORT", "Uren corrigeren kan alleen met een gecontroleerde export van de oude tikklok, niet met een oud of los bestand. Er is niets aangepast."],
+    ["TKI_EXCLUDE_CONFIRM", `Typ letterlijk "${EXCLUDE_WORDS}" om uit te sluiten.`],
+    ["TKI_EXCLUDE_SET", "De registraties zijn niet exact die uit de laatste proefrun. Doe een nieuwe proefrun. Er is niets uitgesloten."],
+    ["TKI_REASON", "Geef per registratie een reden van minstens 10 tekens. Er is niets uitgesloten."],
+    ["TKI_IN_SOURCE", "Deze registratie staat ook in de oude tikklok. Er is niets uitgesloten."],
+    ["TKI_ROW_CHANGED", "Een registratie is veranderd sinds je ze nakeek. Doe een nieuwe proefrun. Er is niets uitgesloten."],
+    ["TKI_NOT_HISTORICAL", "Een registratie eindigt na het stilzetten van de oude tikklok. Er is niets uitgesloten."],
+    ["TKI_LINKED", "Er hangt een correctieverzoek aan deze registratie. Er is niets uitgesloten."],
+    ["TKI_AUTHOR", "Een gekozen auteur is geen bevestigde beheerder van dit bedrijf. Er is niets gewijzigd."],
     ["TKI_EMPTY", "Er is voor dit onderdeel niets over te nemen."],
     ["TKI_FORMAT", "Dit exportformaat is onbekend. Er is niets vastgelegd."],
     ["TKI_FILE_NOT_IN_EXPORT", "Dit bestand hoort niet bij een document uit een recente, gecontroleerde export. Doe een nieuwe proefrun. Er is niets opgeladen."],
@@ -198,8 +241,9 @@ export async function recordDryRun(admin: CutoverRpc, actor: string, built: Buil
   };
   const { data, error } = await admin.rpc("tk_import_record_dry_run", {
     p_actor: actor, p_source_hash: built.sourceHash, p_plan_hash: built.planHash,
-    p_to_insert: built.plan.toInsert + built.plan.updates.length, p_held: built.plan.held.length, p_blockers: built.plan.blockers.length,
-    p_summary: { matrix: report.matrix, held: report.held, minutes: report.minutes, differing: report.differing, targetOnly: report.targetOnly, defaulted: report.defaulted, notFinal: proof.notFinal, documents: built.documents, files: built.files, updates: report.updateKeys, reviewed: report.reviewed, clockReview: report.clockReview },
+    p_to_insert: built.plan.toInsert + built.plan.updates.length + built.plan.exclusions.length, p_held: built.plan.held.length, p_blockers: built.plan.blockers.length,
+    p_summary: { matrix: report.matrix, held: report.held, minutes: report.minutes, differing: report.differing, targetOnly: report.targetOnly, defaulted: report.defaulted, notFinal: proof.notFinal, documents: built.documents, files: built.files, updates: report.updateKeys, reviewed: report.reviewed, clockReview: report.clockReview,
+      authors: built.authors, authorRows: report.authorRows, ...(report.exclusions.length ? { exclusions: report.exclusions, sourceEntryIds: built.sourceEntryIds } : {}) },
     p_target_fingerprint: built.fingerprint,
     p_proof: {
       format: proof.format, kind: proof.kind, complete: proof.complete, source_blockers: proof.sourceBlockers, missing_files: proof.missingFiles,
@@ -213,7 +257,7 @@ export async function recordDryRun(admin: CutoverRpc, actor: string, built: Buil
     runId: String(row.run ?? ""), sourceHash: built.sourceHash, planHash: built.planHash,
     // Alleen wat de databank zelf als eindbewijs aanvaardde telt; een oefening wordt nooit een bewijs.
     proof: { ...proof, final: proof.final && row.proof_final === true },
-    report, documents: built.documents, digests: built.digests, expired: built.expired,
+    report, documents: built.documents, digests: built.digests, expired: built.expired, clockHashes: built.clockHashes,
     // Alleen voor het scherm van de beheerder; de waarden gaan niet naar het logboek.
     differingRows: shownDifferences(built.plan.differingRows),
   };
@@ -223,12 +267,17 @@ function assertCurrent(built: BuiltCutover, expectedPlanHash: string) {
   if (built.planHash !== expectedPlanHash) throw new Error("De gegevens zijn veranderd sinds de proefrun. Doe eerst een nieuwe proefrun. Er is niets overgenomen.");
   if (!built.plan.ready) throw new Error("Er zijn nog blokkerende punten. Er is niets overgenomen.");
 }
+/** Uitsluiten gaat altijd eerst: daarna telt een nieuwe proefrun met de stand zonder die registraties. */
+function assertNoExclusions(built: BuiltCutover) {
+  if (built.plan.exclusions.length > 0) throw new Error("Sluit eerst de gekozen registraties uit en doe dan een nieuwe proefrun. Er is niets overgenomen.");
+}
 const written = (data: unknown) => {
   const result = (data ?? {}) as { run?: string; written?: number; already?: boolean };
   return { runId: String(result.run ?? ""), written: Number(result.written ?? 0), already: result.already === true };
 };
 export async function applyCategory(admin: CutoverRpc, actor: string, built: BuiltCutover, expectedPlanHash: string, category: string) {
   assertCurrent(built, expectedPlanHash);
+  assertNoExclusions(built);
   const rows = built.plan.inserts[category] ?? [];
   if (rows.length === 0) throw new Error("Er is voor dit onderdeel niets over te nemen.");
   const { data, error } = await admin.rpc("tk_import_apply", { p_actor: actor, p_category: category, p_rows: rows, p_source_hash: built.sourceHash, p_plan_hash: built.planHash });
@@ -238,9 +287,19 @@ export async function applyCategory(admin: CutoverRpc, actor: string, built: Bui
 /** Alleen de velden die de beheerder uitdrukkelijk uit de oude tikklok koos. */
 export async function reconcileCategory(admin: CutoverRpc, actor: string, built: BuiltCutover, expectedPlanHash: string, category: string) {
   assertCurrent(built, expectedPlanHash);
+  assertNoExclusions(built);
   const changes = built.plan.updates.filter((u) => u.table === category).map((u) => ({ key: u.targetKey, set: u.set }));
   if (changes.length === 0) throw new Error("Er is voor dit onderdeel niets aan te passen.");
   const { data, error } = await admin.rpc("tk_import_reconcile", { p_actor: actor, p_category: category, p_changes: changes, p_source_hash: built.sourceHash, p_plan_hash: built.planHash });
+  if (error) throw new Error(cutoverErrorMessage(error));
+  return written(data);
+}
+
+/** Foutieve registraties die alleen hier staan: één voor één beoordeeld, met reden, naar het onveranderlijke logboek. */
+export async function excludeEntries(admin: CutoverRpc, actor: string, built: BuiltCutover, expectedPlanHash: string, confirmation: string) {
+  assertCurrent(built, expectedPlanHash);
+  if (built.plan.exclusions.length === 0) throw new Error("Er is geen registratie gekozen om uit te sluiten.");
+  const { data, error } = await admin.rpc("tk_import_exclude", { p_actor: actor, p_rows: built.plan.exclusions, p_source_hash: built.sourceHash, p_plan_hash: built.planHash, p_confirmation: confirmation });
   if (error) throw new Error(cutoverErrorMessage(error));
   return written(data);
 }
@@ -309,7 +368,7 @@ export async function activateCutover(db: CutoverDb, actor: string, confirmation
   return { ok: true as const, already: (data as { already?: boolean } | null)?.already === true };
 }
 
-export type ImportRun = { id: string; kind: "dry_run" | "apply" | "reconcile" | "rollback" | "activate"; category: string | null; plan_hash: string; to_insert: number; held: number; blockers: number; rows_written: number; created_at: string; source_exported_at: string | null; source_frozen_at: string | null; of_run: string | null; rolled_back: boolean; source_format: string | null; source_kind: string | null; proof_final: boolean };
+export type ImportRun = { id: string; kind: "dry_run" | "apply" | "reconcile" | "exclude" | "rollback" | "activate"; category: string | null; plan_hash: string; to_insert: number; held: number; blockers: number; rows_written: number; created_at: string; source_exported_at: string | null; source_frozen_at: string | null; of_run: string | null; rolled_back: boolean; source_format: string | null; source_kind: string | null; proof_final: boolean; excluded?: { id: string; employee: string; clock_in: string; clock_out: string; reason: string; hash: string }[] | null };
 export type Preflight = {
   writer: "standalone" | "integrated"; open_shifts: number; multiple_open: number; overlaps: number; foreign_rows: number; undecided: number; active_employees: number; logins: number; allowed: number;
   dry_run: null | { id: string; created_at: string; to_insert: number; held: number; blockers: number; source_exported_at: string | null; source_frozen_at: string | null; fresh: boolean; source_fresh: boolean; frozen: boolean; clean: boolean; current: boolean; source_format: string | null; source_kind: string | null; source_commit: string | null; source_confirmed: boolean };

@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import migration from "../../drizzle/migrations/0267_tikklok_cutover_import_audit_and_gate.sql?raw";
 import proofMigration from "../../drizzle/migrations/0268_tikklok_cutover_final_proof_and_file_staging.sql?raw";
 import boundMigration from "../../drizzle/migrations/0270_tikklok_cutover_bound_proof_and_review.sql?raw";
+import exclusionMigration from "../../drizzle/migrations/0280_tikklok_cutover_clock_exclusion_and_authors.sql?raw";
 import tables from "./fixtures/tikklok-tables.sql?raw";
 import { EXPORT_FORMAT, planCutover, planDigestInput, sha256Hex, sourceDigestInput } from "@/lib/tikklok/cutover-plan";
 import { REAL_COMMIT, cutoverFixture, emp, uuid } from "./cutover-fixture";
@@ -54,6 +55,8 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth; CREATE SCHEMA storage;
     GRANT USAGE ON SCHEMA auth, storage TO authenticated, anon;
+    CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, deleted_at timestamptz, banned_until timestamptz);
+    CREATE TABLE public.platform_admins(user_id uuid PRIMARY KEY, company_login boolean NOT NULL DEFAULT false);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.uid',true),'')::uuid $$;
     CREATE FUNCTION public.has_role(u uuid, r text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT u IN ('${ADMIN}'::uuid,'${OTHER_ADMIN}'::uuid) AND r='admin' $$;
     CREATE FUNCTION public.current_tenant_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.tenant',true),'')::uuid $$;
@@ -81,6 +84,7 @@ beforeAll(async () => {
   await db.exec(migration);
   await db.exec(proofMigration);
   await db.exec(boundMigration);
+  await db.exec(exclusionMigration);
   await db.exec("SELECT set_config('tk_import.writing','on',false)");
   for (const e of f.target["tk_employees"] ?? []) await db.query("INSERT INTO public.tk_employees(id,name,tenant_id) VALUES($1,$2,$3)", [e["id"], e["name"], HOME]);
   await db.query("INSERT INTO public.tk_employees(id,name,tenant_id) VALUES($1,'Ander bedrijf',$2)", [emp(8), OTHER]);
@@ -336,7 +340,14 @@ describe("beoordeelde verschillen", () => {
     await expect(reconcile("tk_employees", [{ key: emp(1), set: { user_id: ADMIN } }], H("2"))).rejects.toThrow(/TKI_COLUMN/);
     await expect(reconcile("tk_employment_contracts", [{ key: uuid(4001), set: { body: "andere tekst" } }], H("2"))).rejects.toThrow(/TKI_SIGNED/);
     await expect(reconcile("tk_payroll_runs", [{ key: uuid(7001), set: { status: "draft" } }], H("2"))).rejects.toThrow(/TKI_PAID/);
+    // In de echte gegevens is "betaald" een datum; status is daar het statuut van de medewerker.
+    await root(`UPDATE public.tk_payroll_runs SET status='employee', paid_at='2026-12-05T08:00:00Z' WHERE id='${uuid(7001)}'`);
+    await dryRun(H("2"));
+    await expect(reconcile("tk_payroll_runs", [{ key: uuid(7001), set: { net: 1 } }], H("2"))).rejects.toThrow(/TKI_PAID/);
     const own = (f.target["tk_time_entries"] ?? []).filter((r) => r["employee_id"] === emp(1));
+    // Uren corrigeren vraagt een gecontroleerde export; een oefenbestand telt niet.
+    await expect(reconcile("tk_time_entries", [{ key: own[0]!["id"], set: { clock_out: own[1]!["clock_out"] } }], H("2"))).rejects.toThrow(/TKI_VERIFIED_EXPORT/);
+    await dryRun(H("2"), sourceHash, 0, 1, 0, finalProof({ complete: false }));
     await expect(reconcile("tk_time_entries", [{ key: own[0]!["id"], set: { clock_out: own[1]!["clock_out"] } }], H("2"))).rejects.toThrow(/TKI_OVERLAP/);
     await expect(reconcile("tk_time_entries", [{ key: own[0]!["id"], set: { clock_out: null } }], H("2"))).rejects.toThrow(/TKI_OPEN/);
     await expect(reconcile("tk_approved_devices", [{ key: uuid(1), set: { value: "x" } }], H("2"))).rejects.toThrow(/TKI_CATEGORY/);
