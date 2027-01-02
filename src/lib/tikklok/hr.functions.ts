@@ -3,7 +3,7 @@ import { checkClock, SUSPECT_CODES, type ReportWarning } from "@/lib/tikklok/clo
 import { loadClockEntries, loadHourRecords } from "@/lib/tikklok/clock-entries.server";
 import { hourFacts, type HourRecords } from "@/lib/tikklok/hour-facts";
 import { assertReliable, overtimeLedger, weekLedger } from "@/lib/tikklok/overtime-weeks";
-import { addDays, brusselsDay, regimeForWeek, SCHEDULE_KEYS, toRegime, weekStartOf } from "@/lib/tikklok/overtime-rules";
+import { addDays, balanceMode, brusselsDay, regimeForWeek, SCHEDULE_KEYS, storedMode, toRegime, weekStartOf, type OvertimeMode } from "@/lib/tikklok/overtime-rules";
 import { paidHolidayDates } from "@/lib/tikklok/paid-holidays";
 import { createServerFn } from "@tanstack/react-start";
 import { compare } from "bcryptjs";
@@ -190,7 +190,7 @@ type OvertimeSummary = {
   recoveredMinutes: number;
   paidMinutes: number;
   usesPersonalSchedule: boolean;
-  calculationMode: "daily" | "weekly";
+  calculationMode: OvertimeMode;
   /** Wat het saldo onzeker maakt; zolang dit er is wordt niets teruggenomen, uitbetaald of als loon bewaard. */
   suspect: ReportWarning[];
   /** Wat verder nog openstaat en het saldo kan doen wijzigen, zoals een vergeten uittik of een aanvraag in behandeling. */
@@ -236,16 +236,24 @@ export async function buildOvertime(
   weeklyHours: number | null,
   startDate: string | null = null,
   dailySchedule: unknown = null,
-  calculationMode: "daily" | "weekly" = "daily",
+  storedCalculation: OvertimeMode = "weekly",
   allWeeks = false,
   loaded?: HourRecords,
 ): Promise<OvertimeSummary> {
   const now = new Date();
   const currentWeek = weekStartKey(now.toISOString());
   const windowStart = addDays(currentWeek, -LOOKBACK_WEEKS * 7);
-  const { data: person, error: personError } = await supabaseAdmin.from("tk_employee_profiles").select("is_contractor, employment_status").eq("employee_id", employeeId).maybeSingle();
+  const { data: person, error: personError } = await supabaseAdmin.from("tk_employee_profiles").select("is_contractor, employment_status, tenant_id").eq("employee_id", employeeId).maybeSingle();
   if (personError) throw new Error("Dossiergegevens konden niet worden geladen");
   const contractor = !!person?.is_contractor;
+  // Alleen een bewaarde keuze "per dag" vraagt nog om het bedrijf: bij Riory telt het interne saldo ook dan per week.
+  let home = false;
+  if (!contractor && storedCalculation === "daily" && person?.tenant_id) {
+    const { data: tenant, error } = await supabaseAdmin.from("tenants").select("is_home").eq("id", person.tenant_id).maybeSingle();
+    if (error) throw new Error("Bedrijfsgegevens konden niet worden geladen");
+    home = tenant?.is_home === true;
+  }
+  const calculationMode = balanceMode(storedCalculation, { home, contractor });
   // Werknemers: opbouw en afboekingen over dezelfde periode, vanaf de startdatum. Onderaannemers houden de bestaande berekening.
   const firstDay = contractor ? (startDate && startDate > windowStart ? startDate : windowStart) : startDate ?? HISTORY_START;
   const [records, entries] = await Promise.all([loaded ?? loadHourRecords(supabaseAdmin, employeeId), loadClockEntries(supabaseAdmin, employeeId, brusselsMidnight(firstDay))]);
@@ -276,7 +284,7 @@ export async function buildOvertime(
   const gridStart = [...perWeek.keys()].sort()[0] ?? currentWeek, gridEnd = addDays(currentWeek, 6);
   const facts = contractor ? null : hourFacts({
     ...records, now: now.toISOString(), entries, employee: { active: true },
-    profile: { weekly_hours: weeklyHours, daily_schedule: dailySchedule, employment_start_date: startDate, overtime_calculation_mode: calculationMode, employment_status: person?.employment_status ?? null },
+    profile: { weekly_hours: weeklyHours, daily_schedule: dailySchedule, employment_start_date: startDate, overtime_calculation_mode: storedCalculation, employment_status: person?.employment_status ?? null },
   }, { gridStart, gridEnd, first: gridStart, last: gridEnd, contracts: "balance" });
 
   // Bestaande weekregel voor onderaannemers: het laatste rooster van de week geldt voor de hele week.
@@ -296,7 +304,7 @@ export async function buildOvertime(
         const date = addDays(weekStart, index);
         const worked = perDay.get(date) ?? 0;
         const expected = facts ? facts.expectedOn(date) : legacyExpected(date);
-        return { date, workedMinutes: worked, expectedMinutes: expected, diffMinutes: !known || calculationMode === "weekly" ? 0 : worked - expected };
+        return { date, workedMinutes: worked, expectedMinutes: expected, diffMinutes: !known || (contractor && calculationMode === "weekly") ? 0 : worked - expected };
       });
       const worked = days.reduce((sum, day) => sum + day.workedMinutes, 0);
       const expected = days.reduce((sum, day) => sum + day.expectedMinutes, 0);
@@ -428,7 +436,7 @@ export const getMyOvertime = createServerFn({ method: "POST" })
       profile?.weekly_hours ?? null,
       profile?.employment_start_date ?? null,
       profile?.daily_schedule ?? null,
-      profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily",
+      storedMode(profile?.overtime_calculation_mode),
     );
 
     const { data: requests } = await supabaseAdmin

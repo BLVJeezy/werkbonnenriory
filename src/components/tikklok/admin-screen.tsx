@@ -545,7 +545,7 @@ const emptyProfile = {
   emergency_contact_name: "", emergency_contact_phone: "", job_title: "", department: "", employment_start_date: "",
   contract_type: "", weekly_hours: "", employment_status: "active", monthly_report_enabled: false, split_special_hours: false,
   is_contractor: false, day_hourly_rate: "", special_hourly_rate: "",
-  overtime_calculation_mode: "daily", hours_effective_from: "", salary_advances: "", salary_settlement_day: "1",
+  overtime_calculation_mode: "weekly", hours_effective_from: "", salary_advances: "", salary_settlement_day: "1",
   schedule_mon: "", schedule_tue: "", schedule_wed: "", schedule_thu: "", schedule_fri: "", schedule_sat: "", schedule_sun: "",
 };
 
@@ -642,7 +642,8 @@ function EmployeeDossierDialog({ employee }: { employee: Employee }) {
               <div><Label>Afrekening op dag</Label><Input inputMode="numeric" value={String(profile['salary_settlement_day'] ?? "1")} onChange={(e) => setField("salary_settlement_day", e.target.value)} /><p className="mt-1 text-xs text-muted-foreground">van de volgende maand</p></div>
             </div>
             <div className="space-y-3 border-y border-border/60 py-4">
-              <div><Label>Berekening overuren</Label><Select value={String(profile['overtime_calculation_mode'] ?? "daily")} onValueChange={(value) => setField("overtime_calculation_mode", value)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="daily">Volgens uren per dag</SelectItem><SelectItem value="weekly">Enkel volgens uren per week (variabel rooster)</SelectItem></SelectContent></Select><p className="mt-1 text-xs text-muted-foreground">Bij een variabel rooster telt alleen het totaal van de afgesloten week. Minder uren op één dag geven dan geen apart tekort.</p></div>
+              {profile['is_contractor'] ? <div><Label>Berekening overuren</Label><Select value={String(profile['overtime_calculation_mode'] || "weekly")} onValueChange={(value) => setField("overtime_calculation_mode", value)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="daily">Volgens uren per dag</SelectItem><SelectItem value="weekly">Enkel volgens uren per week</SelectItem></SelectContent></Select><p className="mt-1 text-xs text-muted-foreground">Bij berekening per week telt alleen het totaal van de afgesloten week. Minder uren op één dag geven dan geen apart tekort.</p></div>
+                : <div><p className="text-sm font-medium">Berekening overuren: per week</p><p className="mt-1 text-xs text-muted-foreground">Van maandag tot zondag. Een dag met te veel uren compenseert een dag met te weinig uren in dezelfde week. Een tekort gaat niet mee naar een andere week.</p></div>}
               <div><Label>Persoonlijk weekrooster</Label><p className="text-xs text-muted-foreground">Vul de contracturen per dag in. Laat alles leeg om de weekuren gelijk over maandag tot vrijdag te verdelen.</p></div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{scheduleFields.map(([key, label]) => <div key={key}><Label htmlFor={`${key}-${employee.id}`}>{label}</Label><Input id={`${key}-${employee.id}`} type="text" inputMode="decimal" placeholder="0" value={String(profile[key] ?? "")} onChange={(e) => setField(key, e.target.value)} /></div>)}</div>
               <p className={`text-sm font-medium ${scheduleMatches ? "text-muted-foreground" : "text-destructive"}`}>{hasScheduleValues ? `Totaal rooster: ${scheduleTotal.toLocaleString("nl-BE")} u${Number.isFinite(weeklyHours) ? ` van ${weeklyHours.toLocaleString("nl-BE")} u/week` : ""}` : `Standaardverdeling: ${Number.isFinite(weeklyHours) ? `${(weeklyHours / 5).toLocaleString("nl-BE", { maximumFractionDigits: 2 })} u per werkdag` : "vul eerst de weekuren in"}`}</p>

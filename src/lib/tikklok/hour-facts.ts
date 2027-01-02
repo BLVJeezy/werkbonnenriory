@@ -3,7 +3,7 @@
  * Het maandrooster en het overurensaldo (`buildOvertime`) beoordelen een week allebei met `judgeWeek`,
  * zodat een tekort, een gedekte afwezigheid of een onbekend rooster nooit op het ene scherm anders is dan op het andere.
  */
-import { addDays, brusselsDay, scheduleByDay, toRegime, weekStartOf, type HoursHistoryRow } from "./overtime-rules";
+import { addDays, brusselsDay, scheduleByDay, storedMode, toRegime, weekStartOf, type HoursHistoryRow } from "./overtime-rules";
 import { paidHolidayDates } from "./paid-holidays";
 import { contractCalendar, type ContractCode, type ContractDay, type ContractTerm, type Finding } from "./employment-periods";
 import { checkClock, clockTime, daysBetween, dayShort, type ClockEntry, type ReportWarning } from "./clock-checks";
@@ -55,7 +55,7 @@ export function hourFacts(input: FactsInput, { gridStart, gridEnd, first, last, 
   const nowMs = Date.parse(input.now);
   const today = brusselsDay(nowMs);
   const profile = input.profile;
-  const mode = profile?.overtime_calculation_mode === "weekly" ? "weekly" as const : "daily" as const;
+  const mode = storedMode(profile?.overtime_calculation_mode);
   const startDate = profile?.employment_start_date ?? null;
   const current = toRegime(profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.daily_schedule ?? null);
   const gridDays = daysBetween(gridStart, gridEnd);

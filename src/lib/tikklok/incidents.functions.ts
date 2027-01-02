@@ -38,9 +38,9 @@ export const recordIncident = createServerFn({ method: "POST" })
       const { data: history, error: historyError } = await supabaseAdmin.from("tk_employee_hours_history").select("weekly_hours, daily_schedule, effective_from, created_at").eq("employee_id", data.employee_id);
       if (historyError) throw new Error("Vaststelling opgeslagen, maar overuren verrekenen mislukt");
       // Het rooster van die dag zelf, niet het huidige.
-      const { scheduleByDay, toRegime } = await import("@/lib/tikklok/overtime-rules");
+      const { scheduleByDay, storedMode, toRegime } = await import("@/lib/tikklok/overtime-rules");
       const start = profile?.employment_start_date;
-      const planned = scheduleByDay(history ?? [], toRegime(profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.daily_schedule ?? null), profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily", (day) => !start || day >= start)(data.occurred_on);
+      const planned = scheduleByDay(history ?? [], toRegime(profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.daily_schedule ?? null), storedMode(profile?.overtime_calculation_mode), (day) => !start || day >= start)(data.occurred_on);
       if (planned.gap) throw new Error("Vaststelling opgeslagen, maar er zijn geen overuren verrekend: het rooster van die dag staat niet vast in het dossier");
       const { paidHolidayDates } = await import("@/lib/tikklok/paid-holidays");
       const { loadHolidayParameters } = await import("@/lib/tikklok/pending-schema.server");

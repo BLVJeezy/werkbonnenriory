@@ -78,7 +78,7 @@ export function addMonthPages(pdf: PDFDocument, fonts: Fonts, report: MonthRepor
     const who = clean(bold, report.employee.name);
     put(who, A4[0] - M - bold.widthOfTextAtSize(who, 12), y, 12, bold);
     y -= 14;
-    put(`${weekly ? "Variabel rooster: overuren en tekort tellen per week" : report.sources.length ? "Uren volgens het ondertekende contract, overuren tellen per week" : report.personalSchedule ? "Persoonlijk dagrooster, overuren tellen per week" : "Weekuren gelijk verdeeld over maandag tot vrijdag"} | opgemaakt op ${dayShort(report.today)} om ${clockTime(report.generatedAt)}`, M, y, 7.5, regular, muted);
+    put(`${weekly ? "Overuren en tekort tellen per week, van maandag tot zondag" : report.sources.length ? "Uren volgens het ondertekende contract, overuren tellen per week" : report.personalSchedule ? "Persoonlijk dagrooster, overuren tellen per week" : "Weekuren gelijk verdeeld over maandag tot vrijdag"} | opgemaakt op ${dayShort(report.today)} om ${clockTime(report.generatedAt)}`, M, y, 7.5, regular, muted);
     y -= 7;
     page.drawLine({ start: { x: M, y }, end: { x: A4[0] - M, y }, thickness: 1, color: orange });
     y -= 12;

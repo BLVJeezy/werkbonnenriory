@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { brusselsMidnight } from "@/lib/employee-portal";
 import { fetchAll } from "@/lib/fetch-all";
-import { addDays } from "./overtime-rules";
+import { addDays, storedMode } from "./overtime-rules";
 import { checkClock, type ClockEntry } from "./clock-checks";
 import type { ClockWarningRow } from "./month-report.functions";
 import { buildMonthReport, monthGrid, type MonthReport } from "./month-report";
@@ -28,7 +28,7 @@ export async function loadMonthReport(db: any, employeeId: string, month: string
     db.from("tk_overtime_week_notes").select("week_start").eq("employee_id", employeeId).gte("week_start", gridStart).lte("week_start", gridEnd),
     loadClockEntries(db, employeeId, from, to),
     // Het openstaande saldo is dat van het overurenscherm: één berekening op exact dezelfde dossiergegevens.
-    buildOvertime(db, employeeId, profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.employment_start_date ?? null, profile?.daily_schedule ?? null, profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily", true, records),
+    buildOvertime(db, employeeId, profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.employment_start_date ?? null, profile?.daily_schedule ?? null, storedMode(profile?.overtime_calculation_mode), true, records),
   ]);
   if (notes.error && !schemaMissing(notes.error)) throw new Error("Weekverklaringen konden niet worden geladen");
   return {
@@ -37,6 +37,7 @@ export async function loadMonthReport(db: any, employeeId: string, month: string
       now: now.toISOString(), month, employee, profile, entries, ...records,
       explainedWeeks: (notes.data ?? []).map((n: { week_start: string }) => n.week_start),
       // Zonder weekuren is er geen berekend saldo, tenzij er correcties geboekt zijn: die tonen we wel.
+      balanceMode: overtime.calculationMode,
       balance: overtime.weeklyHours == null && !overtime.overtimeMinutes && !overtime.recoveredMinutes && !overtime.paidMinutes ? null : {
         balanceMinutes: overtime.balanceMinutes, overtimeMinutes: overtime.overtimeMinutes, recoveredMinutes: overtime.recoveredMinutes, paidMinutes: overtime.paidMinutes,
         suspect: overtime.suspect, windowStart: overtime.windowStart, missingMinutes: overtime.missingMinutes, olderMinutes: overtime.olderMinutes,

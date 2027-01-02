@@ -15,6 +15,17 @@ export function addDays(date: string, days: number) {
   return value.toISOString().slice(0, 10);
 }
 
+/**
+ * Hoe het dossier overuren wil tellen. `daily` geldt alleen als het uitdrukkelijk bewaard is; zonder keuze is het per week.
+ */
+export type OvertimeMode = "daily" | "weekly";
+export const storedMode = (value: unknown): OvertimeMode => (value === "daily" ? "daily" : "weekly");
+/**
+ * Regel van Riory (het eerste bedrijf): het interne saldo van een werknemer telt altijd per week, ook als er nog "per dag" bewaard staat.
+ * Andere bedrijven en onderaannemers houden hun eigen keuze. Loon en feestdagloon gebruiken deze regel niet.
+ */
+export const balanceMode = (stored: OvertimeMode, { home, contractor }: { home: boolean; contractor: boolean }): OvertimeMode => (home && !contractor ? "weekly" : stored);
+
 /** Maandag van de week waarin de kalenderdag valt. */
 export function weekStartOf(day: string) {
   return addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
@@ -64,7 +75,7 @@ export const sortHistory = <T extends { effective_from?: string; created_at?: st
  *  - `unknown`: er is een historiek, maar niet voor deze dag;
  *  - `split`: variabel rooster dat midden in de week wijzigt zonder dagrooster, zodat de weekuren niet over de dagen te verdelen zijn.
  */
-export function scheduleByDay(history: HoursHistoryRow[], current: HoursRegime, mode: "daily" | "weekly", employed: (day: string) => boolean) {
+export function scheduleByDay(history: HoursHistoryRow[], current: HoursRegime, mode: OvertimeMode, employed: (day: string) => boolean) {
   const rows = sortHistory(history).map((row) => ({ from: String(row.effective_from), regime: toRegime(row.weekly_hours == null ? null : Number(row.weekly_hours), row.daily_schedule) }));
   const regimeOn = (day: string): HoursRegime | null => (rows.length ? rows.filter((row) => row.from <= day).at(-1)?.regime ?? null : current);
   const split = new Map<string, boolean>();

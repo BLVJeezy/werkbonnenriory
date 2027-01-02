@@ -6,7 +6,7 @@ import { sniffDocumentType, unsafePdf } from "./document-type";
 import { leaveError, MAX_SICK_NOTE_BYTES, type LeaveInput, type SickNoteInput, type SickReportInput, type SickResult } from "./leave";
 import { fetchAll } from "@/lib/fetch-all";
 import { daysBetween } from "./clock-checks";
-import { scheduleByDay, toRegime } from "./overtime-rules";
+import { scheduleByDay, storedMode, toRegime } from "./overtime-rules";
 import { paidHolidayDates } from "./paid-holidays";
 
 const BUCKET = "tikklok-documents";
@@ -29,7 +29,7 @@ export async function staffOfSession(context: { supabase: unknown; userId: strin
 /** Zelfde berekening en dezelfde dossiergegevens als Overuren en het maandrooster van de beheerder. */
 export const overtimeFor = (db: any, employeeId: string, profile: StaffProfile, allWeeks = false) => buildOvertime(
   db, employeeId, profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.employment_start_date ?? null,
-  profile?.daily_schedule ?? null, profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily", allWeeks,
+  profile?.daily_schedule ?? null, storedMode(profile?.overtime_calculation_mode), allWeeks,
 );
 
 export async function submitLeave(db: any, employeeId: string, profile: StaffProfile, input: LeaveInput) {
@@ -105,7 +105,7 @@ export async function plannedWork(db: any, employeeIds: string[]) {
     const profile = profiles.data.find((p: any) => p.employee_id === employeeId);
     if (!profile || profile.weekly_hours == null) return null;
     const start = profile.employment_start_date;
-    const on = scheduleByDay(history.filter((h) => h.employee_id === employeeId), toRegime(Number(profile.weekly_hours), profile.daily_schedule), profile.overtime_calculation_mode === "weekly" ? "weekly" : "daily", (d) => !start || d >= start);
+    const on = scheduleByDay(history.filter((h) => h.employee_id === employeeId), toRegime(Number(profile.weekly_hours), profile.daily_schedule), storedMode(profile.overtime_calculation_mode), (d) => !start || d >= start);
     const params = payroll.data.find((p: any) => p.employee_id === employeeId)?.holiday_parameters;
     const holiday = paidHolidayDates(Array.isArray(params) ? params : []);
     const days = daysBetween(from, to).map((day) => ({ day, ...on(day) }));

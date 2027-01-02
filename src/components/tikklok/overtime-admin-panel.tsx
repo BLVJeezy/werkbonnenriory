@@ -119,7 +119,7 @@ export function OvertimeAdminPanel() {
   const data = overtimeQ.data;
   // Spread everything already handled (recovered + paid) over the oldest weeks
   // first, so the per-week "open" column always adds up to the balance.
-  const weekRows = weekLedger(data?.overtime.weeks ?? [], data?.overtime.calculationMode ?? "daily", data?.overtime.recoveredMinutes ?? 0, (data?.overtime.paidMinutes ?? 0) - (data?.overtime.missingMinutes ?? 0));
+  const weekRows = weekLedger(data?.overtime.weeks ?? [], data?.overtime.calculationMode ?? "weekly", data?.overtime.recoveredMinutes ?? 0, (data?.overtime.paidMinutes ?? 0) - (data?.overtime.missingMinutes ?? 0));
   const openRows = weekRows.filter((row) => row.open > 0).reverse();
   const positiveWeeks = openRows.map((row) => row.week).filter((week) => !week.isCurrentWeek);
   const suspect = data?.overtime.suspect ?? [];

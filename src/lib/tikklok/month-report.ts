@@ -10,7 +10,7 @@
  *  - Maandtotalen bevatten alleen dagen van de maand; een weektekort wordt net als overuren aan dagen toegewezen.
  *  - Ander goedgekeurd verlof dekt alleen een tekort; het maakt nooit overuren.
  */
-import { addDays, weekStartOf } from "./overtime-rules";
+import { addDays, weekStartOf, type OvertimeMode } from "./overtime-rules";
 import { belgianHolidays } from "./paid-holidays";
 import { daysBetween, dayShort, SUSPECT_CODES, type ClockEntry, type ReportWarning } from "./clock-checks";
 import { ABSENCE_LABEL, hourFacts, type AbsenceKind, type HourProfile, type HourRecords } from "./hour-facts";
@@ -35,6 +35,8 @@ export type MonthReportInput = HourRecords & {
   entries: ClockEntry[];
   explainedWeeks: string[];
   balance: Balance | null;
+  /** Hoe het saldo telt (`buildOvertime`); bepaalt alleen de weergave. Standaard de keuze in het dossier. */
+  balanceMode?: OvertimeMode;
 };
 
 export type DayLabel = { text: string; tone: "absence" | "pending" | "alert" | "muted" };
@@ -87,7 +89,7 @@ export type MonthReport = {
   month: string;
   generatedAt: string;
   today: string;
-  mode: "daily" | "weekly";
+  mode: OvertimeMode;
   personalSchedule: boolean;
   weeks: ReportWeek[];
   month_totals: Totals & { overMinutes: number | null; shortMinutes: number | null; excludedWeeks: number[]; coveredByKind: { kind: AbsenceKind; minutes: number }[] };
@@ -135,7 +137,8 @@ export const monthTitle = (month: string) =>
 export function buildMonthReport(input: MonthReportInput): MonthReport {
   const { first, last, gridStart, gridEnd } = monthGrid(input.month);
   const facts = hourFacts(input, { gridStart, gridEnd, first, last, contracts: "calendar" });
-  const { today, mode, startDate, current, clock, warnings, warn, employed, worked, basis, scheduledOn, holiday, spotsOn, pending, unknownDays, expectedOn, coverOn } = facts;
+  const mode = input.balanceMode ?? facts.mode;
+  const { today, startDate, current, clock, warnings, warn, employed, worked, basis, scheduledOn, holiday, spotsOn, pending, unknownDays, expectedOn, coverOn } = facts;
   const gridDays = daysBetween(gridStart, gridEnd);
   const holidayName = (day: string) => {
     const moved = input.holidayParameters.find((p) => p?.replacementDate === day && p.holidayDate);
@@ -297,7 +300,7 @@ export function reportLegend(report: MonthReport): string[] {
   return [
     "Groen: genoeg uren. Rood: te weinig uren in een afgesloten week. Oranje: eerst na te kijken. Grijs: week loopt nog of moet nog beginnen.",
     report.mode === "weekly"
-      ? "Variabel rooster: alleen het weektotaal bepaalt overuren of een tekort; een dagverschil is ter informatie."
+      ? "Overuren en tekort tellen per week, van maandag tot zondag. Een dag met te veel uren compenseert een dag met te weinig uren in dezelfde week; een dagverschil is ter informatie."
       : "Overuren worden per week berekend. Een dag met meer uren en een dag met minder uren in dezelfde week heffen elkaar op.",
     ...(report.sources.length ? ["Te werken: volgens het contract dat beide partijen ondertekenden. Een dag zonder bekende uren krijgt een streepje, geen schatting."] : []),
     "Gedekt: uren van goedgekeurde afwezigheid of een feestdag. Dit is geen gewerkte tijd. De maandtotalen bevatten alleen dagen van deze maand.",

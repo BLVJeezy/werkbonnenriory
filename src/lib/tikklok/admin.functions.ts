@@ -15,7 +15,7 @@ import type { Tables } from "@/integrations/supabase/types";
 import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
 import { recordHoursChange } from "@/lib/tikklok/hours-history";
 import { brusselsMidnight, shiftMonth } from "@/lib/employee-portal";
-import { addDays } from "@/lib/tikklok/overtime-rules";
+import { addDays, balanceMode, storedMode } from "@/lib/tikklok/overtime-rules";
 import { conflictTexts, lateNoteDate, leaveError, type LeaveConflicts } from "@/lib/tikklok/leave";
 
 async function ensureAdmin(client: AuthClient, userId: string) {
@@ -573,7 +573,8 @@ export const saveEmployeeProfile = createServerFn({ method: "POST" })
       contract_type: optionalText(data['contract_type'], 80),
       weekly_hours: weekly,
       daily_schedule: dailySchedule,
-      overtime_calculation_mode: data['overtime_calculation_mode'] === "weekly" ? "weekly" : "daily",
+      // Dossiers bewaart alleen Riory (requireHomeTenant): een werknemer telt daar altijd per week, wat er ook meegestuurd wordt.
+      overtime_calculation_mode: balanceMode(storedMode(data['overtime_calculation_mode']), { home: true, contractor: isContractor }),
       salary_advances: (() => { const list = parseSalaryAdvances(String(data['salary_advances'] ?? "")); return list; })(),
       salary_settlement_day: (() => { const d = Number(data['salary_settlement_day'] ?? 1) || 1; if (d < 1 || d > 31) throw new Error("Afrekeningsdag moet tussen 1 en 31 liggen"); return Math.round(d); })(),
       employment_status: ["active", "inactive", "leave", "ended"].includes(String(data['employment_status'])) ? String(data['employment_status']) : "active",
@@ -833,7 +834,7 @@ export const getAdminOvertime = createServerFn({ method: "POST" })
       profile?.weekly_hours == null ? null : Number(profile['weekly_hours']),
       profile?.employment_start_date ?? null,
       profile?.daily_schedule ?? null,
-      profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily",
+      storedMode(profile?.overtime_calculation_mode),
       true,
     );
     return { employee, overtime, adjustments: (adjustments ?? []) as OvertimeAdjustmentRow[] };
@@ -902,7 +903,7 @@ async function overtimeOf(userId: string, employeeId: string, mode?: "weekly") {
   if (!employee) throw new Error("Medewerker niet gevonden");
   const { buildOvertime } = await import("@/lib/tikklok/hr.functions");
   // Alle weken: een oudere open week moet evengoed verwerkt kunnen worden als ze op het scherm staat.
-  return buildOvertime(db, employeeId, profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.employment_start_date ?? null, profile?.daily_schedule ?? null, mode ?? (profile?.overtime_calculation_mode === "weekly" ? "weekly" : "daily"), true);
+  return buildOvertime(db, employeeId, profile?.weekly_hours == null ? null : Number(profile.weekly_hours), profile?.employment_start_date ?? null, profile?.daily_schedule ?? null, mode ?? storedMode(profile?.overtime_calculation_mode), true);
 }
 
 // Take back overtime from the balance in one go: spread over the oldest open weeks.

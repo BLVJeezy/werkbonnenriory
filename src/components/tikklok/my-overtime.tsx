@@ -28,6 +28,9 @@ function formatMinutes(minutes: number) {
   return `${sign}${Math.floor(abs / 60)}u ${String(abs % 60).padStart(2, "0")}m`;
 }
 
+/** Weekverschil zoals het telt: goedgekeurd verlof dekt een tekort, maar maakt geen overuren. */
+const weekNet = (week: { diffMinutes: number; coveredMinutes: number }) => (week.diffMinutes < 0 ? Math.min(0, week.diffMinutes + week.coveredMinutes) : week.diffMinutes);
+
 const typeLabel = (value: string) => LEAVE_LABEL[value] ?? value;
 
 const statusLabel = (value: string) =>
@@ -195,12 +198,12 @@ export function MyOvertime({
                   </div>
                 </dl>
                 <p className="mt-3 text-xs text-muted-foreground">
-                  Alleen weken met méér uren dan je contract bouwen overuren op. Weken met minder uren tellen niet in mindering: je bouwt geen schuld op. Daarvan af: opgenomen recuperatie en uitbetaalde overuren. Bij een variabel weekrooster telt een positief overschot van de lopende week meteen mee.
+                  Overuren tellen per week, van maandag tot zondag: een dag met te veel uren compenseert een dag met te weinig uren in dezelfde week. Alleen een week met méér uren dan je contract bouwt overuren op. Een week met minder uren gaat niet van een andere week af: je bouwt geen schuld op. Daarvan af: opgenomen recuperatie en uitbetaalde overuren. Een overschot van de lopende week is voorlopig.
                 </p>
               </div>
 
               <p className="eyebrow text-primary mb-2">Per week (contract {overtime.weeklyHours} u/week)</p>
-              <p className="mb-3 text-xs text-muted-foreground">{overtime.calculationMode === "weekly" ? "Variabel rooster: alleen het totaal per afgesloten week wordt berekend." : overtime.usesPersonalSchedule ? "Berekend volgens het persoonlijke dagrooster." : "Geen dagrooster ingevuld: de weekuren zijn gelijk verdeeld over maandag tot vrijdag."}</p>
+              <p className="mb-3 text-xs text-muted-foreground">{overtime.calculationMode === "weekly" ? "Alleen het totaal per week telt. De dagen hieronder zijn ter informatie." : overtime.usesPersonalSchedule ? "Berekend volgens het persoonlijke dagrooster." : "Geen dagrooster ingevuld: de weekuren zijn gelijk verdeeld over maandag tot vrijdag."}</p>
               {overtime.weeks.length === 0 ? (
                 <p className="text-sm text-muted-foreground mb-5">Nog geen afgesloten werkuren gevonden.</p>
               ) : (
@@ -218,10 +221,11 @@ export function MyOvertime({
                           <span>{w.registeredWorkdays} werkdagen</span>
                           <span>Gewerkt <strong className="font-mono text-foreground">{formatMinutes(w.workedMinutes)}</strong></span>
                           <span>Verwacht <strong className="font-mono text-foreground">{formatMinutes(w.expectedMinutes)}</strong></span>
-                          <span>Verschil <strong className={w.diffMinutes >= 0 ? "font-mono text-primary" : "font-mono text-foreground"}>{w.diffMinutes >= 0 ? "+" : ""}{formatMinutes(w.diffMinutes)}</strong></span>
+                          <span>Verschil <strong className={weekNet(w) >= 0 ? "font-mono text-primary" : "font-mono text-foreground"}>{weekNet(w) >= 0 ? "+" : ""}{formatMinutes(weekNet(w))}</strong></span>
+                          {w.coveredMinutes > 0 && <span className="sm:col-span-4">Gedekt door goedgekeurd verlof <strong className="font-mono text-foreground">{formatMinutes(w.coveredMinutes)}</strong></span>}
                            {(w.recoveredMinutes > 0 || w.paidMinutes > 0 || w.extraMinutes > 0) && <span className="sm:col-span-4">{w.extraMinutes > 0 && <>Eenmalig toegevoegd <strong className="font-mono text-foreground">{formatMinutes(w.extraMinutes)}</strong> · </>}Teruggenomen <strong className="font-mono text-foreground">{formatMinutes(w.recoveredMinutes)}</strong> · uitbetaald <strong className="font-mono text-foreground">{formatMinutes(w.paidMinutes)}</strong> · open <strong className="font-mono text-primary">{formatMinutes(w.openMinutes)}</strong></span>}
                         </div>
-                         {overtime.calculationMode === "daily" && <CollapsibleContent className="mt-3 ml-6 border-l border-border/60 pl-3">
+                         {(overtime.calculationMode === "daily" || w.days.some((day) => day.diffMinutes !== 0)) && <CollapsibleContent className="mt-3 ml-6 border-l border-border/60 pl-3">
                           {w.days.map((day) => <div key={day.date} className="grid grid-cols-[1fr_auto] gap-x-3 border-b border-border/40 py-2 text-xs last:border-0">
                             <span className="font-medium capitalize">{formatDay(day.date)}</span>
                             <span className={day.diffMinutes >= 0 ? "font-mono text-primary" : "font-mono"}>{day.diffMinutes >= 0 ? "+" : ""}{formatMinutes(day.diffMinutes)}</span>

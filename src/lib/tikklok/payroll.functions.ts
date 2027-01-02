@@ -18,7 +18,7 @@ import {
 import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
 import { crossesBoundary, DAY_BOUNDARY, NO_PAID_NEIGHBOURS, payrollMonthOf, payrollWindow, periodHours, type PaidNeighbours, type PeriodHours } from "@/lib/tikklok/payroll-hours";
 import { brusselsMidnight } from "@/lib/employee-portal";
-import { addDays, scheduleByDay, toRegime, weekStartOf, type HoursHistoryRow } from "@/lib/tikklok/overtime-rules";
+import { addDays, scheduleByDay, storedMode, toRegime, weekStartOf, type HoursHistoryRow } from "@/lib/tikklok/overtime-rules";
 import { checkClock, daysBetween, dayShort, SUSPECT_CODES, type ClockEntry } from "@/lib/tikklok/clock-checks";
 import { normalizeSimulation, simulationSchema, monthlyOvertimeMinutes } from "@/lib/tikklok/payroll-simulation";
 import { normalizeAdvances } from "@/lib/tikklok/salary-advances";
@@ -253,7 +253,7 @@ async function payrollHours(employeeId: string, period: string, person: PayrollP
   const reasons: string[] = [];
   if (hours.suspect.length) reasons.push("registraties overlappen of kloppen niet; verbeter ze eerst bij Rapporten");
   const start = person?.employment_start_date;
-  const schedule = scheduleByDay((history ?? []) as HoursHistoryRow[], toRegime(person?.weekly_hours == null ? null : Number(person.weekly_hours), person?.daily_schedule ?? null), person?.overtime_calculation_mode === "weekly" ? "weekly" : "daily", (day) => !start || day >= start);
+  const schedule = scheduleByDay((history ?? []) as HoursHistoryRow[], toRegime(person?.weekly_hours == null ? null : Number(person.weekly_hours), person?.daily_schedule ?? null), storedMode(person?.overtime_calculation_mode), (day) => !start || day >= start);
   // Ook de weken die over de maandgrens lopen: hun weektotaal bepaalt mee de overuren van deze maand.
   const gaps = status === "temp" || status === "director" ? [] : daysBetween(weekStartOf(w.firstDay), addDays(weekStartOf(addDays(w.nextDay, -1)), 6)).filter((day) => schedule(day).gap);
   if (gaps[0]) reasons.push(`het uurrooster van ${dayShort(gaps[0])}${gaps.length > 1 ? ` en ${gaps.length - 1} andere dagen` : ""} staat niet vast; vul de ingangsdatum of het dagrooster aan in het dossier`);
@@ -296,7 +296,7 @@ export const calculatePayrollMonth = createServerFn({ method: "POST" })
       if (p.status === "student") yearHours = (await studentHoursThisYear(e.id, data.period, Boolean(hr?.is_contractor))) - worked.total / 60;
 
       const { buildOvertime } = await import("@/lib/tikklok/hr.functions");
-      const overtime = await buildOvertime(supabaseAdmin, e.id, hr?.weekly_hours == null ? null : Number(hr.weekly_hours), hr?.employment_start_date, hr?.daily_schedule, hr?.overtime_calculation_mode === "weekly" ? "weekly" : "daily", true);
+      const overtime = await buildOvertime(supabaseAdmin, e.id, hr?.weekly_hours == null ? null : Number(hr.weekly_hours), hr?.employment_start_date, hr?.daily_schedule, storedMode(hr?.overtime_calculation_mode), true);
       // De overuren volgen dezelfde maandgrens als de gewerkte uren, ook naast een al betaalde maand.
       const bankedMinutes = monthlyOvertimeMinutes(hr?.is_contractor ? overtime.weeks : overtime.weeks.map((week) => ({ ...week, slices: week.slices.map((s) => ({ ...s, date: `${payrollMonthOf(s.date, s.startedAt, data.period, paid)}-${s.date.slice(8)}` })) })), data.period);
       const advances = normalizeAdvances(hr?.salary_advances).reduce((sum, a) => sum + a.amount, 0);
@@ -419,7 +419,7 @@ async function loadPayrollRunRows(period: string): Promise<PayrollRunRow[]> {
     for (const id of ids) {
       const p: any = pmap.get(id);
       try {
-        const o = await buildOvertime(supabaseAdmin, id, p?.weekly_hours == null ? null : Number(p.weekly_hours), p?.employment_start_date ?? null, p?.daily_schedule ?? null, p?.overtime_calculation_mode === "weekly" ? "weekly" : "daily");
+        const o = await buildOvertime(supabaseAdmin, id, p?.weekly_hours == null ? null : Number(p.weekly_hours), p?.employment_start_date ?? null, p?.daily_schedule ?? null, storedMode(p?.overtime_calculation_mode));
         overtimeMap.set(id, Math.max(0, o.balanceMinutes));
       } catch { overtimeMap.set(id, 0); }
     }
@@ -561,7 +561,7 @@ async function personnelEstimate(client: AuthClient, userId: string, companyId: 
       let bankedMinutes = 0;
       if (p.status !== 'temp' && p.status !== 'director') {
         const { buildOvertime } = await import('@/lib/tikklok/hr.functions');
-        const o = await buildOvertime(db, e.id, hr?.weekly_hours ?? null, hr?.employment_start_date, hr?.daily_schedule, hr?.overtime_calculation_mode === 'weekly' ? 'weekly' : 'daily', true);
+        const o = await buildOvertime(db, e.id, hr?.weekly_hours ?? null, hr?.employment_start_date, hr?.daily_schedule, storedMode(hr?.overtime_calculation_mode), true);
         bankedMinutes = monthlyOvertimeMinutes(o.weeks, period);
         if (o.suspect.length) warnings.push('Overuren nog niet zeker: nakijken bij Overuren');
       }
