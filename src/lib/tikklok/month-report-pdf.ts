@@ -107,7 +107,7 @@ const workRows = (w: WorkSplit): Cell => [
   { text: "Uren en minuten", value: hoursMinutes(w.worked) }, { text: "Decimale uren", value: hoursDecimal(w.worked) },
   ...(w.worked ? [{ text: "Tariefsoort:", color: muted }] : []),
   ...WORK_PARTS.filter(([, key]) => w[key]).map(([text, key]) => ({ text, value: clockAndDecimal(w[key]), color: key === "day" ? ink : ABSENCE })),
-  ...(w.holiday ? [{ text: "op feestdag", value: clockAndDecimal(w.holiday), color: muted }] : []),
+  ...(w.oldHoliday ? [{ text: "op feestdag", value: clockAndDecimal(w.oldHoliday), color: muted }] : []),
 ];
 function contractorDayCell(day: ContractorDay): Cell {
   return [
@@ -127,7 +127,8 @@ export function addContractorPages(pdf: PDFDocument, fonts: Fonts, report: Contr
     subtitle: `Onderaannemer: effectief gewerkte uren per kalenderdag | opgemaakt op ${dayShort(report.today)} om ${clockTime(report.generatedAt)}`,
     boxes: [
       ["Effectief gewerkt: uren en minuten", hoursMinutes(t.worked)], ["Effectief gewerkt: decimale uren", hoursDecimal(t.worked)],
-      ...WORK_PARTS.map(([label, key]): [string, string] => [`Tariefsoort ${label.toLowerCase()}`, clockAndDecimal(t[key])]), ["Waarvan op een feestdag", clockAndDecimal(t.holiday)],
+      ...WORK_PARTS.map(([label, key]): [string, string] => [`Tariefsoort ${label.toLowerCase()}`, clockAndDecimal(t[key])]),
+      ...(t.oldHoliday ? [["Waarvan op een feestdag", clockAndDecimal(t.oldHoliday)] as [string, string]] : []),
     ],
     intro: [
       ...(note ? [{ lines: wrapPdf(fonts.regular, note, 7.5, WIDTH), size: 7.5, lead: 9.5, after: 2 }] : []),

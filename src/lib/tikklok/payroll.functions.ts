@@ -189,7 +189,7 @@ export const savePayrollProfile = createServerFn({ method: "POST" })
 
 // ---------- Runs (calculation) ----------
 
-/** Onderaannemers: de bestaande telling, ongewijzigd (volledige registratie in de UTC-maand van het intikken, ruwe duur); alleen nachturen volgen de regel voor onderaannemers. */
+/** Onderaannemers: de bestaande telling, ongewijzigd (volledige registratie in de UTC-maand van het intikken, ruwe duur); alleen nacht- en feestdaguren volgen de regel voor onderaannemers. */
 function contractorHours(entries: ClockEntry[], fromISO: string): PeriodHours {
   let total = 0, day = 0, special = 0;
   const days = new Set<string>();

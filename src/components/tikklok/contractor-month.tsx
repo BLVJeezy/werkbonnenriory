@@ -9,7 +9,7 @@ export const DAYS = ["Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "
 export const GRID_HEAD = (action: boolean) => `mb-0.5 flex items-center justify-between font-bold ${action ? "flex-wrap [&>[data-check]]:order-last [&>[data-check]]:w-full" : ""}`;
 /** Knop per dag, alleen voor de beheerder. */
 export type DayAction = (day: { date: string; timing: string }) => ReactNode;
-const ICON = { day: Sun, evening: Moon, weekend: CalendarDays } as const;
+const ICON = { day: Sun, evening: Moon, weekend: CalendarDays, holiday: PartyPopper } as const;
 
 /** Totaal in de twee notaties, met daaronder de soort uren. Alleen soorten met uren worden getoond. */
 function Work({ split }: { split: WorkSplit }) {
@@ -22,7 +22,7 @@ function Work({ split }: { split: WorkSplit }) {
         const Icon = ICON[key];
         return <div key={key} data-soort={key} className={`flex flex-wrap justify-between gap-x-1 border-t pt-0.5 ${key === "day" ? "" : "font-semibold"}`}><dt className="inline-flex items-center gap-1"><Icon className="size-3 shrink-0" aria-hidden />{label}</dt><dd className="ml-auto whitespace-nowrap">{clockAndDecimal(split[key])}</dd></div>;
       })}
-      {split.holiday > 0 && <div data-soort="holiday" className="flex flex-wrap justify-between gap-x-1 italic"><dt>waarvan feestdag</dt><dd className="ml-auto whitespace-nowrap">{clockAndDecimal(split.holiday)}</dd></div>}
+      {split.oldHoliday > 0 && <div data-soort="oldHoliday" className="flex flex-wrap justify-between gap-x-1 italic"><dt>waarvan feestdag</dt><dd className="ml-auto whitespace-nowrap">{clockAndDecimal(split.oldHoliday)}</dd></div>}
     </dl>
   );
 }
@@ -107,7 +107,8 @@ export function ContractorTotals({ report }: { report: ContractorMonth }) {
   const t = report.totals, note = registeredNote(report);
   const items: [string, string, string?][] = [
     ["Effectief gewerkt", hoursMinutes(t.worked), "uren en minuten"], ["Effectief gewerkt", hoursDecimal(t.worked), "decimale uren"],
-    ...WORK_PARTS.map(([label, key]): [string, string, string] => [`Tariefsoort ${label.toLowerCase()}`, hoursMinutes(t[key]), hoursDecimal(t[key])]), ["Waarvan op een feestdag", hoursMinutes(t.holiday), hoursDecimal(t.holiday)],
+    ...WORK_PARTS.map(([label, key]): [string, string, string] => [`Tariefsoort ${label.toLowerCase()}`, hoursMinutes(t[key]), hoursDecimal(t[key])]),
+    ...(t.oldHoliday ? [["Waarvan op een feestdag", hoursMinutes(t.oldHoliday), hoursDecimal(t.oldHoliday)] as [string, string, string]] : []),
   ];
   return (
     <div>

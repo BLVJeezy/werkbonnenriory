@@ -654,7 +654,7 @@ function EmployeeDossierDialog({ employee }: { employee: Employee }) {
               <div className="flex items-center justify-between gap-4"><div><Label>Onderaannemer</Label><p className="text-xs text-muted-foreground">Bereken in de adminzone het bedrag dat deze persoon kan factureren.</p></div><Switch checked={Boolean(profile['is_contractor'])} onCheckedChange={(v) => setField("is_contractor", v)} /></div>
               {Boolean(profile['is_contractor']) && <div className="grid gap-3 sm:grid-cols-2">
                 <div><Label htmlFor={`day-rate-${employee.id}`}>Uurloon overdag (€)</Label><Input id={`day-rate-${employee.id}`} type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={String(profile['day_hourly_rate'] ?? "")} onChange={(e) => setField("day_hourly_rate", e.target.value)} /></div>
-                <div><Label htmlFor={`special-rate-${employee.id}`}>Uurloon nacht/weekend (€)</Label><Input id={`special-rate-${employee.id}`} type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={String(profile['special_hourly_rate'] ?? "")} onChange={(e) => setField("special_hourly_rate", e.target.value)} /></div>
+                <div><Label htmlFor={`special-rate-${employee.id}`}>Uurloon nacht/weekend/feestdag (€)</Label><Input id={`special-rate-${employee.id}`} type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={String(profile['special_hourly_rate'] ?? "")} onChange={(e) => setField("special_hourly_rate", e.target.value)} /></div>
                 <p className="text-xs text-muted-foreground sm:col-span-2">{NIGHT_NOTE}</p>
               </div>}
             </div>
@@ -859,11 +859,14 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
   const fetchMonth = useServerFn(getMonthReport);
 
   const grouped = useMemo(() => groupRows(rows, grouping), [rows, grouping]);
+  // Alleen bij onderaannemers hoort feestdagwerk bij het hogere tarief; zonder hen blijft het rapport zoals het was.
+  const hasContractors = rows.some((row) => row.is_contractor);
+  const specialHead = hasContractors ? "Nacht/weekend/feestdag" : "Nacht/weekend";
 
   async function exportCSV() {
     let clockWarnings: Awaited<ReturnType<typeof warningsForExport>>;
     try { clockWarnings = await warningsForExport(); } catch { toast.error("Exporteren mislukt: de controle van de registraties kon niet worden geladen"); return; }
-    const header = ["Naam", "Datum", "Inkloktijd", "Uitkloktijd", "Minuten", "Uren", "Daguren", "Nacht/weekend", "Dagtarief", "Nacht/weekendtarief", "Te factureren"];
+    const header = ["Naam", "Datum", "Inkloktijd", "Uitkloktijd", "Minuten", "Uren", "Daguren", specialHead, "Dagtarief", hasContractors ? "Nacht/weekend/feestdagtarief" : "Nacht/weekendtarief", "Te factureren", ...(hasContractors ? ["Waarvan feestdag"] : [])];
     const lines = [header.join(",")];
     for (const r of rows) {
       lines.push(
@@ -879,6 +882,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
           r['is_contractor'] && r['day_hourly_rate'] != null ? r['day_hourly_rate'].toFixed(2) : "",
           r['is_contractor'] && r['special_hourly_rate'] != null ? r['special_hourly_rate'].toFixed(2) : "",
           r['is_contractor'] && r.invoice_amount != null ? r.invoice_amount.toFixed(2) : "",
+          ...(hasContractors ? [r.holiday_minutes != null ? (r.holiday_minutes / 60).toFixed(2) : ""] : []),
         ].join(","),
       );
     }
@@ -972,15 +976,16 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
       const ensureSpace = (height: number) => {
         if (y - height < 42) newPage();
       };
+      const X = hasContractors ? { date: 150, in: 222, out: 264, total: 308, day: 385, special: 447 } : { date: 178, in: 260, out: 305, total: 360, day: 423, special: 485 };
       const drawTableHeader = () => {
         ensureSpace(28);
         page.drawText("Naam", { x: 40, y, size: 8, font: bold, color: dark });
-        page.drawText("Datum", { x: 178, y, size: 8, font: bold, color: dark });
-        page.drawText("In", { x: 260, y, size: 8, font: bold, color: dark });
-        page.drawText("Uit", { x: 305, y, size: 8, font: bold, color: dark });
-        page.drawText("Duur", { x: 360, y, size: 8, font: bold, color: dark });
-        page.drawText("Overdag", { x: 423, y, size: 8, font: bold, color: dark });
-        page.drawText("Nacht/weekend", { x: 485, y, size: 8, font: bold, color: dark });
+        page.drawText("Datum", { x: X.date, y, size: 8, font: bold, color: dark });
+        page.drawText("In", { x: X.in, y, size: 8, font: bold, color: dark });
+        page.drawText("Uit", { x: X.out, y, size: 8, font: bold, color: dark });
+        page.drawText("Duur", { x: X.total, y, size: 8, font: bold, color: dark });
+        page.drawText("Overdag", { x: X.day, y, size: 8, font: bold, color: dark });
+        page.drawText(specialHead, { x: X.special, y, size: 8, font: bold, color: dark });
         y -= 14;
         page.drawLine({ start: { x: 40, y: y + 5 }, end: { x: 555, y: y + 5 }, thickness: 0.6, color: border });
       };
@@ -991,16 +996,17 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
       const specialMinutes = rows.reduce((sum, row) => sum + (row.counted_special_minutes ?? 0), 0);
       const hasSplit = rows.some((row) => row['split_special_hours']);
       const invoiceTotal = rows.reduce((sum, row) => sum + (row.invoice_amount ?? 0), 0);
-      const hasContractors = rows.some((row) => row['is_contractor']);
+      const holidayMinutes = rows.reduce((sum, row) => sum + (row.holiday_minutes ?? 0), 0);
       page.drawText(`Totaal: ${fmtDuration(totalMinutes)}`, { x: 40, y, size: 13, font: bold, color: orange });
       page.drawText(`Registraties: ${rows.length}`, { x: 220, y, size: 10, font: regular, color: dark });
       if (hasSplit) {
         page.drawText(`Overdag: ${fmtDuration(dayMinutes)}`, { x: 340, y, size: 10, font: regular, color: dark });
-        page.drawText(`Nacht/weekend: ${fmtDuration(specialMinutes)}`, { x: 40, y: y - 20, size: 10, font: regular, color: dark });
+        page.drawText(`${specialHead}: ${fmtDuration(specialMinutes)}`, { x: 40, y: y - 20, size: 10, font: regular, color: dark });
         y -= 20;
       }
       if (hasContractors) {
-        page.drawText(safeText(`Te factureren: ${fmtMoney(invoiceTotal)}`), { x: 220, y: y - 20, size: 10, font: bold, color: orange });
+        page.drawText(`Te factureren: ${fmtMoney(invoiceTotal).replace(/\s/g, " ")}`, { x: 260, y: y - 20, size: 10, font: bold, color: orange });
+        if (holidayMinutes) page.drawText(`Waarvan gewerkt op een feestdag: ${fmtDuration(holidayMinutes)}`, { x: 40, y: y - 20, size: 10, font: regular, color: dark });
         y -= 20;
         for (const line of wrapPdf(regular, NIGHT_NOTE, 8, 515)) page.drawText(line, { x: 40, y: (y -= 14), size: 8, font: regular, color: muted });
       }
@@ -1025,12 +1031,12 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
           drawTableHeader();
         }
         page.drawText(safeText(row.employee_name).slice(0, 25), { x: 40, y, size: 8, font: regular, color: dark });
-        page.drawText(fmtDate(row.clock_in), { x: 178, y, size: 8, font: regular, color: dark });
-        page.drawText(fmtTime(row.clock_in), { x: 260, y, size: 8, font: regular, color: dark });
-        page.drawText(row.clock_out ? fmtTime(row.clock_out) : "bezig", { x: 305, y, size: 8, font: regular, color: row.clock_out ? dark : orange });
-        page.drawText(fmtDuration(row.minutes) + (row.counted_minutes !== row.minutes ? ` (${fmtDuration(row.counted_minutes)})` : ""), { x: 360, y, size: 8, font: regular, color: dark });
-        page.drawText(row['split_special_hours'] ? fmtDuration(row.day_minutes) : "-", { x: 423, y, size: 8, font: regular, color: dark });
-        page.drawText(row['split_special_hours'] ? fmtDuration(row.special_minutes) : "-", { x: 485, y, size: 8, font: regular, color: dark });
+        page.drawText(fmtDate(row.clock_in), { x: X.date, y, size: 8, font: regular, color: dark });
+        page.drawText(fmtTime(row.clock_in), { x: X.in, y, size: 8, font: regular, color: dark });
+        page.drawText(row.clock_out ? fmtTime(row.clock_out) : "bezig", { x: X.out, y, size: 8, font: regular, color: row.clock_out ? dark : orange });
+        page.drawText(fmtDuration(row.minutes) + (row.counted_minutes !== row.minutes ? ` (${fmtDuration(row.counted_minutes)})` : ""), { x: X.total, y, size: 8, font: regular, color: dark });
+        page.drawText(row['split_special_hours'] ? fmtDuration(row.day_minutes) : "-", { x: X.day, y, size: 8, font: regular, color: dark });
+        page.drawText(row['split_special_hours'] ? fmtDuration(row.special_minutes) + (row.holiday_minutes ? ` (feestdag ${fmtDuration(row.holiday_minutes)})` : "") : "-", { x: X.special, y, size: 8, font: regular, color: dark });
         y -= 18;
         page.drawLine({ start: { x: 40, y: y + 6 }, end: { x: 555, y: y + 6 }, thickness: 0.35, color: border });
       }
@@ -1135,7 +1141,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
                   {grouping !== "person" && <TableHead>Personeelslid</TableHead>}
                   <TableHead className="text-right">Totale tijd</TableHead>
                   <TableHead className="text-right">Overdag</TableHead>
-                  <TableHead className="text-right">Nacht/weekend</TableHead>
+                  <TableHead className="text-right">{specialHead}</TableHead>
                   <TableHead className="text-right">Te factureren</TableHead>
                   <TableHead className="text-right">Sessies</TableHead>
                 </TableRow>
@@ -1147,7 +1153,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
                     {grouping !== "person" && <TableCell>{g.person}</TableCell>}
                     <TableCell className="text-right font-mono">{fmtDuration(g.minutes)}</TableCell>
                     <TableCell className="text-right font-mono">{g.hasSplit ? fmtDuration(g.dayMinutes) : "—"}</TableCell>
-                    <TableCell className="text-right font-mono">{g.hasSplit ? fmtDuration(g.specialMinutes) : "—"}</TableCell>
+                    <TableCell className="text-right font-mono">{g.hasSplit ? fmtDuration(g.specialMinutes) : "—"}<HolidayPart minutes={g.holidayMinutes} /></TableCell>
                     <TableCell className="text-right font-mono">{g.isContractor ? fmtMoney(g.invoiceAmount) : "—"}</TableCell>
                     <TableCell className="text-right">{g.count}</TableCell>
                   </TableRow>
@@ -1159,7 +1165,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
                     {fmtDuration(grouped.reduce((sum, g) => sum + g.minutes, 0))}
                   </TableCell>
                   <TableCell className="text-right font-mono">{grouped.some((g) => g.hasSplit) ? fmtDuration(grouped.reduce((sum, g) => sum + g.dayMinutes, 0)) : "—"}</TableCell>
-                  <TableCell className="text-right font-mono">{grouped.some((g) => g.hasSplit) ? fmtDuration(grouped.reduce((sum, g) => sum + g.specialMinutes, 0)) : "—"}</TableCell>
+                  <TableCell className="text-right font-mono">{grouped.some((g) => g.hasSplit) ? fmtDuration(grouped.reduce((sum, g) => sum + g.specialMinutes, 0)) : "—"}<HolidayPart minutes={grouped.reduce((sum, g) => sum + g.holidayMinutes, 0)} /></TableCell>
                   <TableCell className="text-right font-mono">{grouped.some((g) => g.isContractor) ? fmtMoney(grouped.reduce((sum, g) => sum + g.invoiceAmount, 0)) : "—"}</TableCell>
                   <TableCell className="text-right">
                     {grouped.reduce((sum, g) => sum + g.count, 0)}
@@ -1185,7 +1191,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
                 <TableHead>Uit</TableHead>
                 <TableHead className="text-right">Duur</TableHead>
                 <TableHead className="text-right">Overdag</TableHead>
-                <TableHead className="text-right">Nacht/weekend</TableHead>
+                <TableHead className="text-right">{specialHead}</TableHead>
                 <TableHead className="text-right">Te factureren</TableHead>
                 <TableHead className="text-right">Acties</TableHead>
               </TableRow>
@@ -1199,7 +1205,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
                   <TableCell>{r.clock_out ? fmtTime(r.clock_out) : <span className="text-muted-foreground">bezig</span>}</TableCell>
                   <TableCell className="text-right font-mono">{fmtDuration(r.minutes)}{r.counted_minutes !== r.minutes && <span className="block text-xs">telt {fmtDuration(r.counted_minutes)}</span>}</TableCell>
                   <TableCell className="text-right font-mono">{r['split_special_hours'] ? fmtDuration(r.day_minutes) : "—"}</TableCell>
-                  <TableCell className="text-right font-mono">{r['split_special_hours'] ? fmtDuration(r.special_minutes) : "—"}</TableCell>
+                  <TableCell className="text-right font-mono">{r['split_special_hours'] ? fmtDuration(r.special_minutes) : "—"}<HolidayPart minutes={r.holiday_minutes} /></TableCell>
                   <TableCell className="text-right font-mono">{r['is_contractor'] ? fmtMoney(r.invoice_amount) : "—"}</TableCell>
                   <TableCell className="text-right">
                     <EntryActions entry={{ id: r.entry_id, clock_in: r.clock_in, clock_out: r.clock_out }} person={{ id: r.employee_id, name: r.employee_name }} />
@@ -1214,8 +1220,11 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
   );
 }
 
+/** Deel van het hogere tarief dat op een feestdag gewerkt is; komt er niet bovenop. */
+const HolidayPart = ({ minutes }: { minutes: number | null }) => (minutes ? <span className="block text-xs">waarvan feestdag {fmtDuration(minutes)}</span> : null);
+
 /** Wat er in de kolom Nacht/weekend zit; werknemers houden de bestaande grens. */
-const NIGHT_NOTE = "Nacht/weekend: weekdagen vanaf 18u en het hele weekend. Bij onderaannemers ook weekdagen van 0u tot 6u, voor werk vanaf 2 januari 2027.";
+const NIGHT_NOTE = "Nacht/weekend: weekdagen vanaf 18u en het hele weekend. Bij onderaannemers ook weekdagen van 0u tot 6u en alle gewerkte uren op een wettelijke feestdag, voor werk vanaf 2 januari 2027. Een feestdag zonder werk telt niet mee.";
 
 function csvEscape(s: string) {
   if (s.includes(",") || s.includes('"') || s.includes("\n")) {
@@ -1225,7 +1234,7 @@ function csvEscape(s: string) {
 }
 
 function groupRows(rows: ReportRow[], mode: "day" | "week" | "month" | "person") {
-  const map = new Map<string, { key: string; label: string; person: string; minutes: number; dayMinutes: number; specialMinutes: number; hasSplit: boolean; isContractor: boolean; invoiceAmount: number; count: number }>();
+  const map = new Map<string, { key: string; label: string; person: string; minutes: number; dayMinutes: number; specialMinutes: number; holidayMinutes: number; hasSplit: boolean; isContractor: boolean; invoiceAmount: number; count: number }>();
   for (const r of rows) {
     const date = new Date(r.clock_in);
     let key: string;
@@ -1244,10 +1253,11 @@ function groupRows(rows: ReportRow[], mode: "day" | "week" | "month" | "person")
       key = `${r.employee_id}-${date.getFullYear()}-${date.getMonth()}`;
       label = date.toLocaleDateString("nl-NL", { month: "long", year: "numeric" });
     }
-    const ex = map.get(key) ?? { key, label, person: r.employee_name, minutes: 0, dayMinutes: 0, specialMinutes: 0, hasSplit: false, isContractor: false, invoiceAmount: 0, count: 0 };
+    const ex = map.get(key) ?? { key, label, person: r.employee_name, minutes: 0, dayMinutes: 0, specialMinutes: 0, holidayMinutes: 0, hasSplit: false, isContractor: false, invoiceAmount: 0, count: 0 };
     ex.minutes += r.counted_minutes ?? 0;
     ex.dayMinutes += r.counted_day_minutes ?? 0;
     ex.specialMinutes += r.counted_special_minutes ?? 0;
+    ex.holidayMinutes += r.holiday_minutes ?? 0;
     ex.hasSplit ||= r['split_special_hours'];
     ex.isContractor ||= r['is_contractor'];
     ex.invoiceAmount += r.invoice_amount ?? 0;

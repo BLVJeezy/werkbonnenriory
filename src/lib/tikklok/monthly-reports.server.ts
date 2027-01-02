@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { CONTRACTOR_NIGHT_SINCE, splitContractorMinutes, splitWorkedMinutes } from "@/lib/tikklok/special-hours";
+import { CONTRACTOR_RATE_SINCE, splitContractorMinutes, splitWorkedMinutes } from "@/lib/tikklok/special-hours";
 import { monthWindow } from "@/lib/employee-portal";
 import { addContractorPages, addMonthPages, wrapPdf } from "@/lib/tikklok/month-report-pdf";
 import { warningLine, type MonthReport } from "@/lib/tikklok/month-report";
@@ -62,9 +62,10 @@ export async function buildTimesheetPdf(input: {
       const split = (input.contractorReport ? splitContractorMinutes : splitWorkedMinutes)(entry.clock_in, entry.clock_out);
       totals.day += split.dayMinutes ?? 0;
       totals.special += split.specialMinutes ?? 0;
+      totals.holiday += split.holidayMinutes ?? 0;
       return totals;
     },
-    { day: 0, special: 0 },
+    { day: 0, special: 0, holiday: 0 },
   );
   let page = pdf.addPage([595.28, 841.89]);
   let y = 790;
@@ -173,13 +174,17 @@ export async function buildTimesheetPdf(input: {
     color: orange,
   });
   if (input.splitSpecialHours) {
-    const nights = !!input.contractorReport && input.contractorReport.month >= CONTRACTOR_NIGHT_SINCE.slice(0, 7);
-    page.drawText(`${nights ? "Overdag (weekdagen van 6u tot 18u)" : "Overdag (weekdagen voor 18u)"}: ${formatDuration(splitTotals.day)}`, {
+    const contractorRates = !!input.contractorReport && input.contractorReport.month >= CONTRACTOR_RATE_SINCE.slice(0, 7);
+    page.drawText(`${contractorRates ? "Overdag (weekdagen van 6u tot 18u)" : "Overdag (weekdagen voor 18u)"}: ${formatDuration(splitTotals.day)}`, {
       x: 44, y: y - 20, size: 10, font: regular, color: dark,
     });
-    page.drawText(`${nights ? "Nachturen (18u tot 6u) of in het weekend" : "Na 18u of in het weekend"}: ${formatDuration(splitTotals.special)}`, {
+    page.drawText(`${contractorRates ? "Hoger tarief: nacht (18u tot 6u), weekend of feestdag" : "Na 18u of in het weekend"}: ${formatDuration(splitTotals.special)}`, {
       x: 44, y: y - 36, size: 10, font: regular, color: dark,
     });
+    if (splitTotals.holiday) {
+      page.drawText(`Waarvan gewerkt op een feestdag: ${formatDuration(splitTotals.holiday)}`, { x: 44, y: y - 52, size: 10, font: regular, color: dark });
+      y -= 16;
+    }
   }
   if (input.warnings?.length) {
     y -= input.splitSpecialHours ? 62 : 26;

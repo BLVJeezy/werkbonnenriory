@@ -199,6 +199,8 @@ export type ReportRow = {
   minutes: number | null;
   day_minutes: number | null;
   special_minutes: number | null;
+  /** Gewerkt op een wettelijke feestdag aan het hogere tarief; zit al in `special_minutes`. Alleen bij onderaannemers. */
+  holiday_minutes: number | null;
   /** Wat meetelt in de totalen: bij een werknemer telt overlappende tijd maar één keer. */
   counted_minutes: number | null;
   counted_day_minutes: number | null;
@@ -352,6 +354,7 @@ export const getReport = createServerFn({ method: "POST" })
         minutes: split.totalMinutes,
         day_minutes: splitEnabled ? split.dayMinutes : null,
         special_minutes: splitEnabled ? split.specialMinutes : null,
+        holiday_minutes: isContractor ? split.holidayMinutes : null,
         split_special_hours: splitEnabled,
         is_contractor: isContractor,
         day_hourly_rate: dayRate,

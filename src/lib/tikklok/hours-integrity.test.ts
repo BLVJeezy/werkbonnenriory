@@ -89,6 +89,11 @@ describe("saldo en overlapping", () => {
     seed({ tk_time_entries: [{ ...entry("2027-02-02T22:00:00Z", "2027-02-03T06:00:00Z", C1), employees }] });
     expect(await call(getReport, { from: "2027-02-01T00:00:00Z", to: "2027-02-28T23:00:00Z" })).toMatchObject([{ day_minutes: 60, special_minutes: 420, counted_special_minutes: 420, invoice_amount: 470 }]);
     expect(await call(getMonthReport, { employeeId: C1, month: "2027-02" })).toMatchObject({ report: { totals: { worked: 480, day: 60, evening: 420 }, registered: { special: 420 } } });
+    // Woensdag 21 juli 2027 van 15u tot 19u: 4 uur × hoger tarief, nooit 4 uur + 1 uur avond; een vrije feestdag staat nergens in.
+    seed({ tk_time_entries: [{ ...entry("2027-07-21T13:00:00Z", "2027-07-21T17:00:00Z", C1), employees }] });
+    expect(await call(getReport, { from: "2027-07-01T00:00:00Z", to: "2027-07-31T21:00:00Z" })).toMatchObject([{ minutes: 240, day_minutes: 0, special_minutes: 240, holiday_minutes: 240, invoice_amount: 240 }]);
+    expect(await call(getReport, { from: "2027-11-01T00:00:00Z", to: "2027-11-30T21:00:00Z" })).toEqual([]);
+    expect(await call(getMonthReport, { employeeId: C1, month: "2027-07" })).toMatchObject({ report: { totals: { worked: 240, day: 0, evening: 0, holiday: 240 }, registered: { special: 240 } } });
     seed({ tk_time_entries: two.map((e) => ({ ...e, employees })) });
     const o = await buildOvertime(db, C1, 40, null, EIGHT, "weekly", true);
     expect([o.totalWorkedMinutes, o.suspect]).toEqual([660, []]);

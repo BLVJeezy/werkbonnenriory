@@ -3,6 +3,7 @@
 - [x] In de draft: maandkalender met effectief gewerkte uren (uren en minuten + decimaal), dag/avond-nacht/weekend/feestdag, in beheer, afdruk, PDF, maandmail en eigen login; getest met verzonnen gegevens en gelijk aan de bestaande telling van alle echte maanden.
 - [x] In de draft: uren aanpassen en toevoegen in de maandkalender (reden, gevolgen vooraf, logboek), vergeten te tikken aanvragen en goedkeuren, tien feestdagen en ingevulde vervangingsdagen in de kalenders; getest met verzonnen gegevens, alle echte maandtotalen gelijk gebleven.
 - [x] In de draft: weekdaguren van 0u tot 6u zijn bij onderaannemers nachturen aan het bestaande tarief, voor werk vanaf 2 januari 2027; oudere uren en werknemers ongewijzigd.
+- [x] In de draft: gewerkte uren op een wettelijke feestdag tellen bij onderaannemers aan het bestaande hogere tarief, één keer en apart zichtbaar, voor werk vanaf 2 januari 2027; een vrije feestdag is 0 uur.
 - [x] In de draft: aanvraagdatum bij elke taak in de kalender, op de taak zelf en in het planningsbord voor medewerkers (dat bord is nog niet geactiveerd).
 - [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar.
 
