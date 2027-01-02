@@ -11,7 +11,7 @@
  *  - Ander goedgekeurd verlof dekt alleen een tekort; het maakt nooit overuren.
  */
 import { addDays, weekStartOf, type OvertimeMode } from "./overtime-rules";
-import { belgianHolidays } from "./paid-holidays";
+import { calendarHolidays } from "./paid-holidays";
 import { daysBetween, dayShort, SUSPECT_CODES, type ClockEntry, type ReportWarning } from "./clock-checks";
 import { ABSENCE_LABEL, hourFacts, type AbsenceKind, type HourProfile, type HourRecords } from "./hour-facts";
 import { monthlyOvertimeMinutes } from "./payroll-simulation";
@@ -140,12 +140,7 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
   const mode = input.balanceMode ?? facts.mode;
   const { today, startDate, current, clock, warnings, warn, employed, worked, basis, scheduledOn, holiday, spotsOn, pending, unknownDays, expectedOn, coverOn } = facts;
   const gridDays = daysBetween(gridStart, gridEnd);
-  const holidayName = (day: string) => {
-    const moved = input.holidayParameters.find((p) => p?.replacementDate === day && p.holidayDate);
-    const source = moved?.holidayDate ?? day;
-    const name = belgianHolidays(Number(source.slice(0, 4))).find((h) => h.date === source)?.name ?? "feestdag";
-    return moved ? `Vervangingsdag ${name}` : name;
-  };
+  const named = calendarHolidays(gridStart, gridEnd, input.holidayParameters);
   for (const day of gridDays) {
     const kinds = new Set(spotsOn(day).map((s) => s.kind));
     if (kinds.size > 1) warn("check", "absence-conflict", day, [day], `Verschillende afwezigheden op dezelfde dag: ${[...kinds].map((k) => ABSENCE_LABEL[k].toLowerCase()).join(" en ")}.`, "staff");
@@ -176,7 +171,8 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
       const room = Math.max(0, plan - minutes);
       covered = rest = Math.min(room, mine[0].limit ?? room);
     } else if (mine[0]) kind = mine[0].kind;
-    if (off) labels.push({ text: `Feestdag: ${holidayName(date)}`, tone: "absence" });
+    // Elke feestdag staat op zijn echte datum, ook in het weekend; alleen `off` telt mee in de berekening.
+    for (const h of named.filter((x) => x.date === date)) labels.push({ text: h.text, tone: off ? "absence" : "muted" });
     for (const k of new Set(mine.map((s) => s.kind))) labels.push({ text: ABSENCE_LABEL[k], tone: "absence" });
     for (const text of new Set(pending.get(date) ?? [])) labels.push({ text, tone: "pending" });
     if (input.incidents.some((i) => i.incident_type === "no_show" && i.occurred_on === date)) labels.push({ text: "Niet opgedaagd", tone: "alert" });
@@ -304,6 +300,7 @@ export function reportLegend(report: MonthReport): string[] {
       : "Overuren worden per week berekend. Een dag met meer uren en een dag met minder uren in dezelfde week heffen elkaar op.",
     ...(report.sources.length ? ["Te werken: volgens het contract dat beide partijen ondertekenden. Een dag zonder bekende uren krijgt een streepje, geen schatting."] : []),
     "Gedekt: uren van goedgekeurde afwezigheid of een feestdag. Dit is geen gewerkte tijd. De maandtotalen bevatten alleen dagen van deze maand.",
+    "Feestdagen zijn de tien wettelijke Belgische feestdagen op hun echte datum. Een vervangingsdag staat er alleen als ze in het dossier ingevuld is.",
     `Te weinig in de maandtotalen: alleen van afgelopen weken, en alleen het deel op dagen van ${monthTitle(report.month)}. Overuren en tekort worden per week bepaald en van de laatste dag terug aan dagen toegewezen.`,
     "Overlappende registraties tellen één keer, ook in het saldo. Een registratie over middernacht staat per kalenderdag in het rooster. Voor het weektotaal telt ze volgens de bestaande regel in de week waarin ze begint.",
     report.balance ? `Openstaande overuren (vandaag): ${hoursMinutes(report.balance.overtimeMinutes)} opgebouwd - ${hoursMinutes(report.balance.recoveredMinutes)} teruggenomen - ${hoursMinutes(report.balance.paidMinutes)} uitbetaald. Alles telt over dezelfde periode, vanaf de startdatum in het dossier.${report.balance.missingMinutes ? ` ${hoursMinutes(report.balance.missingMinutes)} afgeboekt zonder aantoonbare opbouw is niet van het saldo afgetrokken: daarvoor is een beginsaldo nodig.` : ""}` : "",

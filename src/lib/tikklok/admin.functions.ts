@@ -230,6 +230,8 @@ export type TimeEntryRequestRow = {
   review_note: string | null;
   reviewed_at: string | null;
   created_at: string;
+  /** De aanvraag vult alleen het ontbrekende einduur van een open registratie in. */
+  ends_open: boolean;
 };
 
 export const listTimeEntryRequests = createServerFn({ method: "POST" })
@@ -239,10 +241,10 @@ export const listTimeEntryRequests = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }): Promise<TimeEntryRequestRow[]> => {
     await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    let query = supabaseAdmin
+    const db = await (await import("@/lib/tenant.server")).adminDbForUser(context.userId);
+    let query = db
       .from("tk_time_entry_requests")
-      .select("id, employee_id, clock_in, clock_out, note, status, review_note, reviewed_at, created_at, employees:tk_employees!inner(name)")
+      .select("id, employee_id, clock_in, clock_out, note, status, review_note, reviewed_at, created_at, employees:tk_employees!inner(name), target:tk_time_entry_request_targets(request_id)")
       .order("created_at", { ascending: false })
       .limit(200);
     if (data.status !== "all") query = query.eq("status", data.status);
@@ -259,51 +261,8 @@ export const listTimeEntryRequests = createServerFn({ method: "POST" })
       review_note: r.review_note,
       reviewed_at: r.reviewed_at,
       created_at: r.created_at,
+      ends_open: [r.target].flat().some(Boolean),
     }));
-  });
-
-export const reviewTimeEntryRequest = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth, requireHomeTenant])
-  .inputValidator((data: { id: string; action: "approve" | "reject"; review_note?: string }) => {
-    if (!data?.id) throw new Error("ID ontbreekt");
-    if (data.action !== "approve" && data.action !== "reject") throw new Error("Ongeldige actie");
-    const note = typeof data.review_note === "string" ? data.review_note.trim().slice(0, 500) : "";
-    return { id: data.id, action: data.action, review_note: note || null };
-  })
-  .handler(async ({ data, context }) => {
-    await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: req, error: reqErr } = await supabaseAdmin
-      .from("tk_time_entry_requests")
-      .select("id, employee_id, clock_in, clock_out, status")
-      .eq("id", data.id)
-      .maybeSingle();
-    if (reqErr || !req) throw new Error("Aanvraag niet gevonden");
-    if (req.status !== "pending") throw new Error("Aanvraag is al beoordeeld");
-
-    let approvedEntryId: string | null = null;
-    if (data.action === "approve") {
-      const { data: created, error: insErr } = await supabaseAdmin
-        .from("tk_time_entries")
-        .insert({ employee_id: req.employee_id, clock_in: req.clock_in, clock_out: req.clock_out })
-        .select("id")
-        .single();
-      if (insErr) throw new Error(entryError(insErr, "Registratie aanmaken mislukt"));
-      approvedEntryId = created.id;
-    }
-
-    const { error: updErr } = await supabaseAdmin
-      .from("tk_time_entry_requests")
-      .update({
-        status: data.action === "approve" ? "approved" : "rejected",
-        reviewed_by: context.userId,
-        reviewed_at: new Date().toISOString(),
-        review_note: data.review_note,
-        approved_entry_id: approvedEntryId,
-      })
-      .eq("id", data.id);
-    if (updErr) throw new Error("Beoordeling opslaan mislukt");
-    return { ok: true };
   });
 
 export const getLiveStatus = createServerFn({ method: "GET" })
@@ -400,81 +359,6 @@ export const getReport = createServerFn({ method: "POST" })
         invoice_amount: invoiceAmount,
       };
     });
-  });
-
-/** Zolang de oude tikklok de klok is, weigert de databank hier elke nieuwe of gewijzigde registratie. */
-const entryError = (error: { message?: string } | null, fallback: string) =>
-  error?.message?.includes("TK_WRITER_STANDALONE") ? "De oude tikklok is nog de enige klok. Pas registraties daar aan; ze komen mee met de overdracht. Er is niets gewijzigd." : fallback;
-
-function parseISO(v: string, label: string) {
-  const d = new Date(v);
-  if (isNaN(d.getTime())) throw new Error(`Ongeldige ${label}`);
-  return d.toISOString();
-}
-
-export const updateTimeEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth, requireHomeTenant])
-  .inputValidator((data: { id: string; clock_in: string; clock_out: string | null }) => {
-    if (!data?.id) throw new Error("ID ontbreekt");
-    const clock_in = parseISO(data.clock_in, "inkloktijd");
-    const clock_out = data.clock_out ? parseISO(data.clock_out, "uitkloktijd") : null;
-    if (clock_out && new Date(clock_out) <= new Date(clock_in)) {
-      throw new Error("Uitkloktijd moet na inkloktijd liggen");
-    }
-    return { id: data.id, clock_in, clock_out };
-  })
-  .handler(async ({ data, context }) => {
-    await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin
-      .from("tk_time_entries")
-      .update({ clock_in: data.clock_in, clock_out: data.clock_out })
-      .eq("id", data.id);
-    if (error) throw new Error(entryError(error, "Bijwerken mislukt"));
-    return { ok: true };
-  });
-
-export const createManualTimeEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth, requireHomeTenant])
-  .inputValidator((data: { employee_id: string; clock_in: string; clock_out: string }) => {
-    if (!data?.employee_id) throw new Error("Personeelslid ontbreekt");
-    const clock_in = parseISO(data.clock_in, "starttijd");
-    const clock_out = parseISO(data.clock_out, "eindtijd");
-    const duration = new Date(clock_out).getTime() - new Date(clock_in).getTime();
-    if (duration <= 0) throw new Error("Eindtijd moet na starttijd liggen");
-    if (duration > 24 * 60 * 60 * 1000) throw new Error("Een registratie mag maximaal 24 uur duren");
-    return { employee_id: data.employee_id, clock_in, clock_out };
-  })
-  .handler(async ({ data, context }) => {
-    await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: employee, error: employeeError } = await supabaseAdmin
-      .from("tk_employees")
-      .select("id")
-      .eq("id", data.employee_id)
-      .maybeSingle();
-    if (employeeError || !employee) throw new Error("Personeelslid niet gevonden");
-    const { data: created, error } = await supabaseAdmin
-      .from("tk_time_entries")
-      .insert(data)
-      .select("id")
-      .single();
-    if (error) throw new Error(entryError(error, "Uren toevoegen mislukt"));
-    return { ok: true, id: created.id };
-  });
-
-export const deleteTimeEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth, requireHomeTenant])
-  .inputValidator((data: { id: string }) => {
-    if (!data?.id) throw new Error("ID ontbreekt");
-    return { id: data.id };
-  })
-  .handler(async ({ data, context }) => {
-    await ensureAdmin(context.supabase, context.userId);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.from("tk_time_entries").delete().eq("id", data.id);
-    if (error) throw new Error(entryError(error, "Verwijderen mislukt"));
-    return { ok: true };
   });
 
 const optionalText = (value: unknown, max: number) => {

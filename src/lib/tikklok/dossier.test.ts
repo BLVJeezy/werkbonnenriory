@@ -5,7 +5,7 @@ import { fakeDb } from "@/test/tikklok-fake-db";
 vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: new Proxy({}, { get: (_t, key) => (db as any)[key] }) }));
 
 import { hourRequestSchema, ownDocumentSchema, signContractSchema } from "./dossier";
-import { loadHourRequests, loadMyDossier, requirePerson, signOwnContract, storeOwnDocument, submitHourRequest } from "./dossier.server";
+import { loadHourRequests, loadOpenEntries, loadMyDossier, requirePerson, signOwnContract, storeOwnDocument, submitHourRequest } from "./dossier.server";
 import { plannedWork } from "./leave.server";
 import { requireStaff } from "./my-portal.server";
 import { acknowledgeMessagesOf, messagesForEmployee } from "./notices.server";
@@ -31,7 +31,6 @@ beforeEach(() => {
 });
 
 const hours = (day: string, start: string, end: string, n = 900) => hourRequestSchema.parse({ id: id(n), day, start, end, note: "vergeten" });
-const NOW = Date.parse("2027-01-10T12:00:00Z");
 
 describe("vergeten uren", () => {
   it("rekent in Belgische tijd, ook over middernacht en rond de uurwissel", () => {
@@ -41,26 +40,29 @@ describe("vergeten uren", () => {
     const bad = (day: string, start: string, end: string) => hourRequestSchema.safeParse({ id: id(1), day, start, end }).success;
     expect([bad("2027-03-28", "02:30", "08:00"), bad("2027-02-30", "08:00", "09:00"), bad("2027-01-04", "08:00", "08:00"), bad("2027-01-04", "25:00", "09:00")]).toEqual([false, false, false, false]);
   });
-  it("vraagt enkel aan: geen registratie, niet dubbel, niet in de toekomst en niet vóór de startdatum", async () => {
+  it("kiest nooit zelf bij het dubbele uur van de wintertijd", () => {
+    const ask = (over = {}) => hourRequestSchema.safeParse({ id: id(1), day: "2026-10-25", start: "02:30", end: "08:00", ...over });
+    expect(ask().error?.issues[0]?.message).toContain("twee keer");
+    expect([ask({ startFold: "summer" }).data?.clockIn, ask({ startFold: "winter" }).data?.clockIn]).toEqual(["2026-10-25T00:30:00.000Z", "2026-10-25T01:30:00.000Z"]);
+  });
+  it("vraagt alleen aan voor de medewerker van de login; de regels zelf staan in time-corrections.db.test", async () => {
+    const calls: any[] = [];
+    db.rpc = async (fn: string, args: any) => { calls.push([fn, args]); return { data: { stored: true, overlaps: false }, error: null }; };
+    for (const [user, employee] of [["a", A], ["c", C]] as const) {
+      await submitHourRequest(await requirePerson(me(user)), hours("2027-01-04", "08:00", "16:00"));
+      expect(calls.at(-1)).toMatchObject(["tk_submit_time_entry_request", { p_employee: employee, p_entry: null }]);
+    }
+    expect(db.writes).toEqual([]);
+    for (const user of ["ploeg", "weg", "onbekend"]) await expect(requirePerson(me(user))).rejects.toThrow();
+  });
+  it("toont alleen eigen aanvragen en eigen open registraties", async () => {
+    const row = (n: number, employee_id: string, over = {}) => ({ id: id(n), tenant_id: HOME, employee_id, clock_in: "2027-01-04T07:00:00Z", clock_out: "2027-01-04T15:00:00Z", ...over });
+    db.tables["tk_time_entry_requests"] = [row(20, A, { status: "rejected", review_note: "Je was vrij", created_at: "1" })];
+    db.tables["tk_time_entries"] = [row(21, A, { clock_out: null }), row(22, A), row(23, A2, { clock_out: null })];
     const staff = await requirePerson(me("a"));
-    expect(await submitHourRequest(staff, hours("2027-01-04", "08:00", "16:00"), NOW)).toEqual({ stored: true, overlaps: false });
-    expect(await submitHourRequest(staff, hours("2027-01-04", "08:00", "16:00", 901), NOW)).toEqual({ stored: false, overlaps: false });
-    await expect(submitHourRequest(staff, hours("2027-01-04", "15:00", "17:00", 902), NOW)).rejects.toThrow("loopt al een aanvraag");
-    await expect(submitHourRequest(staff, hours("2027-01-10", "12:00", "14:00", 903), NOW)).rejects.toThrow("al voorbij");
-    await expect(submitHourRequest(staff, hours("2026-11-29", "08:00", "09:00", 904), NOW)).rejects.toThrow("startdatum");
-    expect(db.tables["tk_time_entry_requests"]).toHaveLength(1);
-    expect(db.tables["tk_time_entries"] ?? []).toHaveLength(0);
-    Object.assign(db.tables["tk_time_entry_requests"][0], { status: "rejected", review_note: "Je was vrij", created_at: "1" });
     expect((await loadHourRequests(staff.db, A))[0]).toMatchObject({ status: "rejected", reply: "Je was vrij" });
     expect(await loadHourRequests(staff.db, A2)).toEqual([]);
-  });
-  it("verwittigt wanneer er al een registratie staat, ook een vergeten uittik", async () => {
-    db.tables["tk_time_entries"] = [{ id: "open", tenant_id: HOME, employee_id: A, clock_in: "2027-01-04T07:00:00Z", clock_out: null }];
-    expect(await submitHourRequest(await requirePerson(me("a")), hours("2027-01-04", "08:00", "16:00"), NOW)).toEqual({ stored: true, overlaps: true });
-  });
-  it("blijft er voor een onderaannemer, niet voor een ploeglogin of inactieve medewerker", async () => {
-    expect((await submitHourRequest(await requirePerson(me("c")), hours("2027-01-04", "08:00", "16:00"), NOW)).stored).toBe(true);
-    for (const user of ["ploeg", "weg", "onbekend"]) await expect(requirePerson(me(user))).rejects.toThrow();
+    expect(await loadOpenEntries(staff.db, A)).toEqual([{ id: id(21), clockIn: "2027-01-04T07:00:00Z" }]);
   });
 });
 

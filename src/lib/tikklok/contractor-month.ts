@@ -11,7 +11,7 @@ import { brusselsMidnight } from "@/lib/employee-portal";
 import { checkClock, daysBetween, type ClockEntry, type ReportWarning } from "./clock-checks";
 import { hoursDecimal, hoursMinutes, isoWeekOf, monthGrid } from "./month-report";
 import { addDays, brusselsDay } from "./overtime-rules";
-import { belgianHolidays } from "./paid-holidays";
+import { belgianHolidays, calendarHolidays } from "./paid-holidays";
 import { splitWorkedMinutes } from "./special-hours";
 
 /** Minuten. `worked` = `day` + `evening` + `weekend`; `holiday` zit daar al in. */
@@ -20,8 +20,8 @@ export type ContractorDay = WorkSplit & {
   date: string;
   inMonth: boolean;
   timing: "past" | "today" | "future";
-  /** Naam van de feestdag waarop gewerkt is. */
-  holidayName: string | null;
+  /** Wettelijke feestdag of ingevulde vervangingsdag, ook zonder werk; enkel ter info. */
+  holidays: string[];
   workingSince: string | null;
   check: boolean;
 };
@@ -41,7 +41,7 @@ export type ContractorMonth = {
   entries: ClockEntry[];
 };
 
-export const WORK_PARTS = [["Dag 0u–18u", "day"], ["Avond/nacht", "evening"], ["Weekend", "weekend"]] as const satisfies readonly (readonly [string, keyof WorkSplit])[];
+export const WORK_PARTS = [["Daguren", "day"], ["Avond/nacht", "evening"], ["Weekend", "weekend"]] as const satisfies readonly (readonly [string, keyof WorkSplit])[];
 /** "7u30 · 7,50 u": eerst uren en minuten, dan decimale uren. */
 export const clockAndDecimal = (minutes: number) => `${hoursMinutes(minutes)} · ${hoursDecimal(minutes)}`;
 
@@ -50,7 +50,7 @@ const empty = (): WorkSplit => ({ worked: 0, day: 0, evening: 0, weekend: 0, hol
 const sum = (parts: WorkSplit[]) => parts.reduce((total, part) => { for (const key of KEYS) total[key] += part[key]; return total; }, empty());
 const holidayOn = (day: string) => belgianHolidays(Number(day.slice(0, 4))).find((h) => h.date === day)?.name ?? null;
 
-export function buildContractorMonth(input: { now: string; month: string; employee: { id: string; name: string }; entries: ClockEntry[] }): ContractorMonth {
+export function buildContractorMonth(input: { now: string; month: string; employee: { id: string; name: string }; entries: ClockEntry[]; holidayParameters?: { holidayDate?: string; replacementDate?: string | null }[] }): ContractorMonth {
   const { first, last, gridStart, gridEnd } = monthGrid(input.month);
   const nowMs = Date.parse(input.now), today = brusselsDay(nowMs);
   const within = (day: string, from: string, to: string) => day >= from && day <= to;
@@ -84,13 +84,14 @@ export function buildContractorMonth(input: { now: string; month: string; employ
 
   const warnings = clock.warnings.filter((w) => !w.days.length || w.days.some((d) => within(d, gridStart, gridEnd)));
   const flagged = new Set(warnings.flatMap((w) => w.days));
+  const named = calendarHolidays(gridStart, gridEnd, input.holidayParameters);
   const weeks: ContractorWeek[] = [];
   for (let weekStart = gridStart; weekStart <= gridEnd; weekStart = addDays(weekStart, 7)) {
     const days = daysBetween(weekStart, addDays(weekStart, 6)).map((date): ContractorDay => {
       const split = byDay.get(date) ?? empty();
       return {
         ...split, date, inMonth: within(date, first, last), timing: date < today ? "past" : date === today ? "today" : "future",
-        holidayName: split.holiday ? holidayOn(date) : null,
+        holidays: named.filter((h) => h.date === date).map((h) => h.text),
         workingSince: clock.working.find((e) => brusselsDay(e.clock_in) === date)?.clock_in ?? null, check: flagged.has(date),
       };
     });
@@ -119,7 +120,9 @@ export function registeredNote({ totals, registered: r }: ContractorMonth): stri
 /** Uitleg bij de cijfers; dezelfde tekst op scherm, afdruk en PDF. */
 export const CONTRACTOR_LEGEND = [
   "Notatie: 7u30 is uren en minuten (7 uur en 30 minuten). 7,50 u is dezelfde tijd in decimale uren. Totalen zijn opgeteld in minuten, niet uit afgeronde decimalen.",
-  "Effectief gewerkt = dag + avond/nacht + weekend. Elke minuut zit in precies één van die drie. Uren op een feestdag zitten daar al in en komen er niet bovenop.",
-  "Dag: maandag tot vrijdag van 0u tot 18u, dus ook de uren na middernacht. Avond/nacht: maandag tot vrijdag van 18u tot middernacht. Weekend: heel zaterdag en zondag. Avond/nacht en weekend samen zijn “Na 18u/weekend” in het uittreksel.",
+  "Effectief gewerkt = daguren + avond/nacht + weekend. Elke minuut zit in precies één van die drie. Uren op een feestdag zitten daar al in en komen er niet bovenop.",
+  "Daguren, avond/nacht en weekend zijn de bestaande tariefsoorten voor de facturatie, geen aanduiding van het moment op de klok. Daguren: maandag tot vrijdag van 0u tot 18u, dus ook werk tussen middernacht en 6u. Avond/nacht: maandag tot vrijdag van 18u tot middernacht. Weekend: heel zaterdag en zondag. Avond/nacht en weekend samen zijn “Na 18u/weekend” in het uittreksel.",
+  "Er is geen apart begin- en einduur voor nachtwerk vastgelegd. Daarom toont dit rooster geen afzonderlijk aantal nachturen.",
+  "Feestdagen zijn de tien wettelijke Belgische feestdagen op hun echte datum, ter informatie. Een vervangingsdag staat er alleen als ze ingevuld is. Een feestdag zonder werk levert hier geen uren op.",
   "Werk over middernacht staat per kalenderdag, in Belgische tijd. Overlappende tijd telt in dit rooster één keer. Een registratie zonder eindtijd telt nog niet mee.",
 ];

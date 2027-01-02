@@ -3,10 +3,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useServerFn } from '@tanstack/react-start';
 import { nlBE } from 'date-fns/locale';
 import { eachDayOfInterval, endOfMonth, format, startOfMonth, subDays, addDays } from 'date-fns';
-import { Cake, Plus, Pencil, Trash2, Bell } from 'lucide-react';
+import { Cake, PartyPopper, Plus, Pencil, Trash2, Bell } from 'lucide-react';
 import { toast } from 'sonner';
 import { getCalendar, saveCalendarEvent, deleteCalendarEvent, saveBirthdayAudience } from '@/lib/tikklok/calendar.functions';
 import { birthdayOn, eventOccursOn, recurrenceLabel, type CalendarEvent } from '@/lib/tikklok/calendar-rules';
+import { calendarHolidays } from '@/lib/tikklok/paid-holidays';
 import { Calendar } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -51,6 +52,8 @@ export function CalendarPanel() {
   const dayBirthdays = birthdays.filter(p => p.date === day);
    const visibleMonth = month ?? selected ?? new Date(`${data.today}T12:00:00`);
    const eventDays = eachDayOfInterval({ start: subDays(startOfMonth(visibleMonth), 7), end: addDays(endOfMonth(visibleMonth), 7) }).filter(d => data.events.some(e => eventOccursOn(e, format(d, 'yyyy-MM-dd'))));
+   // Wettelijke feestdagen op hun echte datum; enkel weergave, er wordt niets in de agenda bewaard.
+   const holidays = calendarHolidays(`${year - 1}-12-01`, `${year + 1}-01-31`), dayHolidays = holidays.filter(h => h.date === day);
    const reminderOf = (id: string) => { const r = data.reminders.find(x => x.event_id === id); return r ? { lead_days: r.lead_days, event_time: r.event_time ? r.event_time.slice(0, 5) : null, lead_minutes: r.lead_minutes, skipped_dates: r.skipped_dates, cancelled: r.cancelled_at !== null } : emptyReminderForm; };
    const stateOf = (id: string, onDay: string) => { const r = data.reminders.find(x => x.event_id === id); return r?.cancelled_at ? 'Geannuleerd' : r?.skipped_dates.includes(onDay) ? 'Deze dag geannuleerd' : null; };
    function edit(event?: CalendarEvent) { setForm(event ? { ...emptyForm, ...event, reminder: reminderOf(event.id) } : { ...emptyForm, event_date: day }); setOpen(true); }
@@ -58,10 +61,10 @@ export function CalendarPanel() {
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl">Kalender</h2><Button onClick={() => edit()}><Plus className="size-4 mr-2" />Gebeurtenis</Button></div>
     <div className="flex flex-wrap items-center gap-3 border-b pb-4"><Cake className="size-5 text-primary" /><Label htmlFor="birthday-all">Verjaardagsmelding aan iedereen</Label><Switch id="birthday-all" checked={data.birthdayNotifyAll} onCheckedChange={v => settingsM.mutate(v)} disabled={settingsM.isPending} /><span className="text-sm text-muted-foreground">{data.birthdayNotifyAll ? 'Iedereen ontvangt de felicitatie' : 'Alleen de jarige ontvangt de felicitatie'}</span></div>
     <div className="grid gap-8 md:grid-cols-[minmax(280px,380px)_1fr]">
-      <Calendar mode="single" required locale={nlBE} weekStartsOn={1} selected={selected} onSelect={setSelected} {...(month ? { month } : {})} onMonthChange={setMonth} className="w-full [--cell-size:2.5rem]" classNames={{ root: 'w-full' }} modifiers={{ event: eventDays, birthday: birthdays.map(p => new Date(`${p.date}T12:00:00`)) }} modifiersClassNames={{ event: 'calendar-event-day', birthday: 'calendar-birthday-day' }} />
+      <Calendar mode="single" required locale={nlBE} weekStartsOn={1} selected={selected} onSelect={setSelected} {...(month ? { month } : {})} onMonthChange={setMonth} className="w-full [--cell-size:2.5rem]" classNames={{ root: 'w-full' }} modifiers={{ holiday: holidays.map(h => new Date(`${h.date}T12:00:00`)), event: eventDays, birthday: birthdays.map(p => new Date(`${p.date}T12:00:00`)) }} modifiersClassNames={{ holiday: 'font-bold underline decoration-2 underline-offset-4', event: 'calendar-event-day', birthday: 'calendar-birthday-day' }} />
       <div className="min-w-0"><h3 className="text-xl mb-4">{selected ? format(selected, 'EEEE d MMMM yyyy', { locale: nlBE }) : day}</h3>
-        {!dayEvents.length && !dayBirthdays.length && <p className="text-muted-foreground text-sm">Geen gebeurtenissen op deze dag.</p>}
-        <div className="divide-y">{dayBirthdays.map(p => <div key={p.id} className="py-4 flex items-start gap-3"><Cake className="size-5 text-primary shrink-0" /><div><p className="font-semibold">Verjaardag van {p.name}</p><p className="text-sm text-muted-foreground">{data.birthdayNotifyAll ? 'Melding aan iedereen' : 'Melding aan de jarige'}</p></div></div>)}
+        {!dayEvents.length && !dayBirthdays.length && !dayHolidays.length && <p className="text-muted-foreground text-sm">Geen gebeurtenissen op deze dag.</p>}
+        <div className="divide-y">{dayHolidays.map(h => <div key={h.name} className="py-4 flex items-start gap-3"><PartyPopper className="size-5 text-primary shrink-0" /><div><p className="font-semibold">{h.name}</p><p className="text-sm text-muted-foreground">Wettelijke feestdag in België</p></div></div>)}{dayBirthdays.map(p => <div key={p.id} className="py-4 flex items-start gap-3"><Cake className="size-5 text-primary shrink-0" /><div><p className="font-semibold">Verjaardag van {p.name}</p><p className="text-sm text-muted-foreground">{data.birthdayNotifyAll ? 'Melding aan iedereen' : 'Melding aan de jarige'}</p></div></div>)}
          {dayEvents.map(e => <div key={e.id} className="py-4 flex gap-3 items-start"><Bell className="size-5 text-primary shrink-0" /><div className="min-w-0 flex-1"><p className="font-semibold break-words">{e.title}</p><p className="text-sm whitespace-pre-wrap break-words mt-1">{e.body}</p><p className="text-xs text-muted-foreground mt-2">{e.notify_all ? 'Iedereen' : data.people.find(p => p.id === e.employee_id)?.name ?? 'Medewerker'} · {e.popup_enabled ? 'Pop-up aan' : 'Pop-up uit'} · {recurrenceLabel(e)}{reminderSummary(reminderOf(e.id))}</p>{stateOf(e.id, day) && <p className="text-xs font-bold uppercase text-destructive mt-1">{stateOf(e.id, day)}</p>}</div><Button size="icon" variant="ghost" aria-label={`Bewerk ${e.title}`} title="Bewerken" onClick={() => edit(e)}><Pencil className="size-4" /></Button><Button size="icon" variant="ghost" aria-label={`Verwijder ${e.title}`} title="Verwijderen" onClick={() => setDeleteId(e.id)}><Trash2 className="size-4" /></Button></div>)}</div>
       </div>
     </div>

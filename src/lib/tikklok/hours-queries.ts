@@ -5,7 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
  * daarvan, zodat maandrooster, weektotalen en openstaand saldo zonder herladen mee veranderen.
  */
 export function refreshHours(qc: QueryClient) {
-  for (const key of ["tikklok:monthReport", "tikklok:clockWarnings", "tikklok:report", "tikklok:liveStatus", "tikklok:adminOvertime", "tikklok:overtimeShortfalls"]) {
+  for (const key of ["tikklok:monthReport", "tikklok:clockWarnings", "tikklok:report", "tikklok:liveStatus", "tikklok:adminOvertime", "tikklok:overtimeShortfalls", "tikklok:timeChanges", "tikklok:timeEntryRequests"]) {
     void qc.invalidateQueries({ queryKey: [key] });
   }
 }

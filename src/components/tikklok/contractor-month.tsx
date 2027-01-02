@@ -1,9 +1,14 @@
+import type { ReactNode } from "react";
 import { AlertTriangle, CalendarDays, Info, Moon, PartyPopper, Sun } from "lucide-react";
 import { clockTime, dayShort } from "@/lib/tikklok/clock-checks";
 import { clockAndDecimal, registeredNote, WORK_PARTS, type ContractorDay, type ContractorMonth, type ContractorWeek, type WorkSplit } from "@/lib/tikklok/contractor-month";
 import { hoursDecimal, hoursMinutes, monthTitle } from "@/lib/tikklok/month-report";
 
 export const DAYS = ["Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag"];
+/** Met een knop erbij krijgt "Nakijken" een eigen regel, zodat niets buiten de smalle dag valt. */
+export const GRID_HEAD = (action: boolean) => `mb-0.5 flex items-center justify-between font-bold ${action ? "flex-wrap [&>[data-check]]:order-last [&>[data-check]]:w-full" : ""}`;
+/** Knop per dag, alleen voor de beheerder. */
+export type DayAction = (day: { date: string; timing: string }) => ReactNode;
 const ICON = { day: Sun, evening: Moon, weekend: CalendarDays } as const;
 
 /** Totaal in de twee notaties, met daaronder de soort uren. Alleen soorten met uren worden getoond. */
@@ -12,6 +17,7 @@ function Work({ split }: { split: WorkSplit }) {
     <dl className="space-y-0.5 tabular-nums">
       <div className="flex flex-wrap justify-between gap-x-1"><dt>uren en minuten</dt><dd className="ml-auto font-bold">{hoursMinutes(split.worked)}</dd></div>
       <div className="flex flex-wrap justify-between gap-x-1"><dt>decimale uren</dt><dd className="ml-auto whitespace-nowrap font-bold">{hoursDecimal(split.worked)}</dd></div>
+      {split.worked > 0 && <p className="pt-0.5 text-muted-foreground">Tariefsoort</p>}
       {WORK_PARTS.filter(([, key]) => split[key]).map(([label, key]) => {
         const Icon = ICON[key];
         return <div key={key} data-soort={key} className={`flex flex-wrap justify-between gap-x-1 border-t pt-0.5 ${key === "day" ? "" : "font-semibold"}`}><dt className="inline-flex items-center gap-1"><Icon className="size-3 shrink-0" aria-hidden />{label}</dt><dd className="ml-auto whitespace-nowrap">{clockAndDecimal(split[key])}</dd></div>;
@@ -25,7 +31,7 @@ function DayFigures({ day }: { day: ContractorDay }) {
   return (
     <>
       {day.worked > 0 ? <><p>Effectief gewerkt</p><Work split={day} /></> : day.timing !== "future" && !day.workingSince && <p className="text-muted-foreground">{day.check ? "Nog geen getelde uren" : "Niet gewerkt"}</p>}
-      {day.holidayName && <p className="mt-1 flex items-center gap-1 font-semibold"><PartyPopper className="size-3 shrink-0" aria-hidden />Feestdag: {day.holidayName}</p>}
+      {day.holidays.map((h) => <p key={h} className="mt-1 flex items-center gap-1 font-semibold"><PartyPopper className="size-3 shrink-0" aria-hidden />{h}</p>)}
       {day.workingSince && <p className="mt-1">Nu aan het werk sinds {clockTime(day.workingSince)}</p>}
     </>
   );
@@ -46,7 +52,7 @@ function WeekFigures({ week }: { week: ContractorWeek }) {
 const CHECK = "bg-warning/15 ring-2 ring-inset ring-warning";
 
 /** Kalender van maandag tot zondag met het weektotaal; op het scherm en op papier dezelfde. */
-export function ContractorGrid({ report }: { report: ContractorMonth }) {
+export function ContractorGrid({ report, dayAction }: { report: ContractorMonth; dayAction?: DayAction | undefined }) {
   return (
     <table className="w-full table-fixed border-collapse text-[11px] leading-snug">
       <caption className="sr-only">Gewerkte uren van {report.employee.name} in {monthTitle(report.month)}</caption>
@@ -56,9 +62,10 @@ export function ContractorGrid({ report }: { report: ContractorMonth }) {
           <tr key={week.weekStart} data-week={week.weekStart} className="break-inside-avoid align-top">
             {week.days.map((day) => (
               <td key={day.date} data-day={day.date} className={`border px-1.5 py-1 ${day.check ? CHECK : day.inMonth ? "" : "bg-muted/60 text-muted-foreground"}`}>
-                <p className="mb-0.5 flex items-center justify-between font-bold">
+                <p className={GRID_HEAD(!!dayAction)}>
                   <span>{Number(day.date.slice(8))}{!day.inMonth && `/${day.date.slice(5, 7)}`}{day.timing === "today" && " · vandaag"}</span>
-                  {day.check && <span className="inline-flex items-center gap-0.5"><AlertTriangle className="size-3.5" aria-hidden />Nakijken</span>}
+                  {day.check && <span data-check className="inline-flex items-center gap-0.5"><AlertTriangle className="size-3.5" aria-hidden />Nakijken</span>}
+                  {dayAction?.(day)}
                 </p>
                 <DayFigures day={day} />
               </td>
@@ -72,7 +79,7 @@ export function ContractorGrid({ report }: { report: ContractorMonth }) {
 }
 
 /** Zelfde gegevens als dagkaarten, voor een smal scherm. */
-export function ContractorCards({ report }: { report: ContractorMonth }) {
+export function ContractorCards({ report, dayAction }: { report: ContractorMonth; dayAction?: DayAction | undefined }) {
   return (
     <div className="space-y-6">
       {report.weeks.map((week) => (
@@ -84,6 +91,7 @@ export function ContractorCards({ report }: { report: ContractorMonth }) {
                 <p className="mb-1 flex flex-wrap items-center justify-between gap-2 font-bold">
                   <span>{DAYS[i]} {dayShort(day.date).slice(0, 5)}{day.timing === "today" && " · vandaag"}{!day.inMonth && " · andere maand"}</span>
                   {day.check && <span className="inline-flex items-center gap-1"><AlertTriangle className="size-4" aria-hidden />Nakijken</span>}
+                  {dayAction?.(day)}
                 </p>
                 <DayFigures day={day} />
               </li>
@@ -99,7 +107,7 @@ export function ContractorTotals({ report }: { report: ContractorMonth }) {
   const t = report.totals, note = registeredNote(report);
   const items: [string, string, string?][] = [
     ["Effectief gewerkt", hoursMinutes(t.worked), "uren en minuten"], ["Effectief gewerkt", hoursDecimal(t.worked), "decimale uren"],
-    ...WORK_PARTS.map(([label, key]): [string, string, string] => [label, hoursMinutes(t[key]), hoursDecimal(t[key])]), ["Waarvan op een feestdag", hoursMinutes(t.holiday), hoursDecimal(t.holiday)],
+    ...WORK_PARTS.map(([label, key]): [string, string, string] => [`Tariefsoort ${label.toLowerCase()}`, hoursMinutes(t[key]), hoursDecimal(t[key])]), ["Waarvan op een feestdag", hoursMinutes(t.holiday), hoursDecimal(t.holiday)],
   ];
   return (
     <div>

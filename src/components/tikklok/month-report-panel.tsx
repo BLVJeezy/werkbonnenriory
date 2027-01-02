@@ -11,7 +11,8 @@ import { shiftMonth } from "@/lib/employee-portal";
 import { clockTime, dayShort, type ClockEntry, type CorrectionTarget, type ReportWarning } from "@/lib/tikklok/clock-checks";
 import { ABSENCE_LABEL, hoursBoth, hoursDecimal, hoursMinutes, monthTitle, reportLegend, WEEK_STATUS_LABEL, type MonthReport, type ReportDay, type ReportWeek, type WeekStatus } from "@/lib/tikklok/month-report";
 import { CONTRACTOR_LEGEND } from "@/lib/tikklok/contractor-month";
-import { ContractorCards, ContractorGrid, ContractorTotals, DAYS } from "./contractor-month";
+import { ContractorCards, ContractorGrid, ContractorTotals, DAYS, GRID_HEAD, type DayAction } from "./contractor-month";
+import { useDayEditing } from "./time-entry-dialog";
 import { getMonthReport } from "@/lib/tikklok/month-report.functions";
 
 const TONE: Record<WeekStatus, string> = {
@@ -75,7 +76,7 @@ function WeekFigures({ week }: { week: ReportWeek }) {
 const needsCheck = (report: MonthReport, day: ReportDay) => day.warningIds.some((id) => report.warnings.some((w) => w.id === id && w.level === "check"));
 
 /** Kalender van maandag tot zondag met het weektotaal; op het scherm en op papier dezelfde. */
-function MonthGrid({ report }: { report: MonthReport }) {
+function MonthGrid({ report, dayAction }: { report: MonthReport; dayAction?: DayAction | undefined }) {
   const weekly = report.mode === "weekly";
   return (
     <table className="w-full table-fixed border-collapse text-[11px] leading-snug">
@@ -88,9 +89,10 @@ function MonthGrid({ report }: { report: MonthReport }) {
               const check = needsCheck(report, day);
               return (
                 <td key={day.date} data-day={day.date} className={`border px-1.5 py-1 ${check ? "bg-warning/15 ring-2 ring-inset ring-warning" : day.inMonth ? "" : "bg-muted/60 text-muted-foreground"}`}>
-                  <p className="mb-0.5 flex items-center justify-between font-bold">
+                  <p className={GRID_HEAD(!!dayAction)}>
                     <span>{Number(day.date.slice(8))}{!day.inMonth && `/${day.date.slice(5, 7)}`}{day.timing === "today" && " · vandaag"}</span>
-                    {check && <span className="inline-flex items-center gap-0.5"><AlertTriangle className="size-3.5" aria-hidden />Nakijken</span>}
+                    {check && <span data-check className="inline-flex items-center gap-0.5"><AlertTriangle className="size-3.5" aria-hidden />Nakijken</span>}
+                    {dayAction?.(day)}
                   </p>
                   <DayFigures day={day} weekly={weekly} />
                 </td>
@@ -105,7 +107,7 @@ function MonthGrid({ report }: { report: MonthReport }) {
 }
 
 /** Zelfde gegevens als dagkaarten, voor een smal scherm. */
-function MonthCards({ report }: { report: MonthReport }) {
+function MonthCards({ report, dayAction }: { report: MonthReport; dayAction?: DayAction | undefined }) {
   return (
     <div className="space-y-6">
       {report.weeks.map((week) => (
@@ -119,6 +121,7 @@ function MonthCards({ report }: { report: MonthReport }) {
                   <p className="mb-1 flex flex-wrap items-center justify-between gap-2 font-bold">
                     <span>{DAYS[weekday(day.date)]} {dayShort(day.date).slice(0, 5)}{day.timing === "today" && " · vandaag"}{!day.inMonth && " · andere maand"}</span>
                     {check && <span className="inline-flex items-center gap-1"><AlertTriangle className="size-4" aria-hidden />Nakijken</span>}
+                    {dayAction?.(day)}
                   </p>
                   <DayFigures day={day} weekly={report.mode === "weekly"} />
                 </li>
@@ -241,6 +244,7 @@ export function MonthReportPanel({ employeeId, employees, month, onMonth, onEmpl
   const loaded = query.data, report = loaded?.report;
   const listed = report?.warnings.filter((w) => loaded?.kind === "employee" || !shownWarnings.includes(w.id)) ?? [];
   const index = employees.findIndex((e) => e.id === employeeId);
+  const { dayAction, dialog } = useDayEditing({ id: employeeId, name: employees[index]?.name ?? "" }, report?.entries ?? []);
   const step = (delta: number) => { const next = employees[index + delta]; if (next) onEmployee(next.id); };
   return (
     <Card className="p-4 sm:p-6" role="region" aria-label="Maandrooster">
@@ -266,11 +270,12 @@ export function MonthReportPanel({ employeeId, employees, month, onMonth, onEmpl
         <div className="space-y-5">
           {loaded.kind === "contractor" ? <ContractorTotals report={loaded.report} /> : <MonthTotals report={loaded.report} />}
           {listed.length > 0 && <div className={`rounded-lg border px-4 ${report.provisional ? "border-destructive" : ""}`}><WarningList warnings={listed} entries={report.entries} entryActions={(entry) => entryActions(entry, report.employee.name)} onGo={onGo} /></div>}
-          <div className="hidden overflow-x-auto lg:block"><div className={loaded.kind === "contractor" ? "min-w-[860px]" : "min-w-[960px]"}>{loaded.kind === "contractor" ? <ContractorGrid report={loaded.report} /> : <MonthGrid report={loaded.report} />}</div></div>
-          <div className="lg:hidden">{loaded.kind === "contractor" ? <ContractorCards report={loaded.report} /> : <MonthCards report={loaded.report} />}</div>
+          <div className="hidden overflow-x-auto lg:block"><div className={loaded.kind === "contractor" ? "min-w-[860px]" : "min-w-[960px]"}>{loaded.kind === "contractor" ? <ContractorGrid report={loaded.report} dayAction={dayAction} /> : <MonthGrid report={loaded.report} dayAction={dayAction} />}</div></div>
+          <div className="lg:hidden">{loaded.kind === "contractor" ? <ContractorCards report={loaded.report} dayAction={dayAction} /> : <MonthCards report={loaded.report} dayAction={dayAction} />}</div>
           <div className="space-y-1 text-xs text-muted-foreground">{legendOf(loaded).map((t) => <p key={t}>{t}</p>)}</div>
         </div>
       )}
+      {dialog}
       {printing && <PrintSheet loaded={printing} onDone={done} />}
     </Card>
   );

@@ -14,16 +14,12 @@ import {
   checkAdmin,
   listAdministrators,
   createAdministrator,
-  createManualTimeEntry,
-  updateTimeEntry,
-  deleteTimeEntry,
   getEmployeeDossier,
   saveEmployeeProfile,
   addEmployeeAbsence,
   addEmployeeNote,
   registerEmployeeDocument,
   listTimeEntryRequests,
-  reviewTimeEntryRequest,
   type TimeEntryRequestRow,
 } from "@/lib/tikklok/admin.functions";
 import { LeaveRequestsPanel, PendingLeaveCount } from "@/components/tikklok/leave-requests-panel";
@@ -85,6 +81,8 @@ import { getClockWarnings, getMonthReport } from "@/lib/tikklok/month-report.fun
 import { brusselsMidnight, shiftMonth } from "@/lib/employee-portal";
 import { addDays } from "@/lib/tikklok/overtime-rules";
 import { refreshHours } from "@/lib/tikklok/hours-queries";
+import { reviewHourRequest } from "@/lib/tikklok/clock-edit.functions";
+import { EntryActions, TimeEntryDialog } from "@/components/tikklok/time-entry-dialog";
 import { MigrationPanel } from '@/components/tikklok/migration-panel';
 import { CutoverPanel } from '@/components/tikklok/cutover-panel';
 import { DayReportPanel } from '@/components/tikklok/day-report-panel';
@@ -780,71 +778,26 @@ function LivePanel() {
 }
 
 function EndTimeButton({ row }: { row: LiveStatusRow }) {
-  const qc = useQueryClient();
   const fetchReport = useServerFn(getReport);
-  const doUpdate = useServerFn(updateTimeEntry);
-  const [open, setOpen] = useState(false);
   const [entry, setEntry] = useState<ReportRow | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [endTime, setEndTime] = useState("");
-
-  async function showDialog() {
-    if (!row.since) return;
-    setOpen(true);
-    setLoading(true);
-    setError("");
-    setEntry(null);
-    setEndTime(toLocalInput(new Date().toISOString()));
-    try {
+  const find = useMutation({
+    mutationFn: async () => {
+      if (!row.since) throw new Error("Geen open registratie gevonden");
       const entries = await fetchReport({ data: { from: row.since, to: new Date().toISOString() } });
       const current = entries.find(e => e.employee_id === row.employee_id && e.clock_out === null && e.clock_in === row.since);
       if (!current) throw new Error("Deze medewerker is inmiddels uitgetikt. Vernieuw het overzicht.");
-      setEntry(current);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Registratie ophalen mislukt");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  const saveM = useMutation({
-    mutationFn: async () => {
-      if (!entry || !endTime) throw new Error("Vul de eindtijd in");
-      return doUpdate({ data: { id: entry.entry_id, clock_in: entry.clock_in, clock_out: fromLocalInput(endTime) } });
+      return current;
     },
-    onSuccess: () => {
-      toast.success(`${row.employee_name} uitgetikt`);
-      setOpen(false);
-      refreshHours(qc);
-    },
-    onError: (e) => toast.error(e.message || "Uittikken mislukt"),
+    onSuccess: setEntry,
+    onError: (e) => toast.error(e.message || "Registratie ophalen mislukt"),
   });
-
   return (
-    <Dialog open={open} onOpenChange={value => { if (!saveM.isPending) setOpen(value); }}>
-      <Button variant="outline" size="sm" onClick={showDialog} aria-label={`Eindtijd ingeven voor ${row.employee_name}`}>
+    <>
+      <Button variant="outline" size="sm" disabled={find.isPending} onClick={() => find.mutate()} aria-label={`Eindtijd ingeven voor ${row.employee_name}`}>
         <LogOut className="h-4 w-4 mr-1" /> Eindtijd ingeven
       </Button>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Eindtijd ingeven — {row.employee_name}</DialogTitle></DialogHeader>
-        {loading ? <p className="text-sm text-muted-foreground">Registratie ophalen...</p> : error ? <p role="alert" className="text-sm text-destructive">{error}</p> : entry && (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">Ingetikt op {fmtDate(entry.clock_in)} om {fmtTime(entry.clock_in)}</p>
-            <div>
-              <Label htmlFor={`end-time-${row.employee_id}`}>Einddatum en eindtijd</Label>
-              <Input id={`end-time-${row.employee_id}`} type="datetime-local" value={endTime} onChange={e => setEndTime(e.target.value)} />
-            </div>
-          </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" disabled={saveM.isPending} onClick={() => setOpen(false)}>Annuleren</Button>
-          <Button disabled={loading || !entry || !endTime || saveM.isPending} onClick={() => saveM.mutate()}>
-            <LogOut className="h-4 w-4 mr-1" /> {saveM.isPending ? "Opslaan..." : "Uittikken en opslaan"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      {entry && <TimeEntryDialog task={{ action: "change", entry: { id: entry.entry_id, clock_in: entry.clock_in, clock_out: entry.clock_out }, suggestEnd: true }} person={{ id: row.employee_id, name: row.employee_name }} onClose={() => setEntry(null)} />}
+    </>
   );
 }
 
@@ -853,15 +806,11 @@ type MonthResult = Awaited<ReturnType<typeof getMonthReport>>;
 function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: string) => void }) {
   const qc = useQueryClient();
   const fetchReport = useServerFn(getReport);
-  const createManualEntry = useServerFn(createManualTimeEntry);
   const [from, setFrom] = useState(firstDayOfMonthISO);
   const [to, setTo] = useState(todayISO());
   const [grouping, setGrouping] = useState<"day" | "week" | "month" | "person">("person");
   const [employeeFilter, setEmployeeFilter] = useState<string>("all");
   const [manualOpen, setManualOpen] = useState(false);
-  const [manualEmployee, setManualEmployee] = useState("");
-  const [manualClockIn, setManualClockIn] = useState("");
-  const [manualClockOut, setManualClockOut] = useState("");
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const reportQ = useQuery({
@@ -909,30 +858,6 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
   const fetchMonth = useServerFn(getMonthReport);
 
   const grouped = useMemo(() => groupRows(rows, grouping), [rows, grouping]);
-
-  const manualM = useMutation({
-    mutationFn: () => createManualEntry({
-      data: {
-        employee_id: manualEmployee,
-        clock_in: fromLocalInput(manualClockIn),
-        clock_out: fromLocalInput(manualClockOut),
-      },
-    }),
-    onSuccess: () => {
-      const entryDate = manualClockIn.slice(0, 10);
-      const selectedEmployee = manualEmployee;
-      toast.success("Uren handmatig toegevoegd");
-      setManualOpen(false);
-      if (entryDate < from) setFrom(entryDate);
-      if (entryDate > to) setTo(entryDate);
-      setEmployeeFilter(selectedEmployee);
-      setManualEmployee("");
-      setManualClockIn("");
-      setManualClockOut("");
-      refreshHours(qc);
-    },
-    onError: (e: any) => toast.error(e?.message ?? "Uren toevoegen mislukt"),
-  });
 
   async function exportCSV() {
     let clockWarnings: Awaited<ReturnType<typeof warningsForExport>>;
@@ -1125,37 +1050,9 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
             <h2 className="text-lg font-semibold">Rapport</h2>
             <p className="text-sm text-muted-foreground">Bekijk, corrigeer of voeg gewerkte uren toe.</p>
           </div>
-          <Dialog open={manualOpen} onOpenChange={setManualOpen}>
-            <DialogTrigger asChild>
-              <Button disabled={employees.length === 0}><Plus className="mr-1 h-4 w-4" /> Uren toevoegen</Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader><DialogTitle>Uren handmatig toevoegen</DialogTitle></DialogHeader>
-              <div className="space-y-4">
-                <div>
-                  <Label htmlFor="manual-employee">Personeelslid</Label>
-                  <Select value={manualEmployee} onValueChange={setManualEmployee}>
-                    <SelectTrigger id="manual-employee"><SelectValue placeholder="Kies een personeelslid" /></SelectTrigger>
-                    <SelectContent>{employees.map((employee) => <SelectItem key={employee.id} value={employee.id}>{employee.name}</SelectItem>)}</SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label htmlFor="manual-start">Starttijd</Label>
-                  <Input id="manual-start" type="datetime-local" value={manualClockIn} onChange={(e) => setManualClockIn(e.target.value)} />
-                </div>
-                <div>
-                  <Label htmlFor="manual-end">Eindtijd</Label>
-                  <Input id="manual-end" type="datetime-local" value={manualClockOut} onChange={(e) => setManualClockOut(e.target.value)} />
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setManualOpen(false)}>Annuleren</Button>
-                <Button onClick={() => manualM.mutate()} disabled={manualM.isPending || !manualEmployee || !manualClockIn || !manualClockOut}>
-                  {manualM.isPending ? "Toevoegen..." : "Uren toevoegen"}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+          <Button disabled={employees.length === 0} onClick={() => setManualOpen(true)}><Plus className="mr-1 h-4 w-4" /> Vergeten te tikken<span className="hidden sm:inline">: uren toevoegen</span></Button>
+          {manualOpen && <TimeEntryDialog task={{ action: "add", day: todayISO() }} person={employeeFilter === "all" ? null : employees.find((e) => e.id === employeeFilter) ?? null} people={employees} onClose={() => setManualOpen(false)}
+            onSaved={(entryDate, person) => { if (entryDate < from) setFrom(entryDate); if (entryDate > to) setTo(entryDate); setEmployeeFilter(person.id); }} />}
         </div>
         <div className="flex flex-wrap items-end gap-4">
           <div>
@@ -1210,13 +1107,13 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
         <Card role="region" aria-label="Waarschuwingen registraties" className="border-2 border-destructive p-4 sm:p-6">
           <h3 className="font-semibold">Let op: {clockWarnings.length} {clockWarnings.length === 1 ? "registratie klopt" : "registraties kloppen"} niet</h3>
           <p className="text-sm text-muted-foreground">Er is niets automatisch aangepast. De uren en bedragen hieronder zijn de geregistreerde gegevens.</p>
-          <WarningList warnings={clockWarnings} entries={clockWarnings.flatMap((w) => w.entries)} entryActions={(entry, w) => <EntryActions row={{ entry_id: entry.id, clock_in: entry.clock_in, clock_out: entry.clock_out, employee_name: w.employeeName ?? "" }} onChanged={() => refreshHours(qc)} />} />
+          <WarningList warnings={clockWarnings} entries={clockWarnings.flatMap((w) => w.entries)} entryActions={(entry, w) => { const owner = clockWarnings.find((c) => c.entries.some((e) => e.id === entry.id)); return owner && <EntryActions entry={entry} person={{ id: owner.employeeId, name: w.employeeName ?? "" }} />; }} />
         </Card>
       )}
 
       {employeeFilter !== "all" && (
         <MonthReportPanel employeeId={employeeFilter} employees={employees} month={month} onMonth={showMonth} onEmployee={setEmployeeFilter} onGo={onGo} shownWarnings={clockWarnings.filter((w) => w.isContractor).map((w) => w.id)}
-          entryActions={(entry, name) => <EntryActions row={{ entry_id: entry.id, clock_in: entry.clock_in, clock_out: entry.clock_out, employee_name: name }} onChanged={() => refreshHours(qc)} />} />
+          entryActions={(entry, name) => <EntryActions entry={entry} person={{ id: employeeFilter, name }} />} />
       )}
 
       <Card className="p-6">
@@ -1302,7 +1199,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
                   <TableCell className="text-right font-mono">{r['split_special_hours'] ? fmtDuration(r.special_minutes) : "—"}</TableCell>
                   <TableCell className="text-right font-mono">{r['is_contractor'] ? fmtMoney(r.invoice_amount) : "—"}</TableCell>
                   <TableCell className="text-right">
-                    <EntryActions row={r} onChanged={() => refreshHours(qc)} />
+                    <EntryActions entry={{ id: r.entry_id, clock_in: r.clock_in, clock_out: r.clock_out }} person={{ id: r.employee_id, name: r.employee_name }} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -1310,109 +1207,6 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
           </Table>
         )}
       </Card>
-    </div>
-  );
-}
-
-function toLocalInput(iso: string | null) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-function fromLocalInput(v: string) {
-  return new Date(v).toISOString();
-}
-
-function EntryActions({ row, onChanged }: { row: Pick<ReportRow, "entry_id" | "employee_name" | "clock_in" | "clock_out">; onChanged: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [delOpen, setDelOpen] = useState(false);
-  const [clockIn, setClockIn] = useState(toLocalInput(row.clock_in));
-  const [clockOut, setClockOut] = useState(toLocalInput(row.clock_out));
-  const doUpdate = useServerFn(updateTimeEntry);
-  const doDelete = useServerFn(deleteTimeEntry);
-
-  const updateM = useMutation({
-    mutationFn: () =>
-      doUpdate({
-        data: {
-          id: row.entry_id,
-          clock_in: fromLocalInput(clockIn),
-          clock_out: clockOut ? fromLocalInput(clockOut) : null,
-        },
-      }),
-    onSuccess: () => {
-      toast.success("Registratie bijgewerkt");
-      setOpen(false);
-      onChanged();
-    },
-    onError: (e: any) => toast.error(e?.message ?? "Bijwerken mislukt"),
-  });
-
-  const deleteM = useMutation({
-    mutationFn: () => doDelete({ data: { id: row.entry_id } }),
-    onSuccess: () => {
-      toast.success("Registratie verwijderd");
-      setDelOpen(false);
-      onChanged();
-    },
-    onError: (e: any) => toast.error(e?.message ?? "Verwijderen mislukt"),
-  });
-
-  return (
-    <div className="flex justify-end gap-1">
-      <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (o) { setClockIn(toLocalInput(row.clock_in)); setClockOut(toLocalInput(row.clock_out)); } }}>
-        <DialogTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="Bewerken">
-            <Pencil className="h-4 w-4" />
-          </Button>
-        </DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Registratie bewerken — {row.employee_name}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div>
-              <Label htmlFor="ein">Inkloktijd</Label>
-              <Input id="ein" type="datetime-local" value={clockIn} onChange={(e) => setClockIn(e.target.value)} />
-            </div>
-            <div>
-              <Label htmlFor="eout">Uitkloktijd</Label>
-              <Input id="eout" type="datetime-local" value={clockOut} onChange={(e) => setClockOut(e.target.value)} />
-              <p className="text-xs text-muted-foreground mt-1">Leeg laten = nog bezig</p>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Annuleren</Button>
-            <Button onClick={() => updateM.mutate()} disabled={updateM.isPending || !clockIn}>
-              Opslaan
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={delOpen} onOpenChange={setDelOpen}>
-        <AlertDialogTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="Verwijderen">
-            <Trash2 className="h-4 w-4 text-destructive" />
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Registratie verwijderen?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {row.employee_name} — {fmtDate(row.clock_in)} {fmtTime(row.clock_in)}
-              {row.clock_out ? ` – ${fmtTime(row.clock_out)}` : ""}. Dit kan niet ongedaan gemaakt worden.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Annuleren</AlertDialogCancel>
-            <AlertDialogAction onClick={(e) => { e.preventDefault(); deleteM.mutate(); }} disabled={deleteM.isPending}>
-              Verwijderen
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
@@ -1474,9 +1268,11 @@ function formatDateTime(iso: string) {
 function RequestsPanel() {
   const qc = useQueryClient();
   const list = useServerFn(listTimeEntryRequests);
-  const review = useServerFn(reviewTimeEntryRequest);
+  const review = useServerFn(reviewHourRequest);
   const [filter, setFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
   const [reviewNote, setReviewNote] = useState<Record<string, string>>({});
+  // Raakt een aanvraag betaald loon of verrekende overuren, dan keurt de beheerder ze pas goed na deze uitleg.
+  const [confirm, setConfirm] = useState<{ id: string; texts: string[] } | null>(null);
 
   const reqQ = useQuery({
     queryKey: ["tikklok:timeEntryRequests", filter],
@@ -1485,8 +1281,10 @@ function RequestsPanel() {
 
   const reviewM = useMutation({
     mutationFn: (vars: { id: string; action: "approve" | "reject" }) =>
-      review({ data: { id: vars.id, action: vars.action, review_note: reviewNote[vars.id] ?? "" } }),
-    onSuccess: (_d, vars) => {
+      review({ data: { id: vars.id, approve: vars.action === "approve", note: reviewNote[vars.id] ?? "", confirmed: confirm?.id === vars.id } }),
+    onSuccess: (result, vars) => {
+      if (!result.ok) { setConfirm({ id: vars.id, texts: result.confirm }); return; }
+      setConfirm(null);
       toast.success(vars.action === "approve" ? "Aanvraag goedgekeurd" : "Aanvraag afgewezen");
       qc.invalidateQueries({ queryKey: ["tikklok:timeEntryRequests"] });
       refreshHours(qc);
@@ -1538,6 +1336,7 @@ function RequestsPanel() {
                       {formatDateTime(r.clock_in)} → {formatDateTime(r.clock_out)} ({hrs}u {rest}m)
                     </div>
                     <div className="text-xs text-muted-foreground mt-1">Ingediend {formatDateTime(r.created_at)}</div>
+                    {r.ends_open && <div className="text-sm mt-1">Vergeten uit te tikken: vult alleen het einduur van de open registratie in.</div>}
                     {r.note && <div className="text-sm mt-2">"{r.note}"</div>}
                     {r.status !== "pending" && r.review_note && (
                       <div className="text-xs italic mt-2">Reactie: {r.review_note}</div>
@@ -1554,9 +1353,10 @@ function RequestsPanel() {
                       value={reviewNote[r.id] ?? ""}
                       onChange={(e) => setReviewNote((n) => ({ ...n, [r.id]: e.target.value }))}
                     />
+                    {confirm?.id === r.id && <div role="alert" className="space-y-1 rounded-md border border-warning bg-warning/15 p-3 text-sm">{confirm.texts.map((t) => <p key={t}>{t}</p>)}</div>}
                     <div className="flex gap-2">
                       <Button size="sm" onClick={() => reviewM.mutate({ id: r.id, action: "approve" })} disabled={reviewM.isPending}>
-                        <Check className="h-4 w-4 mr-1" /> Goedkeuren
+                        <Check className="h-4 w-4 mr-1" /> {confirm?.id === r.id ? "Toch goedkeuren" : "Goedkeuren"}
                       </Button>
                       <Button size="sm" variant="destructive" onClick={() => reviewM.mutate({ id: r.id, action: "reject" })} disabled={reviewM.isPending}>
                         <X className="h-4 w-4 mr-1" /> Afwijzen

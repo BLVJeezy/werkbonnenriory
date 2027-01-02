@@ -42,6 +42,9 @@ export function MyHours() {
   // Waarschuwen mag voor iedereen; alleen bij vaste medewerkers telt dubbele tijd één keer. Onderaannemers houden hun bestaande telling.
   const clock = hours.data ? checkClock(hours.data, now) : null;
   const double = balance.data?.kind === "employee" ? (clock?.counted ?? []).reduce((n, c) => n + c.rawMinutes - c.minutes, 0) * 60_000 : 0;
+  // Een open registratie telt live door. Die tijd is voorlopig en staat apart; na 12 uur is het een vergeten uittik en telt ze niet.
+  const live = (summary?.days ?? []).flatMap((d) => d.entries).filter((e) => e.open), liveMs = live.reduce((n, e) => n + e.ms, 0);
+  const running = new Set(clock?.working.map((e) => e.id)), runningMs = live.filter((e) => running.has(e.id)).reduce((n, e) => n + e.ms, 0);
   const isCurrent = month === currentPortalMonth(new Date(now));
 
   return (
@@ -52,7 +55,8 @@ export function MyHours() {
         </Button>
         <div className="min-w-0 text-center">
           <p className="truncate font-bold capitalize">{monthLabel(month)}</p>
-          <p className="font-mono text-sm text-muted-foreground">{summary ? `Totaal ${formatWorked(summary.totalMs - double)}` : "…"}</p>
+          <p className="font-mono text-sm text-muted-foreground">{summary ? `Totaal ${formatWorked(summary.totalMs - liveMs - double)}` : "…"}</p>
+          {live.length > 0 && <p className="text-xs text-muted-foreground" data-testid="voorlopig">{runningMs > 0 ? `Alleen afgesloten uren. Loopt nog: ${formatWorked(runningMs)} (voorlopig)` : "Alleen afgesloten uren. Een vergeten uittik telt nog niet mee."}</p>}
         </div>
         <Button type="button" variant="outline" size="icon" className="size-11" aria-label="Volgende maand" disabled={isCurrent} onClick={() => setMonth((m) => shiftMonth(m, 1))}>
           <ChevronRight className="size-5" />
@@ -82,13 +86,13 @@ export function MyHours() {
             <li key={day.day} className="space-y-1 p-3">
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
                 <span className="truncate font-semibold capitalize">{dayLabel(day.day)}</span>
-                <span className="shrink-0 font-mono font-bold">{formatWorked(day.ms)}</span>
+                <span className="shrink-0 font-mono font-bold">{formatWorked(day.entries.reduce((n, e) => n + (e.open ? 0 : e.ms), 0))}</span>
               </div>
               <ul className="space-y-0.5 text-sm text-muted-foreground">
                 {day.entries.map((entry) => (
                   <li key={entry.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
-                    <span>{timeOf(entry.clock_in)} – {entry.clock_out ? timeOf(entry.clock_out) : <strong className="text-primary">loopt nog</strong>}</span>
-                    <span className="shrink-0 font-mono">{formatWorked(entry.ms)}</span>
+                    <span>{timeOf(entry.clock_in)} – {entry.clock_out ? timeOf(entry.clock_out) : <strong className="text-primary">{running.has(entry.id) ? "loopt nog" : "niet uitgetikt"}</strong>}</span>
+                    <span className="shrink-0 font-mono">{!entry.open ? formatWorked(entry.ms) : running.has(entry.id) ? `${formatWorked(entry.ms)} voorlopig` : "telt nog niet"}</span>
                   </li>
                 ))}
               </ul>

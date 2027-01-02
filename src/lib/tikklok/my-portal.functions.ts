@@ -89,6 +89,15 @@ export const getMyHourRequests = createServerFn({ method: "GET" })
     return loadHourRequests(me.db, me.employee.id);
   });
 
+/** Waar het uittikken nog ontbreekt; daarvoor kan alleen een einduur aangevraagd worden. */
+export const getMyOpenEntries = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])
+  .handler(async ({ context }) => {
+    const { loadOpenEntries, requirePerson } = await import("./dossier.server");
+    const me = await requirePerson(context);
+    return loadOpenEntries(me.db, me.employee.id);
+  });
+
 export const requestMyHours = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])
   .inputValidator((d: unknown) => hourRequestSchema.parse(d))

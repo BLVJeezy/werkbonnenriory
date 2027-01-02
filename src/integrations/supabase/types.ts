@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
+    PostgrestVersion: "16.7"
   }
   public: {
     Tables: {
@@ -7883,6 +7883,114 @@ export type Database = {
           },
         ]
       }
+      tk_time_entry_changes: {
+        Row: {
+          action: string
+          actor: string
+          after_row: Json | null
+          before_row: Json | null
+          created_at: string
+          effects: NonNullable<Json>
+          employee_id: string
+          entry_id: string
+          id: string
+          reason: string
+          request_id: string | null
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor: string
+          after_row?: Json | null
+          before_row?: Json | null
+          created_at?: string
+          effects?: NonNullable<Json>
+          employee_id: string
+          entry_id: string
+          id?: string
+          reason: string
+          request_id?: string | null
+          tenant_id: string
+        }
+        Update: {
+          action?: string
+          actor?: string
+          after_row?: Json | null
+          before_row?: Json | null
+          created_at?: string
+          effects?: NonNullable<Json>
+          employee_id?: string
+          entry_id?: string
+          id?: string
+          reason?: string
+          request_id?: string | null
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_time_entry_changes_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tk_time_entry_request_targets: {
+        Row: {
+          created_at: string
+          employee_id: string
+          entry_id: string | null
+          request_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          employee_id: string
+          entry_id?: string | null
+          request_id: string
+          tenant_id: string
+        }
+        Update: {
+          created_at?: string
+          employee_id?: string
+          entry_id?: string | null
+          request_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_time_entry_request_targets_employee_id_fkey"
+            columns: ["employee_id"]
+            isOneToOne: false
+            referencedRelation: "tk_employees"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_time_entry_request_targets_entry_id_fkey"
+            columns: ["entry_id"]
+            isOneToOne: false
+            referencedRelation: "tk_time_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_time_entry_request_targets_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: true
+            referencedRelation: "tk_time_entry_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tk_time_entry_request_targets_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tk_time_entry_requests: {
         Row: {
           approved_entry_id: string | null
@@ -9486,6 +9594,21 @@ export type Database = {
         Returns: string
       }
       tech_reopen_work_order: { Args: { _id: string }; Returns: undefined }
+      tk_admin_time_entry: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_confirmed?: boolean
+          p_employee: string
+          p_entry: string
+          p_expect_in: string
+          p_expect_out: string
+          p_in: string
+          p_out: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       tk_clock_allowed: { Args: { p_employee_id: string }; Returns: boolean }
       tk_clock_employee: {
         Args: { p_action: string; p_employee_id: string }
@@ -9511,6 +9634,7 @@ export type Database = {
       }
       tk_cutover_check: { Args: { t: string }; Returns: Json }
       tk_cutover_preflight: { Args: Record<PropertyKey, never>; Returns: Json }
+      tk_entry_until: { Args: { p_in: string; p_out: string }; Returns: string }
       tk_import_actor_guard: { Args: { p_actor: string }; Returns: string }
       tk_import_apply: {
         Args: {
@@ -9742,6 +9866,16 @@ export type Database = {
         }
         Returns: Json
       }
+      tk_review_time_entry_request: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_confirmed?: boolean
+          p_id: string
+          p_note: string
+        }
+        Returns: Json
+      }
       tk_send_employee_incident: {
         Args: { p_admin: string; p_id: string }
         Returns: string
@@ -9780,6 +9914,46 @@ export type Database = {
           p_note: string
           p_start: string
           p_type: string
+        }
+        Returns: Json
+      }
+      tk_submit_time_entry_request: {
+        Args: {
+          p_employee: string
+          p_entry?: string
+          p_id: string
+          p_in: string
+          p_note: string
+          p_out: string
+        }
+        Returns: Json
+      }
+      tk_time_entry_check: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_employee: string
+          p_entry: string
+          p_expect_in: string
+          p_expect_out: string
+          p_in: string
+          p_out: string
+        }
+        Returns: Json
+      }
+      tk_time_entry_write: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_confirmed: boolean
+          p_employee: string
+          p_entry: string
+          p_expect_in: string
+          p_expect_out: string
+          p_in: string
+          p_out: string
+          p_reason: string
+          p_request: string
         }
         Returns: Json
       }

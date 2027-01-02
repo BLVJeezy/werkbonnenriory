@@ -5,6 +5,8 @@ import { daysBetween } from "./clock-checks";
 import { LEAVE_LABEL, leaveError, provisionalReasons } from "./leave";
 import { overtimeFor, staffOfSession } from "./leave.server";
 import { staffAgenda } from "./notice-rules";
+import { calendarHolidays } from "./paid-holidays";
+import { loadHolidayParameters } from "./pending-schema.server";
 import { loadNoticeInput } from "./notices.server";
 
 type Session = { supabase: unknown; userId: string };
@@ -69,7 +71,7 @@ export async function withdrawLeave(db: any, employeeId: string, id: string) {
   return { ok: true as const };
 }
 
-export type AgendaItem = { id: string; date: string; kind: "task" | "event" | "birthday" | "absence"; title: string; time: string | null; body: string; status: string | null; taskId: string | null; details: { label: string; value: string }[] };
+export type AgendaItem = { id: string; date: string; kind: "holiday" | "task" | "event" | "birthday" | "absence"; title: string; time: string | null; body: string; status: string | null; taskId: string | null; details: { label: string; value: string }[] };
 
 /** Alleen wat een medewerker op een taak nodig heeft; geen prijzen, telefoon, mail of btw-gegevens. */
 const TASK_FIELDS = "id, number, customer_name, description, status, quote_pending, not_needed, scheduled_date, scheduled_from, scheduled_until, use_site_address, street, house_number, postal_code, city, site_street, site_house_number, site_postal_code, site_city, urgent, first_customer";
@@ -79,16 +81,18 @@ export async function loadMyAgenda(context: Session, from: string, to: string): 
   if (!me) return { kind: "none" as const };
   if (me.contractor) return { kind: "contractor" as const };
   const { db, employee } = me;
-  const [tasks, input, absences, requests] = await Promise.all([
+  const [tasks, input, absences, requests, parameters] = await Promise.all([
     // De taken lopen over de eigen rechten van de aangemelde medewerker: dezelfde lijst als Mijn taken.
     fetchAll<any>((a, b) => (context.supabase as any).rpc("crew_work_orders").select(TASK_FIELDS).gte("scheduled_date", from).lte("scheduled_date", to).order("scheduled_date").order("id").range(a, b)).catch(() => { throw new Error("Je taken konden niet geladen worden"); }),
     loadNoticeInput(db, employee.id),
     db.from("tk_employee_absences").select("id, absence_type, starts_on, ends_on").eq("employee_id", employee.id).eq("status", "approved").lte("starts_on", to).gte("ends_on", from).order("starts_on").order("id"),
     requestsOf(db, employee.id),
+    loadHolidayParameters(db, employee.id),
   ]);
   if (absences.error) throw new Error("Je afwezigheden konden niet geladen worden");
   const days = daysBetween(from, to), within = (a: string, b: string) => days.filter((d) => d >= a && d <= b);
   const items: AgendaItem[] = [
+    ...calendarHolidays(from, to, parameters).map((h): AgendaItem => ({ id: `holiday:${h.kind}:${h.date}`, date: h.date, kind: "holiday", title: h.kind === "holiday" ? h.name : `Vervangingsdag ${h.name}`, time: null, body: h.text, status: h.kind === "holiday" ? null : "Vervangingsdag", taskId: null, details: [] })),
     ...(absences.data as any[]).flatMap((a) => within(a.starts_on, a.ends_on).map((date): AgendaItem => ({ id: `absence:${a.id}:${date}`, date, kind: "absence", title: LEAVE_LABEL[a.absence_type] ?? "Afwezig", time: null, body: "", status: "Goedgekeurd", taskId: null, details: [] }))),
     ...requests.filter((r) => r.status === "pending").flatMap((r) => within(r.startsOn, r.endsOn).map((date): AgendaItem => ({ id: `request:${r.id}:${date}`, date, kind: "absence", title: r.type === "sick" ? "Ziek gemeld" : `${LEAVE_LABEL[r.type] ?? "Afwezigheid"} aangevraagd`, time: null, body: "", status: "In behandeling", taskId: null, details: [] }))),
     ...taskListRows(tasks).map((t): AgendaItem => {

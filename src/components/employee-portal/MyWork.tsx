@@ -99,6 +99,7 @@ export function MyWork() {
           </Button>
         )}
         {button.reason && <p role="note" className="text-sm text-muted-foreground">{button.reason}</p>}
+        <Link to="/mijn-uren" className="inline-flex min-h-9 items-center text-sm font-semibold underline">Vergeten te tikken?</Link>
         {button.action && clock.endsOn && <p className="text-xs text-muted-foreground">Tikken met je eigen login kan {endDayText(clock.endsOn).replace("tot je het intrekt", "")}.</p>}
       </section>
 

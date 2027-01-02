@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Verzonnen gegevens: de serverfuncties en de rol worden hier nagebootst, er is geen echte login of database.
 const api = vi.hoisted(() => ({
   getMyWork: vi.fn(), clockMyself: vi.fn(), getMyHoursWindow: vi.fn(), getMyContractorMonth: vi.fn(), getMyFiles: vi.fn(), getMyDocumentUrl: vi.fn(), getMyContractText: vi.fn(),
-  balance: { kind: "contractor" } as unknown, dossier: { kind: "contractor", calculations: { disclaimer: "", rows: [] } } as unknown, hourRequests: [] as unknown[], requestMyHours: vi.fn(), signMyOwnContract: vi.fn(),
+  balance: { kind: "contractor" } as unknown, dossier: { kind: "contractor", calculations: { disclaimer: "", rows: [] } } as unknown, hourRequests: [] as unknown[], openEntries: [] as unknown[], requestMyHours: vi.fn(), signMyOwnContract: vi.fn(),
   sections: { personal: true, tasks: true, marketing: false },
   crews: { activeCrewId: "c1" as string | null, allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] },
 }));
 vi.mock("@/lib/employee-portal.functions", () => api);
-vi.mock("@/lib/tikklok/my-portal.functions", () => ({ getMyBalance: () => Promise.resolve(api.balance), getMyContractorMonth: api.getMyContractorMonth, getMyAgenda: vi.fn(), requestMyLeave: vi.fn(), withdrawMyLeave: vi.fn(), uploadMySickNote: vi.fn(), reportMySickDays: vi.fn(), getMyHourRequests: () => Promise.resolve(api.hourRequests), requestMyHours: api.requestMyHours, getMyDossier: () => Promise.resolve(api.dossier), uploadMyOwnDocument: vi.fn(), signMyOwnContract: api.signMyOwnContract }));
+vi.mock("@/lib/tikklok/my-portal.functions", () => ({ getMyBalance: () => Promise.resolve(api.balance), getMyContractorMonth: api.getMyContractorMonth, getMyAgenda: vi.fn(), getMyOpenEntries: () => Promise.resolve(api.openEntries), requestMyLeave: vi.fn(), withdrawMyLeave: vi.fn(), uploadMySickNote: vi.fn(), reportMySickDays: vi.fn(), getMyHourRequests: () => Promise.resolve(api.hourRequests), requestMyHours: api.requestMyHours, getMyDossier: () => Promise.resolve(api.dossier), uploadMyOwnDocument: vi.fn(), signMyOwnContract: api.signMyOwnContract }));
 vi.mock("@/lib/payroll/payroll.functions", () => ({ getMyPayslips: vi.fn().mockResolvedValue({ ready: true, payslips: [] }), getMyPayslipUrl: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
@@ -214,5 +214,28 @@ describe("zonder tikklokcode vanuit Mijn werk", () => {
     expect(screen.getByText("Het einde valt op de volgende dag.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Aanvraag versturen" }));
     await waitFor(() => expect(api.requestMyHours).toHaveBeenCalledWith({ data: { id: expect.any(String), day: "2026-12-31", start: "23:55", end: "00:20", note: "" } }));
+  });
+  it("vraagt voor een vergeten uittik alleen het einduur, met het echte beginuur", async () => {
+    api.openEntries = [{ id: DOC, clockIn: "2027-01-04T07:00:10Z" }];
+    api.requestMyHours.mockResolvedValue({ stored: true, overlaps: false });
+    wrap(<MyHours />);
+    fireEvent.click(await screen.findByRole("button", { name: /Vergeten uit te tikken: ingetikt op 4 januari 2027 om 08:00/ }));
+    expect(screen.queryByLabelText("Start")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Einde"), { target: { value: "16:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aanvraag versturen" }));
+    await waitFor(() => expect(api.requestMyHours).toHaveBeenCalledWith({ data: { id: expect.any(String), day: "2027-01-04", start: "08:00", end: "16:30", note: "", entryId: DOC } }));
+    api.openEntries = [];
+  });
+  it("houdt afgesloten uren en een lopende registratie uit elkaar", async () => {
+    const now = Date.now(), at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+    api.getMyHoursWindow.mockResolvedValue([{ id: "1", clock_in: at(6), clock_out: at(4) }, { id: "2", clock_in: at(1.5), clock_out: null }]);
+    wrap(<MyHours />);
+    expect(await screen.findByText("Totaal 2 u 00")).toBeInTheDocument();
+    expect(screen.getByTestId("voorlopig")).toHaveTextContent("Loopt nog: 1 u 30 (voorlopig)");
+    cleanup();
+    api.getMyHoursWindow.mockResolvedValue([{ id: "2", clock_in: at(20), clock_out: null }]);
+    wrap(<MyHours />);
+    expect(await screen.findByText("Totaal 0 min")).toBeInTheDocument();
+    expect(screen.getByTestId("voorlopig")).toHaveTextContent("vergeten uittik telt nog niet mee");
   });
 });

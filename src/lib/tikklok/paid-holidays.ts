@@ -37,6 +37,21 @@ export function belgianHolidays(year: number) {
     { date: fixed("11-11"), name: "Wapenstilstand" }, { date: fixed("12-25"), name: "Kerstmis" },
   ].sort((a, b) => a.date.localeCompare(b.date));
 }
+export type CalendarHoliday = { date: string; kind: "holiday" | "replacement"; name: string; text: string };
+/**
+ * De tien wettelijke feestdagen op hun echte datum, ook in het weekend, met daarnaast alleen de vervangingsdagen die in het
+ * dossier ingevuld zijn. Enkel voor weergave: er wordt nooit een vervangingsdag afgeleid en niets aan loon of verlof gewijzigd.
+ */
+export function calendarHolidays(from: string, to: string, params: { holidayDate?: string; replacementDate?: string | null }[] = []): CalendarHoliday[] {
+  const short = (d: string) => d.split("-").reverse().join("/");
+  const days: CalendarHoliday[] = [];
+  for (let year = Number(from.slice(0, 4)); year <= Number(to.slice(0, 4)); year++) for (const { date, name } of belgianHolidays(year)) {
+    const moved = params.find((p) => p?.holidayDate === date && p.replacementDate && p.replacementDate !== date)?.replacementDate;
+    days.push({ date, kind: "holiday", name, text: `Feestdag: ${name}${moved ? ` (vervangen door ${short(moved)})` : ""}` });
+    if (moved) days.push({ date: moved, kind: "replacement", name, text: `Vervangingsdag voor ${name} (${short(date)})` });
+  }
+  return days.filter((d) => d.date >= from && d.date <= to).sort((a, b) => a.date.localeCompare(b.date));
+}
 /** Dates on which no work is expected because of a paid public holiday. */
 export function paidHolidayDates(params: { holidayDate?: string; replacementDate?: string | null }[]) {
   const replaced = new Map<string, string>();

@@ -2,6 +2,7 @@
 import { fetchAll } from "@/lib/fetch-all";
 import { leaveError } from "./leave";
 import { readUpload, staffOfSession, storePrivately } from "./leave.server";
+import { clockEditError } from "./clock-edit";
 import type { HourRequestInput, OwnDocumentInput, SignContractInput } from "./dossier";
 
 type Session = { supabase: unknown; userId: string };
@@ -23,26 +24,18 @@ export async function loadHourRequests(db: any, employeeId: string): Promise<Hou
   return rows.map((r) => ({ id: r.id, clockIn: r.clock_in, clockOut: r.clock_out, note: r.note, status: r.status, reply: r.review_note, createdAt: r.created_at }));
 }
 
+/** Eigen registraties waarvan het uittikken ontbreekt. */
+export async function loadOpenEntries(db: any, employeeId: string): Promise<{ id: string; clockIn: string }[]> {
+  const { data, error } = await db.from("tk_time_entries").select("id, clock_in").eq("employee_id", employeeId).is("clock_out", null).order("clock_in").order("id");
+  if (error) throw new Error("Je open registraties konden niet geladen worden");
+  return (data as any[]).map((r) => ({ id: r.id, clockIn: r.clock_in }));
+}
+
 /** Dient uren in ter goedkeuring; de klok en de bestaande registraties blijven zoals ze zijn tot de beheerder beslist. */
-export async function submitHourRequest(me: Person, input: HourRequestInput, now = Date.now()) {
-  if (Date.parse(input.clockOut) > now) throw new Error("Je kunt alleen uren aanvragen die al voorbij zijn");
-  if (me.profile?.employment_start_date && input.day < me.profile.employment_start_date) throw leaveError({ message: "TKL_BEFORE_START" }, "");
-  const table = () => me.db.from("tk_time_entry_requests");
-  const same = (r: any) => r.employee_id === me.employee.id && Date.parse(r.clock_in) === Date.parse(input.clockIn) && Date.parse(r.clock_out) === Date.parse(input.clockOut);
-  const waiting = await table().select("id, employee_id, clock_in, clock_out").eq("employee_id", me.employee.id).eq("status", "pending").lt("clock_in", input.clockOut).gt("clock_out", input.clockIn);
-  const entries = await me.db.from("tk_time_entries").select("id").eq("employee_id", me.employee.id).lt("clock_in", input.clockOut).or(`clock_out.is.null,clock_out.gt.${input.clockIn}`).limit(1);
-  if (waiting.error || entries.error) throw new Error("Aanvraag versturen mislukt");
-  const overlaps = entries.data.length > 0;
-  if (waiting.data.some(same)) return { stored: false, overlaps };
-  if (waiting.data.length) throw new Error("Voor deze uren loopt al een aanvraag");
-  const { error } = await table().insert({ id: input.id, employee_id: me.employee.id, clock_in: input.clockIn, clock_out: input.clockOut, note: input.note, status: "pending" });
-  if (error) {
-    // Hetzelfde formulier opnieuw na een weggevallen antwoord is geen tweede aanvraag.
-    const known = error.code === "23505" ? await table().select("employee_id, clock_in, clock_out").eq("id", input.id).eq("employee_id", me.employee.id).maybeSingle() : null;
-    if (!known?.data || !same(known.data)) throw new Error("Aanvraag versturen mislukt");
-    return { stored: false, overlaps };
-  }
-  return { stored: true, overlaps };
+export async function submitHourRequest(me: Person, input: HourRequestInput): Promise<{ stored: boolean; overlaps: boolean }> {
+  const { data, error } = await me.db.rpc("tk_submit_time_entry_request", { p_id: input.id, p_employee: me.employee.id, p_in: input.clockIn, p_out: input.clockOut, p_note: input.note, p_entry: input.entryId ?? null });
+  if (error) throw clockEditError(error, "Aanvraag versturen mislukt");
+  return data;
 }
 
 // ---- Dossier ----

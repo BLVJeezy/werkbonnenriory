@@ -8,6 +8,7 @@ export const portalKeys = {
   hours: (from: string, to: string) => ["employee-portal", "hours", from, to] as const,
   files: ["employee-portal", "files"] as const,
   hourRequests: ["employee-portal", "hour-requests"] as const,
+  openEntries: ["employee-portal", "open-entries"] as const,
   dossier: ["employee-portal", "dossier"] as const,
   balance: ["employee-portal", "balance"] as const,
   contractorMonth: (month: string) => ["employee-portal", "contractor-month", month] as const,

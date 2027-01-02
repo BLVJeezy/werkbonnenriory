@@ -1,6 +1,7 @@
 # Maandrooster onderaannemers (gevraagd 2 jan 2027)
 
 - [x] In de draft: maandkalender met effectief gewerkte uren (uren en minuten + decimaal), dag/avond-nacht/weekend/feestdag, in beheer, afdruk, PDF, maandmail en eigen login; getest met verzonnen gegevens en gelijk aan de bestaande telling van alle echte maanden.
+- [x] In de draft: uren aanpassen en toevoegen in de maandkalender (reden, gevolgen vooraf, logboek), vergeten te tikken aanvragen en goedkeuren, tien feestdagen en ingevulde vervangingsdagen in de kalenders; getest met verzonnen gegevens, alle echte maandtotalen gelijk gebleven.
 - [ ] Uren tussen middernacht en 6u op een weekdag tellen volgens de bestaande indeling als daguren — wacht op de eigenaar of dat zo blijft.
 - [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar.
 

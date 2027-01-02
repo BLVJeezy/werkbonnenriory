@@ -30,11 +30,11 @@ describe("maandrooster van een onderaannemer", () => {
     expect(r.totals).toMatchObject({ worked: 1260, day: 240, evening: 300, weekend: 720, holiday: 0 });
     closes(r);
   });
-  it("toont een gewerkte feestdag als onderdeel van het totaal en een vrije feestdag niet", () => {
+  it("toont een gewerkte feestdag als onderdeel van het totaal en een vrije feestdag zonder uren", () => {
     const r = build("2026-12", [shift("2026-12-25", "16:00", "20:00")]);
-    expect(day(r, "2026-12-25")).toMatchObject({ worked: 240, day: 120, evening: 120, holiday: 240, holidayName: "Kerstmis" });
+    expect(day(r, "2026-12-25")).toMatchObject({ worked: 240, day: 120, evening: 120, holiday: 240, holidays: ["Feestdag: Kerstmis"] });
     expect(r.totals).toMatchObject({ worked: 240, holiday: 240 });
-    expect(day(r, "2027-01-01")).toMatchObject({ worked: 0, holidayName: null });
+    expect(day(r, "2027-01-01")).toMatchObject({ worked: 0, holiday: 0, holidays: ["Feestdag: Nieuwjaar"] });
     closes(r);
   });
   it("verdeelt werk over middernacht, het weekend en de maandgrens over de juiste dagen", () => {

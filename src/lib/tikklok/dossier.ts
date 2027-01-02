@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { brusselsInstant } from "@/lib/employee-portal";
+import { daySchema as day, foldSchema, resolveSpan, timeSchema as time } from "./clock-edit";
 import { validateDrawnSignature } from "./contract-signature-rules";
 import { MAX_SICK_NOTE_BYTES } from "./leave";
 
@@ -7,8 +7,6 @@ import { MAX_SICK_NOTE_BYTES } from "./leave";
 export const OWN_DOCUMENT_TYPES: Record<string, string> = { id_card: "Identiteitskaart", passport: "Paspoort", drivers_license: "Rijbewijs", diploma: "Diploma", medical: "Medisch attest", other: "Andere" };
 export const DOCUMENT_LABEL: Record<string, string> = { ...OWN_DOCUMENT_TYPES, contract: "Contract", sick_note: "Ziektebriefje", certificate: "Attest", evaluation: "Evaluatie", identity: "Identiteit" };
 
-const day = z.string().refine((s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T12:00:00Z`)) && new Date(`${s}T12:00:00Z`).toISOString().slice(0, 10) === s, "Ongeldige datum");
-const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Vul een geldig uur in");
 
 export const ownDocumentSchema = z.object({
   id: z.string().uuid(), documentType: z.string().refine((t) => t in OWN_DOCUMENT_TYPES, "Kies een soort document"),
@@ -28,15 +26,12 @@ export const signContractSchema = z.object({
 });
 export type SignContractInput = z.output<typeof signContractSchema>;
 
-const addDay = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-/** Een einduur dat niet na het startuur ligt, is de volgende dag. */
-export const endsNextDay = (start: string, end: string) => end <= start;
-export const hourRequestSchema = z.object({ id: z.string().uuid(), day, start: time, end: time, note: z.string().trim().max(500).default("") }).transform((v, ctx) => {
-  if (v.start === v.end) { ctx.addIssue({ code: "custom", message: "Het start- en einduur zijn gelijk" }); return z.NEVER; }
-  try {
-    const clockIn = brusselsInstant(v.day, v.start), clockOut = brusselsInstant(endsNextDay(v.start, v.end) ? addDay(v.day) : v.day, v.end);
-    if (clockOut <= clockIn) throw new Error("Het einduur ligt niet na het startuur");
-    return { id: v.id, day: v.day, clockIn, clockOut, note: v.note || null };
-  } catch (e) { ctx.addIssue({ code: "custom", message: e instanceof Error ? e.message : "Ongeldig uur" }); return z.NEVER; }
+export const hourRequestSchema = z.object({
+  id: z.string().uuid(), day, start: time, end: time, note: z.string().trim().max(500).default(""), startFold: foldSchema, endFold: foldSchema,
+  /** Een eigen registratie die nog open staat: alleen het einduur wordt aangevraagd, het begin blijft zoals getikt. */
+  entryId: z.string().uuid().optional(),
+}).transform((v, ctx) => {
+  try { return { id: v.id, day: v.day, ...resolveSpan(v), note: v.note || null, ...(v.entryId ? { entryId: v.entryId } : {}) }; }
+  catch (e) { ctx.addIssue({ code: "custom", message: e instanceof Error ? e.message : "Ongeldig uur" }); return z.NEVER; }
 });
 export type HourRequestInput = z.output<typeof hourRequestSchema>;

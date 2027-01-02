@@ -1,5 +1,5 @@
 import { brusselsMidnight } from "@/lib/employee-portal";
-import { checkClock, SUSPECT_CODES, type ReportWarning } from "@/lib/tikklok/clock-checks";
+import { checkClock, SUSPECT_CODES, type ClockEntry, type ReportWarning } from "@/lib/tikklok/clock-checks";
 import { loadClockEntries, loadHourRecords } from "@/lib/tikklok/clock-entries.server";
 import { hourFacts, type HourRecords } from "@/lib/tikklok/hour-facts";
 import { assertReliable, overtimeLedger, weekLedger } from "@/lib/tikklok/overtime-weeks";
@@ -239,6 +239,8 @@ export async function buildOvertime(
   storedCalculation: OvertimeMode = "weekly",
   allWeeks = false,
   loaded?: HourRecords,
+  /** Alleen voor een voorbeeld: rekent met deze registraties zonder iets te bewaren. */
+  adjust?: (entries: ClockEntry[]) => ClockEntry[],
 ): Promise<OvertimeSummary> {
   const now = new Date();
   const currentWeek = weekStartKey(now.toISOString());
@@ -256,7 +258,8 @@ export async function buildOvertime(
   const calculationMode = balanceMode(storedCalculation, { home, contractor });
   // Werknemers: opbouw en afboekingen over dezelfde periode, vanaf de startdatum. Onderaannemers houden de bestaande berekening.
   const firstDay = contractor ? (startDate && startDate > windowStart ? startDate : windowStart) : startDate ?? HISTORY_START;
-  const [records, entries] = await Promise.all([loaded ?? loadHourRecords(supabaseAdmin, employeeId), loadClockEntries(supabaseAdmin, employeeId, brusselsMidnight(firstDay))]);
+  const [records, stored] = await Promise.all([loaded ?? loadHourRecords(supabaseAdmin, employeeId), loadClockEntries(supabaseAdmin, employeeId, brusselsMidnight(firstDay))]);
+  const entries = adjust ? adjust(stored) : stored;
   const expectedMinutes = weeklyHours != null ? Math.round(weeklyHours * 60) : null;
   const currentRegime = toRegime(weeklyHours, dailySchedule);
   const usesPersonalSchedule = currentRegime.personal;

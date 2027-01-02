@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { Briefcase, Cake, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, HeartPulse } from "lucide-react";
+import { Briefcase, Cake, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, HeartPulse, PartyPopper } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { currentPortalMonth, shiftMonth } from "@/lib/employee-portal";
@@ -18,6 +18,7 @@ import { PortalNotice, PortalShell, portalKeys, usePortalNow } from "./shared";
 
 const WEEKDAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
 const KIND: Record<AgendaItem["kind"], { icon: typeof Cake; dot: string; label: string }> = {
+  holiday: { icon: PartyPopper, dot: "bg-destructive", label: "Feestdag" },
   task: { icon: Briefcase, dot: "bg-primary", label: "Taak" }, event: { icon: CalendarDays, dot: "bg-foreground", label: "Agenda" },
   birthday: { icon: Cake, dot: "bg-success", label: "Verjaardag" }, absence: { icon: CalendarOff, dot: "bg-muted-foreground", label: "Afwezigheid" },
 };
@@ -83,7 +84,7 @@ export function MyCalendar() {
             const mine = on(day), chosen = !!range && day >= range.from && day <= range.to;
             return (
               <div key={day} data-day={day} className={`min-w-0 border-b border-r p-0.5 [&:nth-child(7n)]:border-r-0 sm:min-h-24 ${chosen ? "bg-primary/15" : day.startsWith(month) ? "" : "bg-muted/50 text-muted-foreground"}`}>
-                <button type="button" aria-pressed={chosen} aria-label={`${longDay(day)}${mine.length ? `, ${mine.length} ${mine.length === 1 ? "item" : "items"}` : ""}`} onClick={() => pick(day)} className="flex min-h-12 w-full flex-col items-center gap-1 rounded-md pt-1 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:min-h-8 sm:items-start sm:px-1">
+                <button type="button" aria-pressed={chosen} aria-label={`${longDay(day)}${mine.filter((i) => i.kind === "holiday").map((i) => `, ${i.title}`).join("")}${mine.length ? `, ${mine.length} ${mine.length === 1 ? "item" : "items"}` : ""}`} onClick={() => pick(day)} className="flex min-h-12 w-full flex-col items-center gap-1 rounded-md pt-1 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:min-h-8 sm:items-start sm:px-1">
                   <span className={`flex size-7 items-center justify-center rounded-full ${day === today ? "bg-primary font-bold text-primary-foreground" : ""}`}>{Number(day.slice(8))}</span>
                   <span className="flex h-1.5 gap-0.5 sm:hidden" aria-hidden>{[...new Set(mine.map((i) => i.kind))].map((k) => <span key={k} className={`size-1.5 rounded-full ${KIND[k].dot}`} />)}</span>
                 </button>
@@ -96,6 +97,10 @@ export function MyCalendar() {
           })}
         </div>
       </div>
+
+      {items.some((i) => i.kind === "holiday" && i.date.startsWith(month)) && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="feestdagen"><PartyPopper className="size-4 shrink-0" aria-hidden />{items.filter((i) => i.kind === "holiday" && i.date.startsWith(month)).map((i) => <span key={i.id}><strong>{i.title}</strong> {longDay(i.date)}</span>)}</p>
+      )}
 
       <section aria-label="Gekozen dagen" className="space-y-3 rounded-lg border bg-card p-4">
         <h2 className="font-bold">{range ? rangeText(range) : `Vandaag, ${longDay(today)}`}</h2>
