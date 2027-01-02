@@ -3,8 +3,8 @@
  *
  *  - Geen te werken uren, overuren, tekort, afwezigheid of recht op feestdagen: die gelden niet voor een onderaannemer.
  *  - Een dag toont de tijd van die kalenderdag (gesplitst op middernacht, Belgische tijd). Dubbele tijd telt één keer.
- *  - De soort uren komt uit `splitWorkedMinutes`, dezelfde indeling als het uittreksel en het bedrag: elke minuut zit in precies
- *    één van dag, avond/nacht of weekend. Een feestdag is enkel een "waarvan" en komt nooit bij het totaal.
+ *  - De soort uren komt uit `splitContractorMinutes`, dezelfde indeling als het uittreksel en het bedrag: elke minuut zit in precies
+ *    één van dag, nacht of weekend. Een feestdag is enkel een "waarvan" en komt nooit bij het totaal.
  *  - Tarieven en te factureren bedragen blijven op de telling per registratie staan (`registered`); een verschil wordt uitgelegd.
  */
 import { brusselsMidnight } from "@/lib/employee-portal";
@@ -12,9 +12,9 @@ import { checkClock, daysBetween, type ClockEntry, type ReportWarning } from "./
 import { hoursDecimal, hoursMinutes, isoWeekOf, monthGrid } from "./month-report";
 import { addDays, brusselsDay } from "./overtime-rules";
 import { belgianHolidays, calendarHolidays } from "./paid-holidays";
-import { splitWorkedMinutes } from "./special-hours";
+import { CONTRACTOR_NIGHT_SINCE, splitContractorMinutes } from "./special-hours";
 
-/** Minuten. `worked` = `day` + `evening` + `weekend`; `holiday` zit daar al in. */
+/** Minuten; `evening` zijn de nachturen op weekdagen. `worked` = `day` + `evening` + `weekend`; `holiday` zit daar al in. */
 export type WorkSplit = { worked: number; day: number; evening: number; weekend: number; holiday: number };
 export type ContractorDay = WorkSplit & {
   date: string;
@@ -41,7 +41,7 @@ export type ContractorMonth = {
   entries: ClockEntry[];
 };
 
-export const WORK_PARTS = [["Daguren", "day"], ["Avond/nacht", "evening"], ["Weekend", "weekend"]] as const satisfies readonly (readonly [string, keyof WorkSplit])[];
+export const WORK_PARTS = [["Daguren", "day"], ["Nachturen", "evening"], ["Weekend", "weekend"]] as const satisfies readonly (readonly [string, keyof WorkSplit])[];
 /** "7u30 · 7,50 u": eerst uren en minuten, dan decimale uren. */
 export const clockAndDecimal = (minutes: number) => `${hoursMinutes(minutes)} · ${hoursDecimal(minutes)}`;
 
@@ -69,7 +69,7 @@ export function buildContractorMonth(input: { now: string; month: string; employ
       if (!started && inMonth) registered.carriedIn += minutes;
       if (!within(day, gridStart, gridEnd)) continue;
       const from = Math.max(entry.from, Date.parse(brusselsMidnight(day))), to = Math.min(end, Date.parse(brusselsMidnight(addDays(day, 1))));
-      const split = splitWorkedMinutes(new Date(from).toISOString(), new Date(to).toISOString());
+      const split = splitContractorMinutes(new Date(from).toISOString(), new Date(to).toISOString());
       // De stukken per dag zijn al op hele minuten verdeeld; valt alles in één soort, dan krijgt die soort het hele stuk.
       const special = split.dayMinutes ? Math.min(minutes, split.specialMinutes ?? 0) : minutes;
       const weekend = [0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay());
@@ -79,7 +79,7 @@ export function buildContractorMonth(input: { now: string; month: string; employ
     if (!started) continue;
     registered.worked += entry.rawMinutes;
     registered.double += entry.rawMinutes - entry.minutes;
-    registered.special += splitWorkedMinutes(source.clock_in, source.clock_out).specialMinutes ?? 0;
+    registered.special += splitContractorMinutes(source.clock_in, source.clock_out).specialMinutes ?? 0;
   }
 
   const warnings = clock.warnings.filter((w) => !w.days.length || w.days.some((d) => within(d, gridStart, gridEnd)));
@@ -114,15 +114,17 @@ export function registeredNote({ totals, registered: r }: ContractorMonth): stri
     r.carriedOut ? `${hoursMinutes(r.carriedOut)} na het einde van de maand telt daar nog mee` : "",
     r.carriedIn ? `${hoursMinutes(r.carriedIn)} uit een registratie van de vorige maand telt daar niet mee` : "",
   ].filter(Boolean);
-  return `De telling per registratie geeft voor deze maand ${clockAndDecimal(r.worked)}, waarvan ${clockAndDecimal(r.special)} na 18u of in het weekend. ${causes.length ? `Verschil met dit rooster: ${causes.join("; ")}.` : "Het verschil komt door afronding op hele minuten."} Tarieven en te factureren bedragen blijven op die telling gebaseerd.`;
+  return `De telling per registratie geeft voor deze maand ${clockAndDecimal(r.worked)}, waarvan ${clockAndDecimal(r.special)} nacht- of weekenduren. ${causes.length ? `Verschil met dit rooster: ${causes.join("; ")}.` : "Het verschil komt door afronding op hele minuten."} Tarieven en te factureren bedragen blijven op die telling gebaseerd.`;
 }
 
-/** Uitleg bij de cijfers; dezelfde tekst op scherm, afdruk en PDF. */
-export const CONTRACTOR_LEGEND = [
+/** Uitleg bij de cijfers; dezelfde tekst op scherm, afdruk en PDF. De grens van de nachturen hangt af van de maand. */
+export const contractorLegend = (month: string): string[] => [
   "Notatie: 7u30 is uren en minuten (7 uur en 30 minuten). 7,50 u is dezelfde tijd in decimale uren. Totalen zijn opgeteld in minuten, niet uit afgeronde decimalen.",
-  "Effectief gewerkt = daguren + avond/nacht + weekend. Elke minuut zit in precies één van die drie. Uren op een feestdag zitten daar al in en komen er niet bovenop.",
-  "Daguren, avond/nacht en weekend zijn de bestaande tariefsoorten voor de facturatie, geen aanduiding van het moment op de klok. Daguren: maandag tot vrijdag van 0u tot 18u, dus ook werk tussen middernacht en 6u. Avond/nacht: maandag tot vrijdag van 18u tot middernacht. Weekend: heel zaterdag en zondag. Avond/nacht en weekend samen zijn “Na 18u/weekend” in het uittreksel.",
-  "Er is geen apart begin- en einduur voor nachtwerk vastgelegd. Daarom toont dit rooster geen afzonderlijk aantal nachturen.",
+  "Effectief gewerkt = daguren + nachturen + weekend. Elke minuut zit in precies één van die drie. Uren op een feestdag zitten daar al in en komen er niet bovenop.",
+  month < CONTRACTOR_NIGHT_SINCE.slice(0, 7)
+    ? "Tariefsoorten voor de facturatie. Daguren: maandag tot vrijdag van 0u tot 18u. Nachturen: maandag tot vrijdag van 18u tot middernacht. Weekend: heel zaterdag en zondag. Nachturen en weekend samen zijn “Nacht/weekend” in het uittreksel."
+    : "Tariefsoorten voor de facturatie. Daguren: maandag tot vrijdag van 6u tot 18u. Nachturen: maandag tot vrijdag van 18u tot 6u. Weekend: heel zaterdag en zondag, ook ’s nachts. Nachturen en weekend samen zijn “Nacht/weekend” in het uittreksel, aan hetzelfde tarief.",
+  "Werk op een weekdag tussen middernacht en 6u telt als nachturen vanaf 2 januari 2027. Werk van vóór die datum blijft daguren en wordt niet herrekend.",
   "Feestdagen zijn de tien wettelijke Belgische feestdagen op hun echte datum, ter informatie. Een vervangingsdag staat er alleen als ze ingevuld is. Een feestdag zonder werk levert hier geen uren op.",
   "Werk over middernacht staat per kalenderdag, in Belgische tijd. Overlappende tijd telt in dit rooster één keer. Een registratie zonder eindtijd telt nog niet mee.",
 ];

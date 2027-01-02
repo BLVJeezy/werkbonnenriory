@@ -85,6 +85,11 @@ describe("saldo en overlapping", () => {
     await expect(call(getMonthReport, { employeeId: C1, month: "2027-02" }, "ploeg")).rejects.toThrow();
     const warnings = await call(getClockWarnings, { from: "2027-02-01T00:00:00Z", to: "2027-02-28T23:00:00Z" });
     expect(warnings).toMatchObject([{ code: "overlap", isContractor: true, employeeName: "Test Onderaannemer" }]);
+    // Dinsdag 23u tot woensdag 7u: 7 nachturen aan het bestaande tarief en 1 daguur, in het bedrag én in het rooster.
+    seed({ tk_time_entries: [{ ...entry("2027-02-02T22:00:00Z", "2027-02-03T06:00:00Z", C1), employees }] });
+    expect(await call(getReport, { from: "2027-02-01T00:00:00Z", to: "2027-02-28T23:00:00Z" })).toMatchObject([{ day_minutes: 60, special_minutes: 420, counted_special_minutes: 420, invoice_amount: 470 }]);
+    expect(await call(getMonthReport, { employeeId: C1, month: "2027-02" })).toMatchObject({ report: { totals: { worked: 480, day: 60, evening: 420 }, registered: { special: 420 } } });
+    seed({ tk_time_entries: two.map((e) => ({ ...e, employees })) });
     const o = await buildOvertime(db, C1, 40, null, EIGHT, "weekly", true);
     expect([o.totalWorkedMinutes, o.suspect]).toEqual([660, []]);
   });
@@ -94,6 +99,9 @@ describe("saldo en overlapping", () => {
     const rows = await call(getReport, { from: "2027-02-01T00:00:00Z", to: "2027-02-28T23:00:00Z" });
     const sum = (key: string) => rows.reduce((t: number, r: any) => t + r[key], 0);
     expect([sum("minutes"), sum("counted_minutes"), sum("counted_day_minutes") + sum("counted_special_minutes")]).toEqual([43 * 60, 41 * 60, 41 * 60]);
+    // Een werknemer houdt de grens van 18u: uren na middernacht op een weekdag blijven daguren.
+    seed({ tk_time_entries: [{ ...entry("2027-02-02T22:00:00Z", "2027-02-03T06:00:00Z", P1), employees }] });
+    expect(await call(getReport, { from: "2027-02-01T00:00:00Z", to: "2027-02-28T23:00:00Z" })).toMatchObject([{ day_minutes: 420, special_minutes: 60, invoice_amount: null }]);
   });
 });
 

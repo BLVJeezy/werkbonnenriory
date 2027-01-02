@@ -15,7 +15,7 @@ import {
   type PayrollStatus,
   statusLabel,
 } from "@/lib/tikklok/payroll-engine";
-import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
+import { splitContractorMinutes } from "@/lib/tikklok/special-hours";
 import { crossesBoundary, DAY_BOUNDARY, NO_PAID_NEIGHBOURS, payrollMonthOf, payrollWindow, periodHours, type PaidNeighbours, type PeriodHours } from "@/lib/tikklok/payroll-hours";
 import { brusselsMidnight } from "@/lib/employee-portal";
 import { addDays, scheduleByDay, storedMode, toRegime, weekStartOf, type HoursHistoryRow } from "@/lib/tikklok/overtime-rules";
@@ -189,12 +189,12 @@ export const savePayrollProfile = createServerFn({ method: "POST" })
 
 // ---------- Runs (calculation) ----------
 
-/** Onderaannemers: de bestaande telling, ongewijzigd (volledige registratie in de UTC-maand van het intikken, ruwe duur). */
+/** Onderaannemers: de bestaande telling, ongewijzigd (volledige registratie in de UTC-maand van het intikken, ruwe duur); alleen nachturen volgen de regel voor onderaannemers. */
 function contractorHours(entries: ClockEntry[], fromISO: string): PeriodHours {
   let total = 0, day = 0, special = 0;
   const days = new Set<string>();
   for (const row of entries.filter((e) => Date.parse(e.clock_in) >= Date.parse(fromISO))) {
-    const split = splitWorkedMinutes(row.clock_in, row.clock_out);
+    const split = splitContractorMinutes(row.clock_in, row.clock_out);
     total += split.totalMinutes ?? 0;
     if ((split.totalMinutes ?? 0) > 0) days.add(new Date(row.clock_in).toLocaleDateString("en-CA", { timeZone: "Europe/Brussels" }));
     day += split.dayMinutes ?? 0;

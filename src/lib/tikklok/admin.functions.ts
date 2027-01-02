@@ -12,7 +12,7 @@ import { compare, hash } from "bcryptjs";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { requireHomeTenant } from "@/lib/home-tenant.middleware";
 import type { Tables } from "@/integrations/supabase/types";
-import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
+import { splitContractorMinutes, splitWorkedMinutes } from "@/lib/tikklok/special-hours";
 import { recordHoursChange } from "@/lib/tikklok/hours-history";
 import { brusselsMidnight, shiftMonth } from "@/lib/employee-portal";
 import { addDays, balanceMode, storedMode } from "@/lib/tikklok/overtime-rules";
@@ -331,7 +331,7 @@ export const getReport = createServerFn({ method: "POST" })
       const profile = r.employees?.employee_profiles;
       const isContractor = Boolean(profile?.is_contractor);
       const splitEnabled = Boolean(profile?.split_special_hours) || isContractor;
-      const split = splitWorkedMinutes(r.clock_in, r.clock_out);
+      const split = (isContractor ? splitContractorMinutes : splitWorkedMinutes)(r.clock_in, r.clock_out);
       const dayRate = isContractor && profile?.day_hourly_rate != null ? Number(profile['day_hourly_rate']) : null;
       const specialRate = isContractor && profile?.special_hourly_rate != null ? Number(profile['special_hourly_rate']) : null;
       const invoiceAmount =

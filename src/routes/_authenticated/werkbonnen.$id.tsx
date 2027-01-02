@@ -29,6 +29,7 @@ import { bestekFromWorkOrder, quoteFromTask } from "@/lib/quotes.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { completeTask } from "@/lib/task-completion";
 import { werkbonNr } from "@/lib/werkbon-number";
+import { requestedOn } from "@/lib/requested-on";
 import { workOrderVatNumberPatch } from "@/lib/vat-number";
 import { AppointmentPanel } from '@/components/AppointmentPanel';
 import { removeWorkOrderPayment } from '@/lib/work-order-payment.functions';
@@ -260,6 +261,7 @@ function Detail() {
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl">{kind} {werkbonNr(wo.number)}</h1>
           <span className="rounded-md bg-accent px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-accent-foreground">{wo.status}</span>
+          {isAdmin && <span className="no-print text-sm text-muted-foreground">{requestedOn(wo)}</span>}
           {wo.first_customer && <FirstCustomerLabel />}
           {!locked && wo.reopened_at && <span className="rounded-md bg-destructive px-2.5 py-0.5 text-xs font-bold text-destructive-foreground">Heropend — opnieuw laten aftekenen</span>}
           <div className="no-print ml-auto flex flex-wrap gap-2">

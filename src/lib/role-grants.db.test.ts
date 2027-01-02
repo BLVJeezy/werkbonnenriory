@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PortalDb } from "@/test/employee-portal-db";
 import { createRoleGrantDb, ids, pids } from "@/test/role-grants-db";
+import { requestedOn } from "./requested-on";
 
 let p: PortalDb;
 let today: string;
@@ -229,7 +230,7 @@ describe("Planning — alleen bestaande taken verplaatsen", () => {
   it("toont de planning zonder prijzen, betalingen of contactgegevens", async () => {
     await grant(pids.empPlanner);
     const list = await tasks(pids.userPlanner);
-    expect(Object.keys(list[0]!).sort()).toEqual(["city", "customer_name", "description", "first_customer", "house_number", "id", "lock_reason", "number", "postal_code", "scheduled_date", "scheduled_from", "scheduled_until", "sort_order", "status", "street", "technician_id", "urgent"]);
+    expect(Object.keys(list[0]!).sort()).toEqual(["city", "created_at", "customer_name", "description", "first_customer", "house_number", "id", "lock_reason", "number", "postal_code", "received_at", "scheduled_date", "scheduled_from", "scheduled_until", "sort_order", "status", "street", "technician_id", "urgent"]);
     const byId = new Map(list.map((t) => [t["id"], t]));
     expect(byId.get(ids.woCrew1)).toMatchObject({ customer_name: "Klant één", street: "Teststraat", city: "Bilzen", lock_reason: null });
     expect(byId.get(pids.woNew)).toMatchObject({ lock_reason: null, technician_id: null });
@@ -238,6 +239,30 @@ describe("Planning — alleen bestaande taken verplaatsen", () => {
     for (const hidden of [ids.woCrew1Signed, pids.woNotNeeded, pids.woQuote]) expect(byId.has(hidden)).toBe(false);
     expect((await p.as<{ id: string }>(pids.userPlanner, "SELECT id FROM public.tk_planning_crews()")).map((c) => c.id).sort()).toEqual([ids.crew1, ids.crew2, ids.crewAccount].sort());
     await expect(p.as(pids.userPlanner, `SELECT * FROM public.tk_planning_tasks(${day(0)}, ${day(90)})`)).rejects.toThrow(/TKP_INVALID_WINDOW/);
+  });
+
+  it("toont de aanvraagdatum los van de geplande dag en verandert ze niet bij verplaatsen", async () => {
+    await p.server(`UPDATE public.work_orders SET created_at = '2026-12-10T09:00:00Z'`);
+    await p.server(`UPDATE public.work_orders SET received_at = '2026-12-04T23:30:00Z', source_message_id = 'mail-1' WHERE id = '${ids.woCrew1}'`);
+    await p.server(`UPDATE public.work_orders SET source_message_id = 'mail-2' WHERE id = '${ids.woCrew2}'`);
+    await grant(pids.empPlanner);
+    const labels = async () => new Map((await tasks(pids.userPlanner)).map((t) => [t["id"], requestedOn(JSON.parse(JSON.stringify(t)))]));
+    const before = await labels();
+    // 4 december 23:30 UTC is in België al 5 december; de aanmaakdatum van het inlezen telt niet.
+    expect(before.get(ids.woCrew1)).toBe("Aangevraagd op 05/12/2026");
+    expect(before.get(ids.woCrew2)).toBe("Aanvraagdatum onbekend");
+    expect(before.get(pids.woNew)).toBe("Aangemaakt op 10/12/2026");
+    await move(pids.userPlanner, ids.woCrew1, { scheduled_date: plus(6), technician_id: ids.crew2 });
+    await move(pids.userPlanner, pids.woNew, { scheduled_date: plus(6), technician_id: ids.crew2 });
+    expect(await labels()).toEqual(before);
+  });
+
+  it("toont en verplaatst nooit taken of ploegen van een ander bedrijf", async () => {
+    await grant(pids.empPlanner);
+    expect((await tasks(pids.userPlanner)).map((t) => t["id"])).not.toContain(pids.woOther);
+    expect((await p.as<{ id: string }>(pids.userPlanner, "SELECT id FROM public.tk_planning_crews()")).map((c) => c.id)).not.toContain(pids.crewOther);
+    await expect(move(pids.userPlanner, pids.woOther, { scheduled_date: plus(3) })).rejects.toThrow(/TKP_NOT_FOUND/);
+    await expect(move(pids.userPlanner, ids.woCrew1, { technician_id: pids.crewOther })).rejects.toThrow(/TKP_INVALID_CREW/);
   });
 
   it("geeft geen bredere rechtstreekse leestoegang tot taken", async () => {

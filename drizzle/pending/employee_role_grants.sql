@@ -238,7 +238,7 @@ BEGIN
   IF NOT public.tk_has_entitlement(auth.uid(), 'planning') THEN
     RAISE EXCEPTION 'TKP_NOT_ALLOWED' USING ERRCODE = '42501';
   END IF;
-  RETURN QUERY SELECT t.id, t.name, t.color FROM public.technicians t WHERE NOT t.external_planning ORDER BY t.name;
+  RETURN QUERY SELECT t.id, t.name, t.color FROM public.technicians t WHERE t.tenant_id = public.current_tenant_id() AND NOT t.external_planning ORDER BY t.name;
 END $$;
 REVOKE ALL ON FUNCTION public.tk_planning_crews() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.tk_planning_crews() TO authenticated, service_role;
@@ -260,7 +260,8 @@ GRANT EXECUTE ON FUNCTION public.tk_planning_lock_reason(public.work_orders) TO 
 CREATE FUNCTION public.tk_planning_tasks(p_from date, p_to date)
 RETURNS TABLE (id uuid, number integer, customer_name text, street text, house_number text, postal_code text, city text,
                description text, scheduled_date date, scheduled_from time, scheduled_until time, technician_id uuid,
-               status text, urgent boolean, first_customer boolean, sort_order integer, lock_reason text)
+               status text, urgent boolean, first_customer boolean, sort_order integer, lock_reason text,
+               received_at timestamptz, created_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   IF NOT public.tk_has_entitlement(auth.uid(), 'planning') THEN
@@ -273,9 +274,11 @@ BEGIN
       CASE WHEN w.use_site_address THEN w.site_postal_code ELSE w.postal_code END,
       CASE WHEN w.use_site_address THEN w.site_city ELSE w.city END,
       w.description, w.scheduled_date, w.scheduled_from, w.scheduled_until, w.technician_id,
-      w.status, w.urgent, w.first_customer, w.sort_order, public.tk_planning_lock_reason(w)
+      w.status, w.urgent, w.first_customer, w.sort_order, public.tk_planning_lock_reason(w),
+      -- Datum van de aanvraag. De aanmaakdatum alleen bij een taak die hier gemaakt is; bij een ingelezen mail zegt die niets.
+      w.received_at, CASE WHEN w.received_at IS NULL AND w.source_message_id IS NULL THEN w.created_at END
     FROM public.work_orders w
-    WHERE w.status NOT IN ('afgetekend', 'offerte') AND NOT w.not_needed AND NOT w.quote_pending AND NOT w.subcontract_auto
+    WHERE w.tenant_id = public.current_tenant_id() AND w.status NOT IN ('afgetekend', 'offerte') AND NOT w.not_needed AND NOT w.quote_pending AND NOT w.subcontract_auto
       AND (w.scheduled_date IS NULL OR w.scheduled_date BETWEEN p_from AND p_to)
     ORDER BY w.scheduled_date NULLS FIRST, w.sort_order, w.id;
 END $$;
@@ -298,7 +301,7 @@ BEGIN
   IF p_patch IS NULL OR jsonb_typeof(p_patch) <> 'object' OR p_patch = '{}'::jsonb OR EXISTS (
     SELECT 1 FROM jsonb_object_keys(p_patch) k WHERE NOT k = ANY (v_allowed)
   ) THEN RAISE EXCEPTION 'TKP_FIELD_NOT_ALLOWED' USING ERRCODE = '42501'; END IF;
-  SELECT * INTO v_old FROM public.work_orders WHERE id = p_work_order_id FOR UPDATE;
+  SELECT * INTO v_old FROM public.work_orders WHERE id = p_work_order_id AND tenant_id = public.current_tenant_id() FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'TKP_NOT_FOUND'; END IF;
   v_lock := public.tk_planning_lock_reason(v_old);
   IF v_lock IS NOT NULL THEN RAISE EXCEPTION 'TKP_LOCKED_%', upper(v_lock) USING ERRCODE = '42501'; END IF;
@@ -311,7 +314,7 @@ BEGIN
   IF v_date IS DISTINCT FROM v_old.scheduled_date AND v_date IS NOT NULL AND v_date < v_today THEN RAISE EXCEPTION 'TKP_DATE_PAST'; END IF;
   IF v_from IS NOT NULL AND v_until IS NOT NULL AND v_until <= v_from THEN RAISE EXCEPTION 'TKP_INVALID_TIME'; END IF;
   IF p_patch ? 'technician_id' THEN
-    IF v_crew IS NULL OR NOT EXISTS (SELECT 1 FROM public.technicians t WHERE t.id = v_crew AND NOT t.external_planning) THEN
+    IF v_crew IS NULL OR NOT EXISTS (SELECT 1 FROM public.technicians t WHERE t.id = v_crew AND t.tenant_id = public.current_tenant_id() AND NOT t.external_planning) THEN
       RAISE EXCEPTION 'TKP_INVALID_CREW';
     END IF;
   END IF;

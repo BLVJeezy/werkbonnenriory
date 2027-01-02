@@ -5,14 +5,28 @@ const BRUSSELS_PARTS = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 
-function isSpecialInstant(date: Date) {
+/**
+ * Beslissing van de eigenaar (2 januari 2027): bij onderaannemers telt ook maandag tot vrijdag van 0u tot 6u aan het
+ * bestaande nacht- en weekendtarief, voor tijd gewerkt vanaf deze dag. Wat vroeger gewerkt is, houdt de indeling van toen,
+ * ook wanneer het later verbeterd wordt. Werknemers houden altijd de grens van 18u.
+ */
+export const CONTRACTOR_NIGHT_SINCE = "2027-01-02";
+/** Belgische middernacht van die dag. */
+const CONTRACTOR_NIGHT_MS = Date.parse("2027-01-01T23:00:00Z");
+
+function isSpecialInstant(date: Date, contractor: boolean) {
   const parts = BRUSSELS_PARTS.formatToParts(date);
   const weekday = parts.find((part) => part.type === "weekday")?.value;
   const hour = Number(parts.find((part) => part.type === "hour")?.value ?? 0);
-  return weekday === "Sat" || weekday === "Sun" || hour >= 18;
+  return weekday === "Sat" || weekday === "Sun" || hour >= 18 || (contractor && hour < 6 && date.getTime() >= CONTRACTOR_NIGHT_MS);
 }
 
-export function splitWorkedMinutes(clockIn: string, clockOut: string | null) {
+/** Werknemers: weekdagen vanaf 18u en het hele weekend apart. */
+export const splitWorkedMinutes = (clockIn: string, clockOut: string | null) => split(clockIn, clockOut, false);
+/** Onderaannemers: hetzelfde, met sinds `CONTRACTOR_NIGHT_SINCE` ook weekdagen van 0u tot 6u. */
+export const splitContractorMinutes = (clockIn: string, clockOut: string | null) => split(clockIn, clockOut, true);
+
+function split(clockIn: string, clockOut: string | null, contractor: boolean) {
   if (!clockOut) return { totalMinutes: null, dayMinutes: null, specialMinutes: null };
   const start = new Date(clockIn).getTime();
   const end = new Date(clockOut).getTime();
@@ -25,7 +39,7 @@ export function splitWorkedMinutes(clockIn: string, clockOut: string | null) {
   for (let cursor = start; cursor < end; cursor += 60_000) {
     const segmentEnd = Math.min(cursor + 60_000, end);
     const midpoint = new Date(cursor + (segmentEnd - cursor) / 2);
-    if (isSpecialInstant(midpoint)) specialMilliseconds += segmentEnd - cursor;
+    if (isSpecialInstant(midpoint, contractor)) specialMilliseconds += segmentEnd - cursor;
   }
   const specialMinutes = Math.min(totalMinutes, Math.round(specialMilliseconds / 60_000));
   return { totalMinutes, dayMinutes: totalMinutes - specialMinutes, specialMinutes };

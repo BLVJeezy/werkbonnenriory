@@ -152,6 +152,8 @@ export type PlanningTask = {
   id: string; number: number | null; customer_name: string; street: string | null; house_number: string | null; postal_code: string | null; city: string | null;
   description: string | null; scheduled_date: string | null; scheduled_from: string | null; scheduled_until: string | null; technician_id: string | null;
   status: string; urgent: boolean; first_customer: boolean; sort_order: number; lock_reason: PlanningLock | null;
+  /** Ontvangst van de aanvraag; is die er niet, dan `created_at`, alleen bij een taak die hier aangemaakt is. */
+  received_at: string | null; created_at: string | null;
 };
 
 export const PLANNING_LOCK_LABEL: Record<PlanningLock, string> = {

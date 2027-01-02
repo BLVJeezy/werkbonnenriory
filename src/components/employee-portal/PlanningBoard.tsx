@@ -21,6 +21,7 @@ import {
   type PlanningTask,
 } from "@/lib/role-grants";
 import { getPlanningBoard, moveTaskInPlanning } from "@/lib/role-grants.functions";
+import { requestedOn } from "@/lib/requested-on";
 import { usePlanningUntil } from "@/lib/use-role";
 import { PortalNotice, PortalShell, errorText } from "./shared";
 
@@ -96,6 +97,7 @@ function DaySection({ title, empty, tasks, crewById, onMove }: { title: string; 
                 <div className="min-w-0">
                   <p className="break-words font-bold">{t.customer_name}{t.urgent && <span className="ml-2 rounded bg-destructive px-1.5 py-0.5 text-xs font-bold uppercase text-destructive-foreground">Dringend</span>}{t.first_customer && <span className="ml-2 rounded bg-primary px-1.5 py-0.5 text-xs font-bold uppercase text-primary-foreground">Eerste klant</span>}</p>
                   {place && <p className="break-words text-sm text-muted-foreground">{place}</p>}
+                  <p className="text-xs text-muted-foreground">{requestedOn(t)}</p>
                 </div>
                 <p className="shrink-0 text-right text-sm">
                   <span className="font-semibold">{crew?.name ?? (t.technician_id ? "Andere ploeg" : "Geen ploeg")}</span>

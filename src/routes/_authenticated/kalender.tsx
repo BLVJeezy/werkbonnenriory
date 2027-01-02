@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { deleteTask } from "@/lib/delete-task";
 import { werkbonNr } from "@/lib/werkbon-number";
+import { requestedOn } from "@/lib/requested-on";
 import { isFullyPlanned } from "@/lib/planning";
 import { VAT_RATES, euro, workOrderRevenue } from "@/lib/billing";
 import { crewStyle } from "@/lib/crew-color";
@@ -193,6 +194,7 @@ function Kalender() {
         <Link to="/werkbonnen/$id" params={{ id: w.id }} className="min-w-0 flex-1 truncate font-bold underline">{werkbonNr(w.number)} {w.customer_name}</Link>
       </div>
       <p className="break-words opacity-80">{[w.scheduled_from && `${w.scheduled_from.slice(0,5)}–${w.scheduled_until?.slice(0,5) ?? ""}`, destinationLines(w).join(", ") || "Geen adres", w.technicians?.name].filter(Boolean).join(" · ")}</p>
+      <p className="opacity-80">{requestedOn(w)}</p>
     </div>
   ) : (
     <div key={w.id} draggable onPointerDown={(e) => { e.currentTarget.draggable = !(e.target as HTMLElement).closest("input,select,button,a,textarea"); }} onDragStart={() => setDrag(w.id)} style={crewStyle(w.technicians?.color)} className={`relative min-w-0 cursor-grab rounded border bg-background p-3 text-sm ${horizontal ? "grid gap-x-5 gap-y-2 lg:grid-cols-[minmax(0,1fr)_20rem]" : ""} ${isUrgentOpen(w) ? URGENT_RING : ""} ${activeTimeEntry(w.time_entries) ? "task-running" : ""}`}>
@@ -205,6 +207,7 @@ function Kalender() {
         <Link to="/werkbonnen/$id" params={{ id: w.id }} className="flex-1 font-bold underline">{werkbonNr(w.number)} {w.customer_name}{w.project_name ? ` · ${w.project_name}` : ""}</Link>
         <Button type="button" size="icon" variant="ghost" title="Verwijderen" aria-label="Taak verwijderen" className="h-7 w-7 shrink-0" onClick={() => deleteTask(qc, w.id, `Taak ${werkbonNr(w.number)} (${w.customer_name})`)}><X /></Button>
       </div>
+      <p className="text-xs opacity-80">{requestedOn(w)}</p>
       <div className="mt-2 space-y-2">
         <div className="flex flex-wrap items-center gap-2"><CustomerInvite task={w} /></div>
         {showOnderwegSms(w.status) && <OnderwegSms compact workOrderId={w.id} />}

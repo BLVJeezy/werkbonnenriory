@@ -1,6 +1,6 @@
 import { rgb, type PDFDocument, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
 import { clockTime, dayShort, type ReportWarning } from "./clock-checks";
-import { clockAndDecimal, CONTRACTOR_LEGEND, registeredNote, WORK_PARTS, type ContractorDay, type ContractorMonth, type WorkSplit } from "./contractor-month";
+import { clockAndDecimal, contractorLegend, registeredNote, WORK_PARTS, type ContractorDay, type ContractorMonth, type WorkSplit } from "./contractor-month";
 import { ABSENCE_LABEL, hoursBoth, hoursDecimal, hoursMinutes, monthTitle, reportLegend, warningLine, WEEK_STATUS_LABEL, type MonthReport, type ReportDay, type ReportWeek, type WeekStatus } from "./month-report";
 
 type Fonts = { regular: PDFFont; bold: PDFFont };
@@ -141,7 +141,7 @@ export function addContractorPages(pdf: PDFDocument, fonts: Fonts, report: Contr
         ...(week.full.worked !== week.inMonth.worked ? [{ text: "Waarvan in deze maand", bold: true }, ...workRows(week.inMonth)] : []),
       ], fill: week.check ? FILL.check : soft, dim: false },
     ]),
-    notes: CONTRACTOR_LEGEND,
+    notes: contractorLegend(report.month),
   }, brand);
 }
 

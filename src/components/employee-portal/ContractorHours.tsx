@@ -5,7 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ContractorCards, ContractorTotals } from "@/components/tikklok/contractor-month";
 import { Button } from "@/components/ui/button";
-import { CONTRACTOR_LEGEND, type ContractorMonth } from "@/lib/tikklok/contractor-month";
+import { contractorLegend, type ContractorMonth } from "@/lib/tikklok/contractor-month";
 import { deliverFile } from "@/lib/tikklok/file-download";
 import { getMyContractorMonth } from "@/lib/tikklok/my-portal.functions";
 import { PortalNotice, portalKeys } from "./shared";
@@ -36,7 +36,7 @@ export function ContractorHours({ month }: { month: string }) {
       </div>
       <ContractorTotals report={report} />
       <ContractorCards report={report} />
-      <div className="space-y-1 text-xs text-muted-foreground">{CONTRACTOR_LEGEND.map((t) => <p key={t}>{t}</p>)}</div>
+      <div className="space-y-1 text-xs text-muted-foreground">{contractorLegend(report.month).map((t) => <p key={t}>{t}</p>)}</div>
     </section>
   );
 }

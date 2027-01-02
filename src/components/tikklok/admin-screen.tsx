@@ -654,7 +654,8 @@ function EmployeeDossierDialog({ employee }: { employee: Employee }) {
               <div className="flex items-center justify-between gap-4"><div><Label>Onderaannemer</Label><p className="text-xs text-muted-foreground">Bereken in de adminzone het bedrag dat deze persoon kan factureren.</p></div><Switch checked={Boolean(profile['is_contractor'])} onCheckedChange={(v) => setField("is_contractor", v)} /></div>
               {Boolean(profile['is_contractor']) && <div className="grid gap-3 sm:grid-cols-2">
                 <div><Label htmlFor={`day-rate-${employee.id}`}>Uurloon overdag (€)</Label><Input id={`day-rate-${employee.id}`} type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={String(profile['day_hourly_rate'] ?? "")} onChange={(e) => setField("day_hourly_rate", e.target.value)} /></div>
-                <div><Label htmlFor={`special-rate-${employee.id}`}>Uurloon na 18u/weekend (€)</Label><Input id={`special-rate-${employee.id}`} type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={String(profile['special_hourly_rate'] ?? "")} onChange={(e) => setField("special_hourly_rate", e.target.value)} /></div>
+                <div><Label htmlFor={`special-rate-${employee.id}`}>Uurloon nacht/weekend (€)</Label><Input id={`special-rate-${employee.id}`} type="number" min="0" max="10000" step="0.01" inputMode="decimal" value={String(profile['special_hourly_rate'] ?? "")} onChange={(e) => setField("special_hourly_rate", e.target.value)} /></div>
+                <p className="text-xs text-muted-foreground sm:col-span-2">{NIGHT_NOTE}</p>
               </div>}
             </div>
             <Button onClick={() => saveM.mutate()} disabled={saveM.isPending}>Dossier opslaan</Button>
@@ -862,7 +863,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
   async function exportCSV() {
     let clockWarnings: Awaited<ReturnType<typeof warningsForExport>>;
     try { clockWarnings = await warningsForExport(); } catch { toast.error("Exporteren mislukt: de controle van de registraties kon niet worden geladen"); return; }
-    const header = ["Naam", "Datum", "Inkloktijd", "Uitkloktijd", "Minuten", "Uren", "Daguren", "Na 18u/weekend", "Dagtarief", "Avond/weekendtarief", "Te factureren"];
+    const header = ["Naam", "Datum", "Inkloktijd", "Uitkloktijd", "Minuten", "Uren", "Daguren", "Nacht/weekend", "Dagtarief", "Nacht/weekendtarief", "Te factureren"];
     const lines = [header.join(",")];
     for (const r of rows) {
       lines.push(
@@ -979,7 +980,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
         page.drawText("Uit", { x: 305, y, size: 8, font: bold, color: dark });
         page.drawText("Duur", { x: 360, y, size: 8, font: bold, color: dark });
         page.drawText("Overdag", { x: 423, y, size: 8, font: bold, color: dark });
-        page.drawText("Na 18u/weekend", { x: 485, y, size: 8, font: bold, color: dark });
+        page.drawText("Nacht/weekend", { x: 485, y, size: 8, font: bold, color: dark });
         y -= 14;
         page.drawLine({ start: { x: 40, y: y + 5 }, end: { x: 555, y: y + 5 }, thickness: 0.6, color: border });
       };
@@ -995,12 +996,13 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
       page.drawText(`Registraties: ${rows.length}`, { x: 220, y, size: 10, font: regular, color: dark });
       if (hasSplit) {
         page.drawText(`Overdag: ${fmtDuration(dayMinutes)}`, { x: 340, y, size: 10, font: regular, color: dark });
-        page.drawText(`Na 18u/weekend: ${fmtDuration(specialMinutes)}`, { x: 40, y: y - 20, size: 10, font: regular, color: dark });
+        page.drawText(`Nacht/weekend: ${fmtDuration(specialMinutes)}`, { x: 40, y: y - 20, size: 10, font: regular, color: dark });
         y -= 20;
       }
       if (hasContractors) {
         page.drawText(safeText(`Te factureren: ${fmtMoney(invoiceTotal)}`), { x: 220, y: y - 20, size: 10, font: bold, color: orange });
         y -= 20;
+        for (const line of wrapPdf(regular, NIGHT_NOTE, 8, 515)) page.drawText(line, { x: 40, y: (y -= 14), size: 8, font: regular, color: muted });
       }
       if (employeeFilter !== "all" && !hasContractors && rows.length) {
         page.drawText("Per registratie op haar begindag; het maandrooster splitst op middernacht. Overlappende tijd telt een keer.", { x: 40, y: y - 14, size: 8, font: regular, color: muted });
@@ -1118,6 +1120,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
 
       <Card className="p-6">
         <h3 className="font-semibold mb-3">Samenvatting</h3>
+        {rows.some((r) => r.split_special_hours) && <p className="-mt-2 mb-3 text-sm text-muted-foreground">{NIGHT_NOTE}</p>}
         {employeeFilter !== "all" && rows.some((r) => !r.is_contractor) && <p className="-mt-2 mb-3 text-sm text-muted-foreground">Per registratie op haar begindag. Het maandrooster verdeelt een registratie over middernacht over beide dagen. Overlappende tijd telt één keer.</p>}
         {reportQ.isLoading ? (
           <p className="text-sm text-muted-foreground">Laden...</p>
@@ -1132,7 +1135,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
                   {grouping !== "person" && <TableHead>Personeelslid</TableHead>}
                   <TableHead className="text-right">Totale tijd</TableHead>
                   <TableHead className="text-right">Overdag</TableHead>
-                  <TableHead className="text-right">Na 18u/weekend</TableHead>
+                  <TableHead className="text-right">Nacht/weekend</TableHead>
                   <TableHead className="text-right">Te factureren</TableHead>
                   <TableHead className="text-right">Sessies</TableHead>
                 </TableRow>
@@ -1182,7 +1185,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
                 <TableHead>Uit</TableHead>
                 <TableHead className="text-right">Duur</TableHead>
                 <TableHead className="text-right">Overdag</TableHead>
-                <TableHead className="text-right">Na 18u/weekend</TableHead>
+                <TableHead className="text-right">Nacht/weekend</TableHead>
                 <TableHead className="text-right">Te factureren</TableHead>
                 <TableHead className="text-right">Acties</TableHead>
               </TableRow>
@@ -1210,6 +1213,9 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
     </div>
   );
 }
+
+/** Wat er in de kolom Nacht/weekend zit; werknemers houden de bestaande grens. */
+const NIGHT_NOTE = "Nacht/weekend: weekdagen vanaf 18u en het hele weekend. Bij onderaannemers ook weekdagen van 0u tot 6u, voor werk vanaf 2 januari 2027.";
 
 function csvEscape(s: string) {
   if (s.includes(",") || s.includes('"') || s.includes("\n")) {

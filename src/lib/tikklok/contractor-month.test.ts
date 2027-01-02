@@ -3,9 +3,9 @@ import { getDocumentProxy } from "unpdf";
 import { describe, expect, it } from "vitest";
 import { brusselsInstant } from "@/lib/employee-portal";
 import type { ClockEntry } from "./clock-checks";
-import { buildContractorMonth, clockAndDecimal, CONTRACTOR_LEGEND, registeredNote, type ContractorMonth } from "./contractor-month";
+import { buildContractorMonth, clockAndDecimal, contractorLegend, registeredNote, type ContractorMonth } from "./contractor-month";
 import { addContractorPages } from "./month-report-pdf";
-import { splitWorkedMinutes } from "./special-hours";
+import { splitContractorMinutes, splitWorkedMinutes } from "./special-hours";
 
 // Verzonnen onderaannemer; tijden zijn Belgische klokuren.
 let n = 0;
@@ -23,7 +23,7 @@ describe("maandrooster van een onderaannemer", () => {
     // Drie keer 20 minuten is 1,00 uur, niet 3 × 0,33.
     expect(clockAndDecimal(build("2027-02", [2, 3, 4].map((d) => shift(`2027-02-0${d}`, "08:00", "08:20"))).totals.worked)).toBe("1u00 · 1,00 u");
   });
-  it("splitst dag, avond en weekend volgens de bestaande grens van 18u, zonder iets dubbel te tellen", () => {
+  it("splitst dag, nacht en weekend, zonder iets dubbel te tellen", () => {
     const r = build("2027-02", [shift("2027-02-02", "14:00", "22:00"), shift("2027-02-06", "08:00", "20:00"), shift("2027-02-04", "18:00", "19:00")]);
     expect(day(r, "2027-02-02")).toMatchObject({ worked: 480, day: 240, evening: 240, weekend: 0 });
     expect(day(r, "2027-02-06")).toMatchObject({ worked: 720, day: 0, evening: 0, weekend: 720 });
@@ -44,8 +44,8 @@ describe("maandrooster van een onderaannemer", () => {
     expect(day(jan, "2027-01-29")).toMatchObject({ evening: 120, weekend: 0 });
     expect(day(jan, "2027-01-30")).toMatchObject({ evening: 0, weekend: 360 });
     expect(jan.totals).toMatchObject({ worked: 600, evening: 120, weekend: 480 });
-    // Na middernacht op maandag geldt volgens de bestaande indeling weer "dag".
-    expect(feb.totals).toMatchObject({ worked: 120, day: 120, evening: 0 });
+    // Maandag na middernacht is geen weekend meer, wel nacht.
+    expect(feb.totals).toMatchObject({ worked: 120, day: 0, evening: 120, weekend: 0 });
     expect(jan.weeks.at(-1)!.full.worked).toBe(600);
     expect(jan.registered).toMatchObject({ worked: 720, carriedOut: 120, carriedIn: 0 });
     expect(registeredNote(jan)).toContain("2u00 na het einde van de maand");
@@ -53,6 +53,28 @@ describe("maandrooster van een onderaannemer", () => {
     for (const r of [jan, feb]) { closes(r); expect(r.registered.worked).toBe(r.totals.worked - r.registered.carriedIn + r.registered.carriedOut + r.registered.double); }
     // Een gedeelde week toont de volledige week en apart het deel van de maand.
     expect(build("2026-12", [shift("2026-12-31", "08:00", "10:00"), shift("2027-01-02", "08:00", "09:00")]).weeks.at(-1)).toMatchObject({ partial: true, full: { worked: 180 }, inMonth: { worked: 120 } });
+  });
+  it("telt bij onderaannemers weekdagen van 0u tot 6u als nacht, vanaf 2 januari 2027", () => {
+    const parts = (from: string, a: string, b: string, to = from) => { const e = shift(from, a, b, to), s = splitContractorMinutes(e.clock_in, e.clock_out), old = splitWorkedMinutes(e.clock_in, e.clock_out); return [s.dayMinutes, s.specialMinutes, old.dayMinutes, old.specialMinutes]; };
+    // Ma 23u–di 7u: zes uur na middernacht erbij; de telling van werknemers blijft zoals ze was.
+    expect(parts("2027-01-04", "23:00", "07:00", "2027-01-05")).toEqual([60, 420, 420, 60]);
+    // Vrijdag op zaterdag en zondag op maandag: het weekend blijft weekend, maandag vanaf 0u is nacht.
+    expect(parts("2027-01-08", "23:00", "07:00", "2027-01-09")).toEqual([0, 480, 0, 480]);
+    expect(parts("2027-01-10", "23:00", "07:00", "2027-01-11")).toEqual([60, 420, 420, 60]);
+    expect([parts("2027-01-05", "05:59", "06:01"), parts("2027-01-05", "17:59", "18:01")]).toEqual([[1, 1, 2, 0], [1, 1, 1, 1]]);
+    // Vóór de beslissing: niets herrekend, ook niet op vrijdag 1 januari zelf.
+    expect([parts("2026-12-31", "23:00", "07:00", "2027-01-01"), parts("2026-12-14", "00:00", "08:00")]).toEqual([[420, 60, 420, 60], [480, 0, 480, 0]]);
+  });
+  it("toont de nacht per kalenderdag en een feestdag nooit dubbel", () => {
+    // Paasmaandag 29 maart 2027, daags na de overgang naar zomeruur: zondag 22u tot maandag 7u.
+    const r = build("2027-03", [shift("2027-03-28", "22:00", "07:00", "2027-03-29"), shift("2027-03-30", "23:00", "07:00", "2027-03-31")]);
+    expect(day(r, "2027-03-28")).toMatchObject({ worked: 120, weekend: 120, holiday: 0 });
+    expect(day(r, "2027-03-29")).toMatchObject({ worked: 420, day: 60, evening: 360, holiday: 420, holidays: ["Feestdag: Paasmaandag"] });
+    expect(day(r, "2027-03-31")).toMatchObject({ worked: 420, day: 60, evening: 360, holiday: 0 });
+    expect(r.totals).toMatchObject({ worked: 1020, day: 120, evening: 780, weekend: 120, holiday: 420 });
+    expect(r.registered).toMatchObject({ worked: 1020, special: 900 });
+    expect(registeredNote(r)).toBeNull();
+    closes(r);
   });
   it("volgt zomer- en winteruur", () => {
     const spring = build("2027-03", [shift("2027-03-27", "22:00", "06:00", "2027-03-28")]), autumn = build("2027-10", [shift("2027-10-30", "22:00", "06:00", "2027-10-31")], "2027-12-01T00:00:00Z");
@@ -78,12 +100,12 @@ describe("maandrooster van een onderaannemer", () => {
     // Wie nu aan het werk is, krijgt geen foutmelding en nog geen uren.
     expect(day(build("2027-02", [open], "2027-02-02T10:00:00Z"), "2027-02-02")).toMatchObject({ worked: 0, check: false, workingSince: open.clock_in });
   });
-  it("geeft zonder fouten en maandgrens exact de bestaande dag- en avond/weekenduren, ook met seconden", () => {
+  it("geeft zonder fouten en maandgrens exact de dag- en nacht/weekenduren van het uittreksel, ook met seconden", () => {
     const entries = Array.from({ length: 28 }, (_, i): ClockEntry => {
       const start = Date.parse(brusselsInstant(`2027-02-${String(i + 1).padStart(2, "0")}`, "07:00")) + i * 345_678;
       return { id: `s${i}`, clock_in: new Date(start).toISOString(), clock_out: new Date(start + 11 * 3_600_000 + i * 98_765).toISOString() };
     });
-    const r = build("2027-02", entries), old = entries.map((e) => splitWorkedMinutes(e.clock_in, e.clock_out));
+    const r = build("2027-02", entries), old = entries.map((e) => splitContractorMinutes(e.clock_in, e.clock_out));
     expect(r.totals.worked).toBe(old.reduce((t, s) => t + s.totalMinutes!, 0));
     expect(r.totals.evening + r.totals.weekend).toBe(old.reduce((t, s) => t + s.specialMinutes!, 0));
     expect(registeredNote(r)).toBeNull();
@@ -95,8 +117,8 @@ describe("maandrooster van een onderaannemer", () => {
     const doc = await getDocumentProxy(await pdf.save());
     let text = "";
     for (let p = 1; p <= doc.numPages; p++) text += (await (await doc.getPage(p)).getTextContent()).items.map((i) => ("str" in i ? i.str : "")).join(" ") + " ";
-    for (const part of ["11u30", "11,50 u", "Uren en minuten", "Decimale uren", "7u30 · 7,50 u", "Avond/nacht", "Weekend", "Feestdag: Kerstmis", "Niet uitgetikt"]) expect(text).toContain(part);
+    for (const part of ["11u30", "11,50 u", "Uren en minuten", "Decimale uren", "7u30 · 7,50 u", "Nachturen", "Weekend", "Feestdag: Kerstmis", "Niet uitgetikt"]) expect(text).toContain(part);
     expect(text).toMatch(/op feestdag\s+4u00 · 4,00 u/);
-    for (const source of [text, CONTRACTOR_LEGEND.join(" ")]) expect(source).not.toMatch(/te werken|overuren|te weinig|gedekt|verlof|contract/i);
+    for (const source of [text, contractorLegend("2026-12").join(" "), contractorLegend("2027-01").join(" ")]) expect(source).not.toMatch(/te werken|overuren|te weinig|gedekt|verlof|contract/i);
   });
 });

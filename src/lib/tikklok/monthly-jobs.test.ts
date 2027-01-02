@@ -56,6 +56,7 @@ it("stuurt het maandrooster met dezelfde cijfers naar dezelfde ontvangers, één
   const [grid, ...rest] = await text(sent[1].message.attachments[0].contentBytes);
   expect(rest).toEqual(await text(plain.bytes));
   expect(grid).toContain("8u00 · 8,00 u");
+  expect(grid).toContain("vanaf 2 januari 2027");
   expect(grid).not.toMatch(/te werken|overuren|te weinig|gedekt/i);
   // Nooit iets anders dan het verzendlogboek geschreven, en een tweede keer verstuurt niets.
   expect(new Set(db.writes.map((w) => w.table))).toEqual(new Set(["tk_monthly_report_jobs"]));

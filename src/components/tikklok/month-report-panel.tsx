@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { shiftMonth } from "@/lib/employee-portal";
 import { clockTime, dayShort, type ClockEntry, type CorrectionTarget, type ReportWarning } from "@/lib/tikklok/clock-checks";
 import { ABSENCE_LABEL, hoursBoth, hoursDecimal, hoursMinutes, monthTitle, reportLegend, WEEK_STATUS_LABEL, type MonthReport, type ReportDay, type ReportWeek, type WeekStatus } from "@/lib/tikklok/month-report";
-import { CONTRACTOR_LEGEND } from "@/lib/tikklok/contractor-month";
+import { contractorLegend } from "@/lib/tikklok/contractor-month";
 import { ContractorCards, ContractorGrid, ContractorTotals, DAYS, GRID_HEAD, type DayAction } from "./contractor-month";
 import { useDayEditing } from "./time-entry-dialog";
 import { getMonthReport } from "@/lib/tikklok/month-report.functions";
@@ -217,7 +217,7 @@ function PrintSheet({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) 
   );
 }
 
-const legendOf = (loaded: Loaded) => (loaded.kind === "contractor" ? CONTRACTOR_LEGEND : reportLegend(loaded.report));
+const legendOf = (loaded: Loaded) => (loaded.kind === "contractor" ? contractorLegend(loaded.report.month) : reportLegend(loaded.report));
 
 export const monthReportKey = (employeeId: string, month: string) => ["tikklok:monthReport", employeeId, month];
 

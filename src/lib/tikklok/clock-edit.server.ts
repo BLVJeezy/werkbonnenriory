@@ -49,7 +49,7 @@ export async function previewTimeChange(db: any, actor: string, change: TimeChan
     } else if (before.kind === "contractor" && after.kind === "contractor") {
       const a = before.report.weeks.find((w) => w.weekStart === week)?.full, b = after.report.weeks.find((w) => w.weekStart === week)?.full;
       add(`${name}: gewerkt`, a?.worked, b?.worked, true);
-      for (const [label, key] of [["daguren", "day"], ["avond/nacht", "evening"], ["weekend", "weekend"], ["waarvan feestdag", "holiday"]] as const) add(`${name}: ${label}`, a?.[key], b?.[key]);
+      for (const [label, key] of [["daguren", "day"], ["nachturen", "evening"], ["weekend", "weekend"], ["waarvan feestdag", "holiday"]] as const) add(`${name}: ${label}`, a?.[key], b?.[key]);
     }
   }
   for (const { month, before, after } of loaded) {

@@ -11,10 +11,19 @@ export const pids = {
   woExternal: "00000000-0000-4000-8000-0000000001f3",
   woNotNeeded: "00000000-0000-4000-8000-0000000001f4",
   woQuote: "00000000-0000-4000-8000-0000000001f5",
+  woOther: "00000000-0000-4000-8000-0000000001f6",
+  crewOther: "00000000-0000-4000-8000-0000000001c2",
+  otherTenant: "00000000-0000-4000-8000-0000000001b2",
 } as const;
 
 // Kolommen en tabellen die de echte database al heeft en die de planning leest.
 const schema = `
+-- Eén bedrijf voor elke login in deze test; het andere bedrijf bestaat alleen in de gegevens.
+CREATE FUNCTION public.current_tenant_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '00000000-0000-4000-8000-0000000001b1'::uuid $$;
+ALTER TABLE public.technicians ADD COLUMN tenant_id uuid NOT NULL DEFAULT '00000000-0000-4000-8000-0000000001b1';
+ALTER TABLE public.work_orders ADD COLUMN tenant_id uuid NOT NULL DEFAULT '00000000-0000-4000-8000-0000000001b1';
+ALTER TABLE public.work_orders ADD COLUMN IF NOT EXISTS received_at timestamptz, ADD COLUMN IF NOT EXISTS source_message_id text,
+  ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE public.work_orders
   ADD COLUMN scheduled_from time, ADD COLUMN scheduled_until time,
   ADD COLUMN quote_pending boolean NOT NULL DEFAULT false, ADD COLUMN subcontract_auto boolean NOT NULL DEFAULT false,
@@ -44,6 +53,9 @@ INSERT INTO public.work_orders (id, technician_id, status, customer_name, descri
 INSERT INTO public.work_orders (id, technician_id, status, customer_name, description, scheduled_date, not_needed) VALUES
   ('${pids.woNotNeeded}', '${ids.crew1}', 'toegewezen', 'Klant weg', 'Niet meer nodig', '2030-01-11', true);
 INSERT INTO public.appointment_requests (work_order_id) VALUES ('${pids.woInvited}');
+INSERT INTO public.technicians (id, name, tenant_id) VALUES ('${pids.crewOther}', 'Ploeg ander bedrijf', '${pids.otherTenant}');
+INSERT INTO public.work_orders (id, technician_id, status, customer_name, description, tenant_id) VALUES
+  ('${pids.woOther}', NULL, 'nieuw', 'Klant ander bedrijf', 'Niet zichtbaar', '${pids.otherTenant}');
 `;
 
 export const roleGrantSeed = seed;

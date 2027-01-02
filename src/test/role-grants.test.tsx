@@ -122,7 +122,7 @@ describe("Beheerder — tijdelijke rollen toekennen", () => {
 describe("Medewerker — planning", () => {
   const C1 = "00000000-0000-4000-8000-0000000000c1";
   const C2 = "00000000-0000-4000-8000-0000000000c2";
-  const task = (over: Record<string, unknown>) => ({ id: "t1", number: null, customer_name: "Klant één", street: "Teststraat", house_number: "1", postal_code: "3740", city: "Bilzen", description: "Ontstoppen", scheduled_date: today, scheduled_from: null, scheduled_until: null, technician_id: C1, status: "toegewezen", urgent: false, first_customer: false, sort_order: 1, lock_reason: null, ...over });
+  const task = (over: Record<string, unknown>) => ({ id: "t1", number: null, customer_name: "Klant één", street: "Teststraat", house_number: "1", postal_code: "3740", city: "Bilzen", description: "Ontstoppen", scheduled_date: today, scheduled_from: null, scheduled_until: null, technician_id: C1, status: "toegewezen", urgent: false, first_customer: false, sort_order: 1, lock_reason: null, received_at: "2026-12-04T23:30:00Z", created_at: null, ...over });
   const board = (tasks: unknown[]) => api.getPlanningBoard.mockResolvedValue({ crews: [{ id: C1, name: "Testploeg 1", color: null }, { id: C2, name: "Testploeg 2", color: null }], tasks });
 
   it("toont de planning met einddag en zonder knop om taken te maken of te verwijderen", async () => {

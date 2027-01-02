@@ -51,7 +51,7 @@ describe("gevolgen vooraf", () => {
   it("toont bij een onderaannemer de tariefsoorten en nooit overuren", async () => {
     const p = await previewTimeChange(world(true, [["2026-12-14T15:00:00Z", null]]), "admin", timeChangeSchema.parse({ action: "change", employeeId: E, entry: { id: X, clockIn: "2026-12-14T15:00:00Z", clockOut: null }, day: "2026-12-14", start: "16:00", end: "20:00" }), now);
     expect(row(p, "Week van 14/12/2026: daguren")).toEqual(["0u00 · 0,00 u", "2u00 · 2,00 u"]);
-    expect(row(p, "Week van 14/12/2026: avond/nacht")).toEqual(["0u00 · 0,00 u", "2u00 · 2,00 u"]);
+    expect(row(p, "Week van 14/12/2026: nachturen")).toEqual(["0u00 · 0,00 u", "2u00 · 2,00 u"]);
     expect(JSON.stringify(p)).not.toMatch(/overuren|te weinig/i);
   });
   it("geeft de weigering van de databank door zonder cijfers", async () => {
