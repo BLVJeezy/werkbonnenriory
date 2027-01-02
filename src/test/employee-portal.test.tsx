@@ -5,19 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Verzonnen gegevens: de serverfuncties en de rol worden hier nagebootst, er is geen echte login of database.
 const api = vi.hoisted(() => ({
-  getMyWork: vi.fn(), clockMyself: vi.fn(), getMyHoursWindow: vi.fn(), getMyFiles: vi.fn(), getMyDocumentUrl: vi.fn(), getMyContractText: vi.fn(),
+  getMyWork: vi.fn(), clockMyself: vi.fn(), getMyHoursWindow: vi.fn(), getMyContractorMonth: vi.fn(), getMyFiles: vi.fn(), getMyDocumentUrl: vi.fn(), getMyContractText: vi.fn(),
   balance: { kind: "contractor" } as unknown, dossier: { kind: "contractor", calculations: { disclaimer: "", rows: [] } } as unknown, hourRequests: [] as unknown[], requestMyHours: vi.fn(), signMyOwnContract: vi.fn(),
   sections: { personal: true, tasks: true, marketing: false },
   crews: { activeCrewId: "c1" as string | null, allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] },
 }));
 vi.mock("@/lib/employee-portal.functions", () => api);
-vi.mock("@/lib/tikklok/my-portal.functions", () => ({ getMyBalance: () => Promise.resolve(api.balance), getMyAgenda: vi.fn(), requestMyLeave: vi.fn(), withdrawMyLeave: vi.fn(), uploadMySickNote: vi.fn(), reportMySickDays: vi.fn(), getMyHourRequests: () => Promise.resolve(api.hourRequests), requestMyHours: api.requestMyHours, getMyDossier: () => Promise.resolve(api.dossier), uploadMyOwnDocument: vi.fn(), signMyOwnContract: api.signMyOwnContract }));
+vi.mock("@/lib/tikklok/my-portal.functions", () => ({ getMyBalance: () => Promise.resolve(api.balance), getMyContractorMonth: api.getMyContractorMonth, getMyAgenda: vi.fn(), requestMyLeave: vi.fn(), withdrawMyLeave: vi.fn(), uploadMySickNote: vi.fn(), reportMySickDays: vi.fn(), getMyHourRequests: () => Promise.resolve(api.hourRequests), requestMyHours: api.requestMyHours, getMyDossier: () => Promise.resolve(api.dossier), uploadMyOwnDocument: vi.fn(), signMyOwnContract: api.signMyOwnContract }));
 vi.mock("@/lib/payroll/payroll.functions", () => ({ getMyPayslips: vi.fn().mockResolvedValue({ ready: true, payslips: [] }), getMyPayslipUrl: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@tanstack/react-router", () => ({ Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
 vi.mock("@/lib/use-role", () => ({ usePortalSections: () => api.sections, useEmployeeCrews: () => api.crews }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { buildContractorMonth } from "@/lib/tikklok/contractor-month";
 import { MyDocuments } from "@/components/employee-portal/MyDocuments";
 import { MyHours } from "@/components/employee-portal/MyHours";
 import { MyWork } from "@/components/employee-portal/MyWork";
@@ -33,6 +34,7 @@ beforeEach(() => {
   api.crews = { activeCrewId: "c1", allowedCrews: [{ id: "c1", name: "Testploeg 1", color: null }] };
   api.getMyWork.mockReset().mockResolvedValue({ status: "ok", name: "Testpersoon A", openClockIn: null, clock: CLOCK_ON });
   api.getMyHoursWindow.mockReset().mockResolvedValue([]);
+  api.getMyContractorMonth.mockReset().mockResolvedValue(null);
   api.clockMyself.mockReset().mockResolvedValue({ action: "in", clockIn: "2026-11-30T07:00:00Z", clockOut: null });
   api.getMyFiles.mockReset().mockResolvedValue({ documents: [], contracts: [] });
   api.getMyDocumentUrl.mockReset();
@@ -164,12 +166,23 @@ describe("Mijn uren bij een overlapping", () => {
     expect(screen.getByText("Totaal 4 u 00")).toBeTruthy();
     expect(screen.queryByText("Mijn overuren")).toBeNull();
   });
+  it("toont de onderaannemer zijn rooster met beide notaties en vraagt alleen een maand op, geen persoon", async () => {
+    api.balance = { kind: "contractor" };
+    api.getMyContractorMonth.mockImplementation(async ({ data }: { data: { month: string } }) => buildContractorMonth({ now: "2027-06-01T00:00:00Z", month: data.month, employee: { id: "c", name: "Testpersoon A" }, entries: [{ id: "1", clock_in: `${data.month}-10T12:00:00Z`, clock_out: `${data.month}-10T14:30:00Z` }] }));
+    wrap(<MyHours />);
+    const grid = await screen.findByRole("region", { name: "Maandrooster" });
+    expect(grid).toHaveTextContent("2u30uren en minuten");
+    expect(grid).toHaveTextContent("2,50 udecimale uren");
+    expect(grid).not.toHaveTextContent(/te werken|overuren|te weinig|verlof/i);
+    expect(Object.keys(api.getMyContractorMonth.mock.calls[0]![0].data)).toEqual(["month"]);
+  });
   it("telt dubbele tijd bij een vaste medewerker één keer", async () => {
     api.balance = { kind: "employee", requests: [], balance: empty };
     api.getMyHoursWindow.mockResolvedValue(overlap());
     wrap(<MyHours />);
     expect(await screen.findByText("Totaal 3 u 00")).toBeTruthy();
     expect(screen.getByText("Mijn overuren")).toBeTruthy();
+    expect(api.getMyContractorMonth).not.toHaveBeenCalled();
   });
 });
 

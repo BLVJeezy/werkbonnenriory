@@ -143,7 +143,7 @@ describe("geen bewijs of tegenstrijdig bewijs", () => {
     expect(codes(await load(world({ history: [{ ...history[1]!, effective_from: "2026-12-14" }] }), "2026-12"))).toContain("contract-days");
   });
   it("een onderaannemer houdt zijn eigen uittreksel", async () => {
-    expect(await loadMonthReport(world({}, { is_contractor: true }), ID, "2026-12")).toEqual({ kind: "contractor" });
+    expect(await loadMonthReport(world({}, { is_contractor: true }), ID, "2026-12")).toMatchObject({ kind: "contractor", report: { employee: { id: ID } } });
   });
 });
 

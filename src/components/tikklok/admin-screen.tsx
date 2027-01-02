@@ -79,7 +79,7 @@ import { DossierPayroll } from "@/components/tikklok/dossier-payroll";
 import { OvertimeAdminPanel } from "@/components/tikklok/overtime-admin-panel";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { deleteDevice, listDevices, updateDeviceStatus } from "@/lib/tikklok/device-admin.functions";
-import { warningLine, type MonthReport } from "@/lib/tikklok/month-report";
+import { warningLine } from "@/lib/tikklok/month-report";
 import { MonthReportPanel, monthReportKey, WarningList } from "@/components/tikklok/month-report-panel";
 import { getClockWarnings, getMonthReport } from "@/lib/tikklok/month-report.functions";
 import { brusselsMidnight, shiftMonth } from "@/lib/employee-portal";
@@ -848,7 +848,7 @@ function EndTimeButton({ row }: { row: LiveStatusRow }) {
   );
 }
 
-type MonthResult = { kind: "contractor" } | { kind: "employee"; report: MonthReport };
+type MonthResult = Awaited<ReturnType<typeof getMonthReport>>;
 
 function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: string) => void }) {
   const qc = useQueryClient();
@@ -975,7 +975,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
     setIsExportingPdf(true);
     try {
       const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
-      const { addMonthPages, wrapPdf } = await import("@/lib/tikklok/month-report-pdf");
+      const { addContractorPages, addMonthPages, wrapPdf } = await import("@/lib/tikklok/month-report-pdf");
       const clockWarnings = await warningsForExport();
       const pdf = await PDFDocument.create();
       const regular = await pdf.embedFont(StandardFonts.Helvetica);
@@ -994,7 +994,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
         employeeFilter === "all"
           ? "Alle personeelsleden"
           : employees.find((employee) => employee.id === employeeFilter)?.name ?? "Personeelslid";
-      // Werknemer gekozen: eerst het maandrooster, uit precies dezelfde berekening als op het scherm.
+      // Eén persoon gekozen: eerst het maandrooster, uit precies dezelfde berekening als op het scherm.
       const download = async () => {
         const bytes = await pdf.save();
         const blob = new Blob([new Uint8Array(bytes).buffer], { type: "application/pdf" });
@@ -1011,8 +1011,8 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
         for (let m = month, n = 0; m <= to.slice(0, 7) && n < 12; m = shiftMonth(m, 1), n++) {
           const key = monthReportKey(employeeFilter, m);
           const result: MonthResult | undefined = qc.getQueryData<MonthResult>(key) ?? await qc.fetchQuery({ queryKey: key, queryFn: () => fetchMonth({ data: { employeeId: employeeFilter, month: m } }) });
-          if (result?.kind !== "employee") break;
-          addMonthPages(pdf, { regular, bold }, result.report);
+          if (result?.kind === "contractor") addContractorPages(pdf, { regular, bold }, result.report);
+          else if (result) addMonthPages(pdf, { regular, bold }, result.report);
         }
         if (!rows.length && pdf.getPageCount()) { await download(); toast.success("PDF geëxporteerd"); return; }
       }
@@ -1215,7 +1215,7 @@ function ReportsPanel({ employees, onGo }: { employees: Employee[]; onGo: (tab: 
       )}
 
       {employeeFilter !== "all" && (
-        <MonthReportPanel employeeId={employeeFilter} employees={employees} month={month} onMonth={showMonth} onEmployee={setEmployeeFilter} onGo={onGo}
+        <MonthReportPanel employeeId={employeeFilter} employees={employees} month={month} onMonth={showMonth} onEmployee={setEmployeeFilter} onGo={onGo} shownWarnings={clockWarnings.filter((w) => w.isContractor).map((w) => w.id)}
           entryActions={(entry, name) => <EntryActions row={{ entry_id: entry.id, clock_in: entry.clock_in, clock_out: entry.clock_out, employee_name: name }} onChanged={() => refreshHours(qc)} />} />
       )}
 

@@ -23,6 +23,15 @@ export const getMyBalance = createServerFn({ method: "GET" })
     return loadMyBalance(context);
   });
 
+/** Eigen maandrooster van een onderaannemer, dezelfde berekening als in het beheer. Een vaste medewerker heeft hier het saldo voor. */
+export const getMyContractorMonth = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])
+  .inputValidator((d: unknown) => z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { loadMyContractorMonth } = await import("./my-portal.server");
+    return loadMyContractorMonth(context, data.month);
+  });
+
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const getMyAgenda = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth, requireHomeTenant, privateResponse])

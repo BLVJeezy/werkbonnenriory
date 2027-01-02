@@ -1,0 +1,102 @@
+import { PDFDocument, StandardFonts } from "pdf-lib";
+import { getDocumentProxy } from "unpdf";
+import { describe, expect, it } from "vitest";
+import { brusselsInstant } from "@/lib/employee-portal";
+import type { ClockEntry } from "./clock-checks";
+import { buildContractorMonth, clockAndDecimal, CONTRACTOR_LEGEND, registeredNote, type ContractorMonth } from "./contractor-month";
+import { addContractorPages } from "./month-report-pdf";
+import { splitWorkedMinutes } from "./special-hours";
+
+// Verzonnen onderaannemer; tijden zijn Belgische klokuren.
+let n = 0;
+const shift = (day: string, from: string, to: string | null, endDay = day): ClockEntry => ({ id: `c${++n}`, clock_in: brusselsInstant(day, from), clock_out: to ? brusselsInstant(endDay, to) : null });
+const build = (month: string, entries: ClockEntry[], now = "2027-06-15T10:00:00Z") => buildContractorMonth({ now, month, employee: { id: "c", name: "Test Aannemer" }, entries });
+const day = (r: ContractorMonth, date: string) => r.weeks.flatMap((w) => w.days).find((d) => d.date === date)!;
+const closes = (r: ContractorMonth) => {
+  for (const s of [r.totals, ...r.weeks.flatMap((w) => [w.full, w.inMonth, ...w.days])]) expect(s.day + s.evening + s.weekend).toBe(s.worked);
+};
+
+describe("maandrooster van een onderaannemer", () => {
+  it("toont dezelfde tijd in uren en minuten en in decimale uren", () => {
+    const r = build("2027-02", [shift("2027-02-02", "08:00", "15:30")]);
+    expect(clockAndDecimal(day(r, "2027-02-02").worked)).toBe("7u30 · 7,50 u");
+    // Drie keer 20 minuten is 1,00 uur, niet 3 × 0,33.
+    expect(clockAndDecimal(build("2027-02", [2, 3, 4].map((d) => shift(`2027-02-0${d}`, "08:00", "08:20"))).totals.worked)).toBe("1u00 · 1,00 u");
+  });
+  it("splitst dag, avond en weekend volgens de bestaande grens van 18u, zonder iets dubbel te tellen", () => {
+    const r = build("2027-02", [shift("2027-02-02", "14:00", "22:00"), shift("2027-02-06", "08:00", "20:00"), shift("2027-02-04", "18:00", "19:00")]);
+    expect(day(r, "2027-02-02")).toMatchObject({ worked: 480, day: 240, evening: 240, weekend: 0 });
+    expect(day(r, "2027-02-06")).toMatchObject({ worked: 720, day: 0, evening: 0, weekend: 720 });
+    expect(r.totals).toMatchObject({ worked: 1260, day: 240, evening: 300, weekend: 720, holiday: 0 });
+    closes(r);
+  });
+  it("toont een gewerkte feestdag als onderdeel van het totaal en een vrije feestdag niet", () => {
+    const r = build("2026-12", [shift("2026-12-25", "16:00", "20:00")]);
+    expect(day(r, "2026-12-25")).toMatchObject({ worked: 240, day: 120, evening: 120, holiday: 240, holidayName: "Kerstmis" });
+    expect(r.totals).toMatchObject({ worked: 240, holiday: 240 });
+    expect(day(r, "2027-01-01")).toMatchObject({ worked: 0, holidayName: null });
+    closes(r);
+  });
+  it("verdeelt werk over middernacht, het weekend en de maandgrens over de juiste dagen", () => {
+    // Vrijdag 29 op zaterdag 30 januari en zondag 31 januari op maandag 1 februari.
+    const entries = [shift("2027-01-29", "22:00", "06:00", "2027-01-30"), shift("2027-01-31", "22:00", "02:00", "2027-02-01")];
+    const jan = build("2027-01", entries), feb = build("2027-02", entries);
+    expect(day(jan, "2027-01-29")).toMatchObject({ evening: 120, weekend: 0 });
+    expect(day(jan, "2027-01-30")).toMatchObject({ evening: 0, weekend: 360 });
+    expect(jan.totals).toMatchObject({ worked: 600, evening: 120, weekend: 480 });
+    // Na middernacht op maandag geldt volgens de bestaande indeling weer "dag".
+    expect(feb.totals).toMatchObject({ worked: 120, day: 120, evening: 0 });
+    expect(jan.weeks.at(-1)!.full.worked).toBe(600);
+    expect(jan.registered).toMatchObject({ worked: 720, carriedOut: 120, carriedIn: 0 });
+    expect(registeredNote(jan)).toContain("2u00 na het einde van de maand");
+    expect(feb.registered).toMatchObject({ worked: 0, carriedIn: 120 });
+    for (const r of [jan, feb]) { closes(r); expect(r.registered.worked).toBe(r.totals.worked - r.registered.carriedIn + r.registered.carriedOut + r.registered.double); }
+    // Een gedeelde week toont de volledige week en apart het deel van de maand.
+    expect(build("2026-12", [shift("2026-12-31", "08:00", "10:00"), shift("2027-01-02", "08:00", "09:00")]).weeks.at(-1)).toMatchObject({ partial: true, full: { worked: 180 }, inMonth: { worked: 120 } });
+  });
+  it("volgt zomer- en winteruur", () => {
+    const spring = build("2027-03", [shift("2027-03-27", "22:00", "06:00", "2027-03-28")]), autumn = build("2027-10", [shift("2027-10-30", "22:00", "06:00", "2027-10-31")], "2027-12-01T00:00:00Z");
+    expect([spring.totals.worked, autumn.totals.worked]).toEqual([7 * 60, 9 * 60]);
+    expect([day(spring, "2027-03-28").weekend, day(autumn, "2027-10-31").weekend]).toEqual([300, 420]);
+  });
+  it("telt dubbele tijd één keer, waarschuwt en legt het verschil met de bestaande telling uit", () => {
+    const r = build("2027-02", [shift("2027-02-02", "08:00", "16:00"), shift("2027-02-02", "14:00", "19:00")]);
+    expect(day(r, "2027-02-02")).toMatchObject({ worked: 660, day: 600, evening: 60, check: true });
+    expect(r.warnings.map((w) => w.code)).toEqual(["overlap"]);
+    expect(r.registered).toMatchObject({ worked: 780, special: 60, double: 120 });
+    expect(registeredNote(r)).toContain("2u00 dubbele tijd telt daar twee keer");
+    expect(r.provisional).toBe(true);
+  });
+  it("verzint geen eindtijd bij een vergeten uittik en rekent opnieuw zodra die verbeterd is", () => {
+    const open = shift("2027-02-02", "08:00", null);
+    const before = build("2027-02", [open]);
+    expect(day(before, "2027-02-02")).toMatchObject({ worked: 0, check: true });
+    expect(before.warnings[0]?.text).toContain("Niet uitgetikt");
+    const after = build("2027-02", [{ ...open, clock_out: brusselsInstant("2027-02-02", "16:15") }]);
+    expect(after).toMatchObject({ provisional: false, totals: { worked: 495 } });
+    expect(registeredNote(after)).toBeNull();
+    // Wie nu aan het werk is, krijgt geen foutmelding en nog geen uren.
+    expect(day(build("2027-02", [open], "2027-02-02T10:00:00Z"), "2027-02-02")).toMatchObject({ worked: 0, check: false, workingSince: open.clock_in });
+  });
+  it("geeft zonder fouten en maandgrens exact de bestaande dag- en avond/weekenduren, ook met seconden", () => {
+    const entries = Array.from({ length: 28 }, (_, i): ClockEntry => {
+      const start = Date.parse(brusselsInstant(`2027-02-${String(i + 1).padStart(2, "0")}`, "07:00")) + i * 345_678;
+      return { id: `s${i}`, clock_in: new Date(start).toISOString(), clock_out: new Date(start + 11 * 3_600_000 + i * 98_765).toISOString() };
+    });
+    const r = build("2027-02", entries), old = entries.map((e) => splitWorkedMinutes(e.clock_in, e.clock_out));
+    expect(r.totals.worked).toBe(old.reduce((t, s) => t + s.totalMinutes!, 0));
+    expect(r.totals.evening + r.totals.weekend).toBe(old.reduce((t, s) => t + s.specialMinutes!, 0));
+    expect(registeredNote(r)).toBeNull();
+  });
+  it("de PDF toont dezelfde cijfers en geen te werken uren, overuren of tekort", async () => {
+    const r = build("2026-12", [shift("2026-12-25", "16:00", "20:00"), shift("2026-12-05", "08:00", "15:30"), shift("2026-12-08", "08:00", null)]);
+    const pdf = await PDFDocument.create();
+    addContractorPages(pdf, { regular: await pdf.embedFont(StandardFonts.Helvetica), bold: await pdf.embedFont(StandardFonts.HelveticaBold) }, r);
+    const doc = await getDocumentProxy(await pdf.save());
+    let text = "";
+    for (let p = 1; p <= doc.numPages; p++) text += (await (await doc.getPage(p)).getTextContent()).items.map((i) => ("str" in i ? i.str : "")).join(" ") + " ";
+    for (const part of ["11u30", "11,50 u", "Uren en minuten", "Decimale uren", "7u30 · 7,50 u", "Avond/nacht", "Weekend", "Feestdag: Kerstmis", "Niet uitgetikt"]) expect(text).toContain(part);
+    expect(text).toMatch(/op feestdag\s+4u00 · 4,00 u/);
+    for (const source of [text, CONTRACTOR_LEGEND.join(" ")]) expect(source).not.toMatch(/te werken|overuren|te weinig|gedekt|verlof|contract/i);
+  });
+});

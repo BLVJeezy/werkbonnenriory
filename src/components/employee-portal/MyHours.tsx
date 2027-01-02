@@ -7,6 +7,7 @@ import { currentPortalMonth, formatWorked, monthWindow, shiftMonth, summarizeHou
 import { getMyHoursWindow, getMyWork } from "@/lib/employee-portal.functions";
 import { checkClock } from "@/lib/tikklok/clock-checks";
 import { BalanceCard, useMyBalance } from "./Balance";
+import { ContractorHours } from "./ContractorHours";
 import { HourRequests } from "./HourRequests";
 import { PortalNotice, PortalShell, portalKeys, timeOf, usePortalNow } from "./shared";
 
@@ -67,6 +68,8 @@ export function MyHours() {
           {double > 0 && <p className="mt-1">Dubbele tijd telt één keer in je maandtotaal.</p>}
         </div>
       )}
+
+      {balance.data?.kind === "contractor" && <ContractorHours month={month} />}
 
       <HourRequests />
 

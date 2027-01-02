@@ -6,10 +6,11 @@ import { checkClock, type ClockEntry } from "./clock-checks";
 import type { ClockWarningRow } from "./month-report.functions";
 import { buildMonthReport, monthGrid, type MonthReport } from "./month-report";
 import { loadClockEntries, loadHourRecords } from "./clock-entries.server";
+import { buildContractorMonth, type ContractorMonth } from "./contractor-month";
 import { schemaMissing } from "./pending-schema.server";
 
 /** Leest alles wat het maandrooster nodig heeft. Leest alleen; een mislukte vraag geeft een fout, nooit een half rooster. */
-export async function loadMonthReport(db: any, employeeId: string, month: string, now = new Date()): Promise<{ kind: "contractor" } | { kind: "employee"; report: MonthReport }> {
+export async function loadMonthReport(db: any, employeeId: string, month: string, now = new Date()): Promise<{ kind: "contractor"; report: ContractorMonth } | { kind: "employee"; report: MonthReport }> {
   const { gridStart, gridEnd } = monthGrid(month);
   const from = brusselsMidnight(gridStart), to = brusselsMidnight(addDays(gridEnd, 1));
   const ok = <T,>({ data, error }: { data: T; error: unknown }, what: string): T => {
@@ -19,8 +20,8 @@ export async function loadMonthReport(db: any, employeeId: string, month: string
   const employee = ok<any>(await db.from("tk_employees").select("id, name, active").eq("id", employeeId).maybeSingle(), "Medewerkergegevens");
   if (!employee) throw new Error("Medewerker niet gevonden");
   const profile = ok<any>(await db.from("tk_employee_profiles").select("weekly_hours, daily_schedule, employment_start_date, overtime_calculation_mode, employment_status, is_contractor").eq("employee_id", employeeId).maybeSingle(), "Dossiergegevens");
-  // Onderaannemers houden hun bestaande uittreksel: geen rooster, geen doeluren.
-  if (profile?.is_contractor) return { kind: "contractor" };
+  // Onderaannemers houden hun bestaande uittreksel; het rooster toont alleen gewerkte uren, nooit doeluren.
+  if (profile?.is_contractor) return { kind: "contractor", report: buildContractorMonth({ now: now.toISOString(), month, employee, entries: await loadClockEntries(db, employeeId, from, to) }) };
 
   const { buildOvertime } = await import("./hr.functions");
   const records = await loadHourRecords(db, employeeId);

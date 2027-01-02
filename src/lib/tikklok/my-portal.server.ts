@@ -53,6 +53,14 @@ export async function loadMyBalance(context: Session): Promise<{ kind: "none" } 
   };
 }
 
+export async function loadMyContractorMonth(context: Session, month: string) {
+  const me = await staffOfSession(context);
+  if (!me?.contractor) return null;
+  const { loadMonthReport } = await import("./month-report.server");
+  const result = await loadMonthReport(me.db, me.employee.id, month);
+  return result.kind === "contractor" ? result.report : null;
+}
+
 export async function withdrawLeave(db: any, employeeId: string, id: string) {
   // Een ingediend ziektebriefje blijft als bewijs staan; alleen een verlofaanvraag in behandeling kan weg.
   const { data, error } = await db.from("tk_leave_requests").delete().eq("id", id).eq("employee_id", employeeId).eq("status", "pending").neq("request_type", "sick").select("id");

@@ -5,7 +5,7 @@ import { fakeDb } from "@/test/tikklok-fake-db";
 vi.mock("@/integrations/supabase/client.server", () => ({ supabaseAdmin: new Proxy({}, { get: (_t, key) => (db as any)[key] }) }));
 
 import { loadMonthReport } from "./month-report.server";
-import { loadMyAgenda, loadMyBalance, requireStaff, withdrawLeave } from "./my-portal.server";
+import { loadMyAgenda, loadMyBalance, loadMyContractorMonth, requireStaff, withdrawLeave } from "./my-portal.server";
 import { submitLeave, submitSickNote } from "./leave.server";
 import { leaveInputSchema, sickNoteSchema, conflictTexts } from "./leave";
 import { unsafePdf } from "./document-type";
@@ -76,6 +76,13 @@ describe("wie mag wat", () => {
   it("geeft een onderaannemer geen saldo, kalender of aanvraag", async () => {
     expect(await loadMyBalance(me("c"))).toEqual({ kind: "contractor" });
     expect(await loadMyAgenda(me("c"), "2026-12-01", "2026-12-31")).toEqual({ kind: "contractor" });
+    // Het eigen maandrooster: alleen voor de onderaannemer zelf, hetzelfde als in het beheer, en zonder één schrijfactie.
+    db.tables["tk_time_entries"]!.push(entry("van-c", "2026-12-08T07:00:00Z", "2026-12-08T09:30:00Z", C));
+    const own = await loadMyContractorMonth(me("c"), "2026-12"), admin = await loadMonthReport(db, C, "2026-12");
+    expect(own).toMatchObject({ employee: { id: C }, totals: { worked: 150 }, entries: [{ id: "van-c" }] });
+    expect(admin.report).toEqual(own);
+    for (const user of ["a", "b", "ploeg", "weg", "onbekend"]) expect(await loadMyContractorMonth(me(user), "2026-12").catch(() => null)).toBeNull();
+    expect(db.writes).toEqual([]);
     await expect(requireStaff(me("c"))).rejects.toThrow("onderaanneming");
   });
   it("laat een ingediend ziektebriefje niet door de medewerker verwijderen", async () => {

@@ -10,9 +10,10 @@ import { Label } from "@/components/ui/label";
 import { shiftMonth } from "@/lib/employee-portal";
 import { clockTime, dayShort, type ClockEntry, type CorrectionTarget, type ReportWarning } from "@/lib/tikklok/clock-checks";
 import { ABSENCE_LABEL, hoursBoth, hoursDecimal, hoursMinutes, monthTitle, reportLegend, WEEK_STATUS_LABEL, type MonthReport, type ReportDay, type ReportWeek, type WeekStatus } from "@/lib/tikklok/month-report";
+import { CONTRACTOR_LEGEND } from "@/lib/tikklok/contractor-month";
+import { ContractorCards, ContractorGrid, ContractorTotals, DAYS } from "./contractor-month";
 import { getMonthReport } from "@/lib/tikklok/month-report.functions";
 
-const DAYS = ["Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag"];
 const TONE: Record<WeekStatus, string> = {
   ok: "bg-paid text-paid-foreground", short: "bg-overdue text-overdue-foreground", check: "bg-warning/15 text-foreground ring-2 ring-inset ring-warning",
   running: "bg-muted text-foreground", upcoming: "bg-muted text-muted-foreground", none: "bg-muted text-muted-foreground",
@@ -192,7 +193,10 @@ export function WarningList({ warnings, entries, name, entryActions, onGo }: {
   );
 }
 
-function PrintSheet({ report, onDone }: { report: MonthReport; onDone: () => void }) {
+type Loaded = Awaited<ReturnType<typeof getMonthReport>>;
+
+function PrintSheet({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
+  const { report } = loaded;
   useEffect(() => {
     window.addEventListener("afterprint", onDone);
     const frame = requestAnimationFrame(() => window.print());
@@ -202,18 +206,19 @@ function PrintSheet({ report, onDone }: { report: MonthReport; onDone: () => voi
     <div className="month-print" data-testid="month-print">
       <h1>Uittreksel {monthTitle(report.month)} — {report.employee.name}</h1>
       <p>Opgemaakt op {dayShort(report.today)} om {clockTime(report.generatedAt)}</p>
-      <MonthTotals report={report} />
-      <MonthGrid report={report} />
+      {loaded.kind === "contractor" ? <><ContractorTotals report={loaded.report} /><ContractorGrid report={loaded.report} /></> : <><MonthTotals report={loaded.report} /><MonthGrid report={loaded.report} /></>}
       {report.warnings.length > 0 && <section><h2>Meldingen</h2><WarningList warnings={report.warnings} entries={report.entries} /></section>}
-      {reportLegend(report).map((t) => <p key={t}>{t}</p>)}
+      {legendOf(loaded).map((t) => <p key={t}>{t}</p>)}
     </div>,
     document.body,
   );
 }
 
+const legendOf = (loaded: Loaded) => (loaded.kind === "contractor" ? CONTRACTOR_LEGEND : reportLegend(loaded.report));
+
 export const monthReportKey = (employeeId: string, month: string) => ["tikklok:monthReport", employeeId, month];
 
-export function MonthReportPanel({ employeeId, employees, month, onMonth, onEmployee, entryActions, onGo }: {
+export function MonthReportPanel({ employeeId, employees, month, onMonth, onEmployee, entryActions, onGo, shownWarnings }: {
   employeeId: string;
   employees: { id: string; name: string }[];
   month: string;
@@ -221,9 +226,11 @@ export function MonthReportPanel({ employeeId, employees, month, onMonth, onEmpl
   onEmployee: (id: string) => void;
   entryActions: (entry: ClockEntry, name: string) => ReactNode;
   onGo: (target: Exclude<CorrectionTarget, "entry">) => void;
+  /** Meldingen van een onderaannemer die al boven het rooster staan, met de weg naar de correctie. */
+  shownWarnings: string[];
 }) {
   const fetchReport = useServerFn(getMonthReport);
-  const [printing, setPrinting] = useState<MonthReport | null>(null);
+  const [printing, setPrinting] = useState<Loaded | null>(null);
   const [done] = useState(() => () => setPrinting(null));
   const query = useQuery({
     queryKey: monthReportKey(employeeId, month),
@@ -231,8 +238,8 @@ export function MonthReportPanel({ employeeId, employees, month, onMonth, onEmpl
     enabled: /^\d{4}-\d{2}$/.test(month),
     refetchInterval: 10_000, refetchOnWindowFocus: true, refetchOnMount: "always",
   });
-  if (query.data?.kind === "contractor") return null;
-  const report = query.data?.report;
+  const loaded = query.data, report = loaded?.report;
+  const listed = report?.warnings.filter((w) => loaded?.kind === "employee" || !shownWarnings.includes(w.id)) ?? [];
   const index = employees.findIndex((e) => e.id === employeeId);
   const step = (delta: number) => { const next = employees[index + delta]; if (next) onEmployee(next.id); };
   return (
@@ -250,21 +257,21 @@ export function MonthReportPanel({ employeeId, employees, month, onMonth, onEmpl
           <Button type="button" variant="outline" size="icon" aria-label="Vorige maand" onClick={() => onMonth(shiftMonth(month, -1))}><ChevronLeft className="size-4" /></Button>
           <div><Label htmlFor="maandrooster-maand">Maand</Label><Input id="maandrooster-maand" type="month" className="w-44" value={month} onChange={(e) => { if (/^\d{4}-\d{2}$/.test(e.target.value)) onMonth(e.target.value); }} /></div>
           <Button type="button" variant="outline" size="icon" aria-label="Volgende maand" onClick={() => onMonth(shiftMonth(month, 1))}><ChevronRight className="size-4" /></Button>
-          <Button type="button" variant="secondary" disabled={!report} onClick={() => report && setPrinting(report)}><Printer className="mr-1 size-4" />Afdrukken</Button>
+          <Button type="button" variant="secondary" disabled={!loaded} onClick={() => loaded && setPrinting(loaded)}><Printer className="mr-1 size-4" />Afdrukken</Button>
         </div>
       </div>
       {query.isError && <div role="alert" className="mb-4 text-sm text-destructive"><p>{query.error instanceof Error ? query.error.message : "Het maandrooster kon niet worden geladen"}{report && " De cijfers hieronder kunnen verouderd zijn."}</p><Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => query.refetch()}>Opnieuw proberen</Button></div>}
       {query.isPending && <p role="status" className="text-sm text-muted-foreground">Maandrooster laden…</p>}
-      {report && (
+      {loaded && report && (
         <div className="space-y-5">
-          <MonthTotals report={report} />
-          {report.warnings.length > 0 && <div className={`rounded-lg border px-4 ${report.provisional ? "border-destructive" : ""}`}><WarningList warnings={report.warnings} entries={report.entries} entryActions={(entry) => entryActions(entry, report.employee.name)} onGo={onGo} /></div>}
-          <div className="hidden overflow-x-auto lg:block"><div className="min-w-[960px]"><MonthGrid report={report} /></div></div>
-          <div className="lg:hidden"><MonthCards report={report} /></div>
-          <div className="space-y-1 text-xs text-muted-foreground">{reportLegend(report).map((t) => <p key={t}>{t}</p>)}</div>
+          {loaded.kind === "contractor" ? <ContractorTotals report={loaded.report} /> : <MonthTotals report={loaded.report} />}
+          {listed.length > 0 && <div className={`rounded-lg border px-4 ${report.provisional ? "border-destructive" : ""}`}><WarningList warnings={listed} entries={report.entries} entryActions={(entry) => entryActions(entry, report.employee.name)} onGo={onGo} /></div>}
+          <div className="hidden overflow-x-auto lg:block"><div className={loaded.kind === "contractor" ? "min-w-[860px]" : "min-w-[960px]"}>{loaded.kind === "contractor" ? <ContractorGrid report={loaded.report} /> : <MonthGrid report={loaded.report} />}</div></div>
+          <div className="lg:hidden">{loaded.kind === "contractor" ? <ContractorCards report={loaded.report} /> : <MonthCards report={loaded.report} />}</div>
+          <div className="space-y-1 text-xs text-muted-foreground">{legendOf(loaded).map((t) => <p key={t}>{t}</p>)}</div>
         </div>
       )}
-      {printing && <PrintSheet report={printing} onDone={done} />}
+      {printing && <PrintSheet loaded={printing} onDone={done} />}
     </Card>
   );
 }

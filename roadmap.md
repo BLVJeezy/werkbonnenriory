@@ -1,3 +1,9 @@
+# Maandrooster onderaannemers (gevraagd 2 jan 2027)
+
+- [x] In de draft: maandkalender met effectief gewerkte uren (uren en minuten + decimaal), dag/avond-nacht/weekend/feestdag, in beheer, afdruk, PDF, maandmail en eigen login; getest met verzonnen gegevens en gelijk aan de bestaande telling van alle echte maanden.
+- [ ] Uren tussen middernacht en 6u op een weekdag tellen volgens de bestaande indeling als daguren — wacht op de eigenaar of dat zo blijft.
+- [ ] Nakijken, aanvaarden en publiceren — wacht op de eigenaar.
+
 # Medewerkers — integrated Tikklok source-only fix (1 Jan 2027)
 
 - [x] Replace the legacy iframe with the existing protected TikklokAdmin; retain the /tikklok-beheer entry point and native management tabs.

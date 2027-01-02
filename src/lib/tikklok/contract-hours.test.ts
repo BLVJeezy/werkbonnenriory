@@ -201,7 +201,7 @@ describe("verrekende weken en betaalde maanden", () => {
   });
   it("een onderaannemer houdt zijn bestaande berekening zonder contractmelding", async () => {
     const w = world([contract("2027-01-01", null, 20, { schedule: TEXT })], { profile: { is_contractor: true }, entries: worked([480, 480, 480, 480, 480]) });
-    expect(await loadMonthReport(w.db, ID, "2027-02")).toEqual({ kind: "contractor" });
+    expect(await loadMonthReport(w.db, ID, "2027-02")).toMatchObject({ kind: "contractor", report: { employee: { id: ID } } });
     expect((await saldo(w)).suspect).toEqual([]);
   });
 });

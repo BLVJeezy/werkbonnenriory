@@ -1,0 +1,125 @@
+/**
+ * Maandrooster van één onderaannemer (maandag–zondag): alleen wat er effectief gewerkt is. Zuivere berekening, alleen weergave.
+ *
+ *  - Geen te werken uren, overuren, tekort, afwezigheid of recht op feestdagen: die gelden niet voor een onderaannemer.
+ *  - Een dag toont de tijd van die kalenderdag (gesplitst op middernacht, Belgische tijd). Dubbele tijd telt één keer.
+ *  - De soort uren komt uit `splitWorkedMinutes`, dezelfde indeling als het uittreksel en het bedrag: elke minuut zit in precies
+ *    één van dag, avond/nacht of weekend. Een feestdag is enkel een "waarvan" en komt nooit bij het totaal.
+ *  - Tarieven en te factureren bedragen blijven op de telling per registratie staan (`registered`); een verschil wordt uitgelegd.
+ */
+import { brusselsMidnight } from "@/lib/employee-portal";
+import { checkClock, daysBetween, type ClockEntry, type ReportWarning } from "./clock-checks";
+import { hoursDecimal, hoursMinutes, isoWeekOf, monthGrid } from "./month-report";
+import { addDays, brusselsDay } from "./overtime-rules";
+import { belgianHolidays } from "./paid-holidays";
+import { splitWorkedMinutes } from "./special-hours";
+
+/** Minuten. `worked` = `day` + `evening` + `weekend`; `holiday` zit daar al in. */
+export type WorkSplit = { worked: number; day: number; evening: number; weekend: number; holiday: number };
+export type ContractorDay = WorkSplit & {
+  date: string;
+  inMonth: boolean;
+  timing: "past" | "today" | "future";
+  /** Naam van de feestdag waarop gewerkt is. */
+  holidayName: string | null;
+  workingSince: string | null;
+  check: boolean;
+};
+export type ContractorWeek = { weekStart: string; isoWeek: number; isoYear: number; partial: boolean; days: ContractorDay[]; full: WorkSplit; inMonth: WorkSplit; check: boolean };
+export type ContractorMonth = {
+  employee: { id: string; name: string };
+  month: string;
+  generatedAt: string;
+  today: string;
+  weeks: ContractorWeek[];
+  totals: WorkSplit;
+  /** De bestaande telling per registratie (begindag in deze maand, ruwe duur), met wat het verschil verklaart. */
+  registered: { worked: number; special: number; double: number; carriedIn: number; carriedOut: number };
+  /** True zolang er op dagen van deze maand iets na te kijken is. */
+  provisional: boolean;
+  warnings: ReportWarning[];
+  entries: ClockEntry[];
+};
+
+export const WORK_PARTS = [["Dag 0u–18u", "day"], ["Avond/nacht", "evening"], ["Weekend", "weekend"]] as const satisfies readonly (readonly [string, keyof WorkSplit])[];
+/** "7u30 · 7,50 u": eerst uren en minuten, dan decimale uren. */
+export const clockAndDecimal = (minutes: number) => `${hoursMinutes(minutes)} · ${hoursDecimal(minutes)}`;
+
+const KEYS = ["worked", "day", "evening", "weekend", "holiday"] as const;
+const empty = (): WorkSplit => ({ worked: 0, day: 0, evening: 0, weekend: 0, holiday: 0 });
+const sum = (parts: WorkSplit[]) => parts.reduce((total, part) => { for (const key of KEYS) total[key] += part[key]; return total; }, empty());
+const holidayOn = (day: string) => belgianHolidays(Number(day.slice(0, 4))).find((h) => h.date === day)?.name ?? null;
+
+export function buildContractorMonth(input: { now: string; month: string; employee: { id: string; name: string }; entries: ClockEntry[] }): ContractorMonth {
+  const { first, last, gridStart, gridEnd } = monthGrid(input.month);
+  const nowMs = Date.parse(input.now), today = brusselsDay(nowMs);
+  const within = (day: string, from: string, to: string) => day >= from && day <= to;
+  const clock = checkClock(input.entries, nowMs);
+  const raw = new Map(input.entries.map((e) => [e.id, e]));
+  const byDay = new Map<string, WorkSplit>();
+  const registered = { worked: 0, special: 0, double: 0, carriedIn: 0, carriedOut: 0 };
+
+  for (const entry of clock.counted) {
+    const source = raw.get(entry.id);
+    if (!source?.clock_out) continue;
+    const end = Date.parse(source.clock_out), started = within(entry.day, first, last);
+    for (const { day, minutes } of entry.slices) {
+      const inMonth = within(day, first, last);
+      if (started && !inMonth) registered.carriedOut += minutes;
+      if (!started && inMonth) registered.carriedIn += minutes;
+      if (!within(day, gridStart, gridEnd)) continue;
+      const from = Math.max(entry.from, Date.parse(brusselsMidnight(day))), to = Math.min(end, Date.parse(brusselsMidnight(addDays(day, 1))));
+      const split = splitWorkedMinutes(new Date(from).toISOString(), new Date(to).toISOString());
+      // De stukken per dag zijn al op hele minuten verdeeld; valt alles in één soort, dan krijgt die soort het hele stuk.
+      const special = split.dayMinutes ? Math.min(minutes, split.specialMinutes ?? 0) : minutes;
+      const weekend = [0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay());
+      const part: WorkSplit = { worked: minutes, day: minutes - special, evening: weekend ? 0 : special, weekend: weekend ? special : 0, holiday: holidayOn(day) ? minutes : 0 };
+      byDay.set(day, sum([byDay.get(day) ?? empty(), part]));
+    }
+    if (!started) continue;
+    registered.worked += entry.rawMinutes;
+    registered.double += entry.rawMinutes - entry.minutes;
+    registered.special += splitWorkedMinutes(source.clock_in, source.clock_out).specialMinutes ?? 0;
+  }
+
+  const warnings = clock.warnings.filter((w) => !w.days.length || w.days.some((d) => within(d, gridStart, gridEnd)));
+  const flagged = new Set(warnings.flatMap((w) => w.days));
+  const weeks: ContractorWeek[] = [];
+  for (let weekStart = gridStart; weekStart <= gridEnd; weekStart = addDays(weekStart, 7)) {
+    const days = daysBetween(weekStart, addDays(weekStart, 6)).map((date): ContractorDay => {
+      const split = byDay.get(date) ?? empty();
+      return {
+        ...split, date, inMonth: within(date, first, last), timing: date < today ? "past" : date === today ? "today" : "future",
+        holidayName: split.holiday ? holidayOn(date) : null,
+        workingSince: clock.working.find((e) => brusselsDay(e.clock_in) === date)?.clock_in ?? null, check: flagged.has(date),
+      };
+    });
+    const iso = isoWeekOf(weekStart);
+    weeks.push({ weekStart, isoWeek: iso.week, isoYear: iso.year, partial: days.some((d) => !d.inMonth), days, full: sum(days), inMonth: sum(days.filter((d) => d.inMonth)), check: days.some((d) => d.check) });
+  }
+  return {
+    employee: { id: input.employee.id, name: input.employee.name }, month: input.month, generatedAt: input.now, today, weeks,
+    totals: sum(weeks.map((w) => w.inMonth)), registered,
+    provisional: warnings.some((w) => !w.days.length || w.days.some((d) => within(d, first, last))),
+    warnings, entries: input.entries,
+  };
+}
+
+/** Uitleg wanneer de bestaande telling per registratie iets anders geeft dan het rooster; anders `null`. */
+export function registeredNote({ totals, registered: r }: ContractorMonth): string | null {
+  if (r.worked === totals.worked && r.special === totals.evening + totals.weekend) return null;
+  const causes = [
+    r.double ? `${hoursMinutes(r.double)} dubbele tijd telt daar twee keer` : "",
+    r.carriedOut ? `${hoursMinutes(r.carriedOut)} na het einde van de maand telt daar nog mee` : "",
+    r.carriedIn ? `${hoursMinutes(r.carriedIn)} uit een registratie van de vorige maand telt daar niet mee` : "",
+  ].filter(Boolean);
+  return `De telling per registratie geeft voor deze maand ${clockAndDecimal(r.worked)}, waarvan ${clockAndDecimal(r.special)} na 18u of in het weekend. ${causes.length ? `Verschil met dit rooster: ${causes.join("; ")}.` : "Het verschil komt door afronding op hele minuten."} Tarieven en te factureren bedragen blijven op die telling gebaseerd.`;
+}
+
+/** Uitleg bij de cijfers; dezelfde tekst op scherm, afdruk en PDF. */
+export const CONTRACTOR_LEGEND = [
+  "Notatie: 7u30 is uren en minuten (7 uur en 30 minuten). 7,50 u is dezelfde tijd in decimale uren. Totalen zijn opgeteld in minuten, niet uit afgeronde decimalen.",
+  "Effectief gewerkt = dag + avond/nacht + weekend. Elke minuut zit in precies één van die drie. Uren op een feestdag zitten daar al in en komen er niet bovenop.",
+  "Dag: maandag tot vrijdag van 0u tot 18u, dus ook de uren na middernacht. Avond/nacht: maandag tot vrijdag van 18u tot middernacht. Weekend: heel zaterdag en zondag. Avond/nacht en weekend samen zijn “Na 18u/weekend” in het uittreksel.",
+  "Werk over middernacht staat per kalenderdag, in Belgische tijd. Overlappende tijd telt in dit rooster één keer. Een registratie zonder eindtijd telt nog niet mee.",
+];

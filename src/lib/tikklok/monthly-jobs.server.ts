@@ -72,7 +72,7 @@ export async function processMonthlyTimesheets() {
               .lt("clock_in", nextMonth.toISOString())
               .order("clock_in");
             if (entriesError) throw new Error("Uren ophalen mislukt");
-            // Zelfde berekening als het maandrooster in het beheer; een onderaannemer krijgt alleen een melding bij een fout.
+            // Zelfde berekening als het maandrooster in het beheer; een onderaannemer krijgt ook zijn rooster, met de bestaande urenstaat ongewijzigd erachter.
             const { loadMonthReport, loadClockWarnings } = await import("./month-report.server");
             const extract = await loadMonthReport(supabaseAdmin, profile.employee_id, reportDate.slice(0, 7), now);
             const window = monthWindow(reportDate.slice(0, 7));
@@ -81,6 +81,7 @@ export async function processMonthlyTimesheets() {
               : [];
             const pdf = await buildTimesheetPdf({
               report: extract.kind === "employee" ? extract.report : null,
+              contractorReport: extract.kind === "contractor" ? extract.report : null,
               warnings,
               employeeName: employee.name,
               reportMonth,

@@ -51,9 +51,12 @@ it("stuurt het maandrooster met dezelfde cijfers naar dezelfde ontvangers, één
   expect(all).toContain("9,33 u · 9u20");
   expect(all).toContain("Totaal gewerkte uren: 9u 20m");
   expect(all).toContain("NA TE KIJKEN: 02/02/2027 - Overlapping");
-  // De onderaannemer krijgt zonder fout exact de bestaande urenstaat.
+  // De onderaannemer krijgt zijn rooster, met daarachter exact de bestaande urenstaat.
   const plain = await buildTimesheetPdf({ employeeName: "Test Aannemer", reportMonth: new Date("2027-02-01T00:00:00Z"), entries: [db.tables["tk_time_entries"]!.at(-1) as any] });
-  expect(await text(sent[1].message.attachments[0].contentBytes)).toEqual(await text(plain.bytes));
+  const [grid, ...rest] = await text(sent[1].message.attachments[0].contentBytes);
+  expect(rest).toEqual(await text(plain.bytes));
+  expect(grid).toContain("8u00 · 8,00 u");
+  expect(grid).not.toMatch(/te werken|overuren|te weinig|gedekt/i);
   // Nooit iets anders dan het verzendlogboek geschreven, en een tweede keer verstuurt niets.
   expect(new Set(db.writes.map((w) => w.table))).toEqual(new Set(["tk_monthly_report_jobs"]));
   expect(await (await processMonthlyTimesheets()).json()).toMatchObject({ sent: 0 });

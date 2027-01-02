@@ -1,8 +1,9 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { splitWorkedMinutes } from "@/lib/tikklok/special-hours";
 import { monthWindow } from "@/lib/employee-portal";
-import { addMonthPages, wrapPdf } from "@/lib/tikklok/month-report-pdf";
+import { addContractorPages, addMonthPages, wrapPdf } from "@/lib/tikklok/month-report-pdf";
 import { warningLine, type MonthReport } from "@/lib/tikklok/month-report";
+import type { ContractorMonth } from "@/lib/tikklok/contractor-month";
 import { countedOnce, type ReportWarning } from "@/lib/tikklok/clock-checks";
 import { verifiedTikklokMailbox } from './mailbox.server';
 type TimeEntry = { id?: string; clock_in: string; clock_out: string | null };
@@ -22,8 +23,10 @@ export async function buildTimesheetPdf(input: {
   reportMonth: Date;
   entries: TimeEntry[];
   splitSpecialHours?: boolean;
-  /** Maandrooster van een werknemer; een onderaannemer houdt alleen de bestaande urenstaat. */
+  /** Maandrooster van een werknemer. */
   report?: MonthReport | null;
+  /** Maandrooster van een onderaannemer, vóór de bestaande urenstaat; die blijft zoals ze is. */
+  contractorReport?: ContractorMonth | null;
   /** Alleen bij fouten in de registraties; zonder fouten blijft de urenstaat ongewijzigd. */
   warnings?: ReportWarning[];
 }) {
@@ -31,6 +34,7 @@ export async function buildTimesheetPdf(input: {
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   if (input.report) addMonthPages(pdf, { regular, bold }, input.report);
+  if (input.contractorReport) addContractorPages(pdf, { regular, bold }, input.contractorReport);
   const orange = rgb(0.95, 0.35, 0.08);
   const dark = rgb(0.08, 0.08, 0.08);
   const muted = rgb(0.42, 0.42, 0.42);

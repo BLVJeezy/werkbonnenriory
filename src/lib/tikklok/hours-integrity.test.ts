@@ -79,7 +79,10 @@ describe("saldo en overlapping", () => {
     seed({ tk_time_entries: two.map((e) => ({ ...e, employees })) });
     const rows = await call(getReport, { from: "2027-02-01T00:00:00Z", to: "2027-02-28T23:00:00Z" });
     expect(rows.map((r: any) => [r.minutes, r.counted_minutes, r.counted_day_minutes, r.invoice_amount])).toEqual([[180, 180, 180, 150], [480, 480, 480, 400]]);
-    expect(await call(getMonthReport, { employeeId: C1, month: "2027-02" })).toEqual({ kind: "contractor" });
+    expect(await call(getMonthReport, { employeeId: C1, month: "2027-02" })).toMatchObject({ kind: "contractor", report: { totals: { worked: 540 }, registered: { worked: 660, double: 120 }, provisional: true } });
+    // Een ander bedrijf of een ploeglogin komt er niet bij.
+    await expect(call(getMonthReport, { employeeId: C1, month: "2027-02" }, "vreemd")).rejects.toThrow();
+    await expect(call(getMonthReport, { employeeId: C1, month: "2027-02" }, "ploeg")).rejects.toThrow();
     const warnings = await call(getClockWarnings, { from: "2027-02-01T00:00:00Z", to: "2027-02-28T23:00:00Z" });
     expect(warnings).toMatchObject([{ code: "overlap", isContractor: true, employeeName: "Test Onderaannemer" }]);
     const o = await buildOvertime(db, C1, 40, null, EIGHT, "weekly", true);
