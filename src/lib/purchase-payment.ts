@@ -1,4 +1,5 @@
 import type { PontoTransaction } from './ponto-match';
+import { isCardText } from './payment-evidence';
 
 export type PayablePurchase = { id: string; invoice_number: string | null; payment_ref: string | null; total: number; kind: string; status: string; open?: number };
 const canonical = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -8,6 +9,8 @@ export function canExportPurchase(r: { kind: string; status: string; total: numb
 export function matchPurchasePayment(tx: PontoTransaction, rows: PayablePurchase[]) {
   const ref = canonical(tx.remittanceInformation ?? '');
   if (!ref || !Number.isFinite(tx.amount) || tx.amount === 0) return null;
+  // Een kaartontvangst van klanten is nooit een terugbetaling van een leverancier.
+  if (tx.amount > 0 && isCardText(tx.counterpartName, tx.remittanceInformation)) return null;
   const matches = rows.filter(r => {
     if (!['goedgekeurd', 'betaling_klaargezet'].includes(r.status)) return false;
     if (r.kind !== 'creditnota' && r.total <= 0) return false;

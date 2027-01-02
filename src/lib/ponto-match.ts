@@ -1,3 +1,5 @@
+import { isCardText, referencedDocs } from "./payment-evidence";
+
 export type PontoTransaction = {
   amount: number;
   remittanceInformation: string | null;
@@ -12,23 +14,16 @@ export type OpenInvoice = {
   paidAmount: number;
 };
 
-/** Digits only, so "20260817", "+++202/6081/70000+++" and "Factuur 2026-0817" all compare equal. */
-const digits = (s: string) => s.replace(/\D/g, "");
-
 /**
  * Pure: matches an incoming bank transaction to an open invoice.
- * Both the amount (to the cent) and the invoice number in the remittance must match.
+ * The remittance must point to exactly one invoice (structured reference first, else the full invoice number) and the amount must
+ * equal its open balance to the cent. Card payouts never carry a customer or invoice reference, so they are never matched here.
  */
 export function matchInvoice(tx: PontoTransaction, open: OpenInvoice[]): OpenInvoice | null {
-  if (tx.amount <= 0) return null;
-  const ref = digits(tx.remittanceInformation ?? "");
-  if (!ref) return null;
-  for (const inv of open) {
-    const due = Math.round((inv.total - inv.paidAmount) * 100) / 100;
-    if (due <= 0) continue;
-    if (Math.abs(tx.amount - due) > 0.005) continue;
-    const num = digits(inv.number);
-    if (num && ref.includes(num)) return inv;
-  }
-  return null;
+  if (!(tx.amount > 0) || isCardText(tx.counterpartName, tx.remittanceInformation)) return null;
+  const ref = referencedDocs(tx.remittanceInformation, open);
+  const inv = ref.kind === "document" && ref.docs.length === 1 ? ref.docs[0] : undefined;
+  if (!inv) return null;
+  const due = Math.round((inv.total - inv.paidAmount) * 100) / 100;
+  return due > 0 && Math.abs(tx.amount - due) < 0.005 ? inv : null;
 }

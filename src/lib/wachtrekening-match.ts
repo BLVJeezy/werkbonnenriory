@@ -1,3 +1,5 @@
+import { isCardText } from "./payment-evidence";
+
 export interface WachtrekeningLine {
   id: string;
   date: string | null;
@@ -193,7 +195,9 @@ function matchDocument(
       (numNorm.length >= 4 && searchNorm.includes(numNorm)) ||
       (refDigits.length >= 8 && searchDigits.includes(refDigits));
 
-    if (amtDiff > 0.05 && !hasRefMatch) return;
+    const overlap = tokenOverlap(party, searchText);
+    // Een gelijk bedrag alleen is geen bewijs: er is een verwijzing of dezelfde naam nodig.
+    if (!hasRefMatch && (amtDiff > 0.05 || overlap < 1)) return;
 
     let score = 0;
     const reasons: string[] = [];
@@ -203,7 +207,6 @@ function matchDocument(
 
     if (hasRefMatch) { score += 40; reasons.push("Factuurnr./mededeling"); }
 
-    const overlap = tokenOverlap(party, searchText);
     if (overlap >= 1) { score += Math.min(30, overlap * 15); reasons.push("Naam komt overeen"); }
 
     const dd = dayDiff(refDate, date);
@@ -215,16 +218,14 @@ function matchDocument(
     }
   };
 
-  // Outgoing (negative) -> prefer purchase invoices; incoming (positive) -> prefer sales invoices; check both as fallback for credit notes
-  if (line.amount <= 0) {
-    for (const p of purchases) checkCandidate("purchase", p.id, p.invoice_number ?? "", p.supplier_name, p.invoice_date, p.total, p.status, p.payment_ref);
+  // Uitgaand: aankoopfacturen of terugbetaalde verkoopcreditnota's. Inkomend: verkoopfacturen of aankoopcreditnota's van een leverancier.
+  const credit = (kind: string) => /credit/i.test(kind);
+  const card = line.amount > 0 && isCardText(`${line.counterparty} ${bankTx?.counterparty ?? ""}`, `${line.description} ${bankTx?.description ?? ""}`);
+  for (const p of purchases) {
+    if (line.amount === 0 || (line.amount < 0) !== credit(p.kind)) { if (!(card && credit(p.kind))) checkCandidate("purchase", p.id, p.invoice_number ?? "", p.supplier_name, p.invoice_date, p.total, p.status, p.payment_ref); }
   }
-  if (line.amount >= 0) {
-    for (const s of sales) checkCandidate("sales", s.id, s.number, s.customer_name, s.issue_date, s.total, s.status);
-  }
-  if (!best) {
-    for (const p of purchases) checkCandidate("purchase", p.id, p.invoice_number ?? "", p.supplier_name, p.invoice_date, p.total, p.status, p.payment_ref);
-    for (const s of sales) checkCandidate("sales", s.id, s.number, s.customer_name, s.issue_date, s.total, s.status);
+  for (const s of sales) {
+    if (line.amount === 0 || (line.amount > 0) !== credit(s.kind)) checkCandidate("sales", s.id, s.number, s.customer_name, s.issue_date, s.total, s.status);
   }
 
   return best;

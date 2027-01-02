@@ -17,9 +17,14 @@ import { BankInvoiceLinkDialog } from "@/components/BankInvoiceLinkDialog";
 import { manualBankPreview } from "@/lib/manual-bank-invoice";
 import { purchaseBankChoices } from "@/lib/bank-purchase-choice";
 import { isInvoiceReconciled } from "@/lib/bank-reconciliation-status";
+import { bankLinkLabel, bankLinkState, bookedRest, toBankLinkStatus, type BankLinkStatus } from "@/lib/bank-link-status";
+import { isCardTx, matchBankTx, toMatchDocs, type Match, type MatchDoc } from "@/lib/bank-auto-match";
+import { structuredReferences } from "@/lib/payment-evidence";
+import { ClaimDifferenceDialog, OverpaymentList, PaidBankLinkDialog, ReceiptReviewList, type BookedEntry, type DifferenceTarget, type Overpayment, type ReceiptReview } from "@/components/PaymentDifferenceDialogs";
+import { PontoReceiptImport } from "@/components/PontoReceiptImport";
 import { Badge } from "@/components/ui/badge";
 import { bankSplitSummary, docExpectsOutgoing, docOpenAmount } from "@/lib/bank-split";
-import { partialInvoiceCandidates } from "@/lib/bank-partial";
+import { partialInvoiceCandidates, partyMatches } from "@/lib/bank-partial";
 import { learnedAccount, type BankHistory } from "@/lib/bank-learned-account";
 import { PontoConnection } from "@/components/PontoConnection";
 import { CustomerCreditsWorklist } from "@/components/CustomerCreditsWorklist";
@@ -634,25 +639,20 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
   } });
   const historical = new Map((rebillQuery.data ?? []).map(r => [r.bank_tx_id,r]));
   // Verrichtingen van 0,00 zijn bankmeldingen (bv. nieuw domiciliëringsmandaat), geen betalingen.
-  const tx = rawTx.filter((t) => Math.abs(Number(t.amount)) >= 0.005).map((t) => { const allocated = r2(paymentAllocations.filter((a) => a.transaction_id === t.id).reduce((sum, a) => sum + Number(a.amount), 0)); return { ...t, original_amount: Number(t.amount), allocated_amount: allocated, amount: !t.entry_id && allocated > 0 ? Math.sign(Number(t.amount)) * r2(Math.abs(Number(t.amount)) - allocated) : Number(t.amount) }; });
+  const tx = useMemo(() => rawTx.filter((t) => Math.abs(Number(t.amount)) >= 0.005).map((t) => { const allocated = r2(paymentAllocations.filter((a) => a.transaction_id === t.id).reduce((sum, a) => sum + Number(a.amount), 0)); return { ...t, original_amount: Number(t.amount), allocated_amount: allocated, amount: !t.entry_id && allocated > 0 ? Math.sign(Number(t.amount)) * r2(Math.abs(Number(t.amount)) - allocated) : Number(t.amount) }; }), [rawTx, paymentAllocations]);
   const { data: open = [] } = useQuery({ queryKey: ["fin", "open-inv", c], queryFn: async () => (await db.from("fin_invoices").select("*, fin_invoice_lines(ex_vat, vat)").eq("company_id", c).neq("status", "betaald")).data ?? [] });
-  const { data: paidNoTx = [] } = useQuery({ queryKey: ["fin", "paid-unlinked", c], queryFn: async () => {
-    const paid = (await fetchAll((a, b) => db.from("fin_invoices").select("*, fin_invoice_lines(ex_vat, vat)").eq("company_id", c).eq("status", "betaald").eq("doc_type", "factuur").order("id").range(a, b))) as any[];
-    const linked = new Set(((await fetchAll((a, b) => db.from("fin_bank_tx").select("matched_invoice_id").eq("company_id", c).not("matched_invoice_id", "is", null).order("id").range(a, b))) as any[]).map((r) => r.matched_invoice_id));
-    // Eén betaling voor meerdere facturen: de journaalreferentie bevat alle factuurnummers.
-    const refs = ((await fetchAll((a, b) => db.from("fin_journal_entries").select("reference").eq("company_id", c).eq("source", "bank").not("reference", "is", null).order("id").range(a, b))) as any[]);
-    const nums = new Set(refs.flatMap((r) => String(r.reference).split(",").map((x: string) => x.trim()).filter(Boolean)));
-    // Met een creditnota verrekend: dat deel hoeft niet meer via de bank afgeletterd te worden.
-    const credited = new Map<string, number>();
-    const add = (k: string | null | undefined, v: number) => { if (k) credited.set(k, r2((credited.get(k) ?? 0) + Math.abs(v))); };
-    ((await fetchAll((a, b) => db.from("invoices").select("credit_for, total").eq("kind", "creditnota").not("credit_for", "is", null).order("id").range(a, b))) as any[]).forEach((r) => add(`wb-${r.credit_for}`, Number(r.total)));
-    ((await fetchAll((a, b) => db.from("fin_invoices").select("original_invoice_id, fin_invoice_lines(ex_vat, vat)").eq("company_id", c).eq("doc_type", "creditnota").not("original_invoice_id", "is", null).order("id").range(a, b))) as any[]).forEach((r) => add(r.original_invoice_id, (r.fin_invoice_lines ?? []).reduce((s: number, l: any) => s + Number(l.ex_vat) + Number(l.vat), 0)));
-    const { data: rebills, error: rebillError } = await db.from('sales_rebills').select('original_fin_invoice_id,replacement_invoice_id,credit_note_id,surplus_invoice_id').eq('company_id', c);
-    if (rebillError) throw rebillError;
-    const historicalOrigins = new Set((rebills ?? []).map((r: any) => r.original_fin_invoice_id));
-    const historicalRefs = new Set((rebills ?? []).flatMap((r: any) => [r.replacement_invoice_id, r.credit_note_id].map((id: string) => `wb-${id}`)));
-    return paid.filter(i => !historicalOrigins.has(i.id) && !historicalRefs.has(i.source_ref)).map((i) => ({ ...i, credited: r2((credited.get(i.id) ?? 0) + (i.source_ref ? credited.get(i.source_ref) ?? 0 : 0)) })).filter((i) => !linked.has(i.id) && !(i.number && nums.has(i.number)) && total(i) - i.credited > 0.005);
-  } });
+  // Bankkoppeling per factuur, afgeleid uit werkelijke bankboekingen — nooit uit een betaald-markering of een betaling op de werkbon.
+  const { data: overpayments = [] } = useQuery({ queryKey: ["fin", "customer-overpayments", c], queryFn: async () => fetchAll<Overpayment & { invoice_id: string }>((a, b) => supabase.from("fin_customer_overpayments").select("*, fin_invoices(number, counterparty)").eq("company_id", c).order("id").range(a, b)) });
+  // Betwiste kaartbedragen: het deel boven de factuur blijft ongeboekt en geblokkeerd tot de betwisting opgeheven is.
+  const { data: reviews = [] } = useQuery({ queryKey: ["fin", "receipt-reviews", c], queryFn: async () => fetchAll<ReceiptReview>((a, b) => supabase.from("fin_receipt_reviews").select("*, fin_invoices(number, counterparty)").eq("company_id", c).order("id").range(a, b)) });
+  const held = useMemo(() => new Map(reviews.filter((r) => !r.released_at).map((r) => [r.transaction_id, r])), [reviews]);
+  // Al geboekte betalingsverschillen die nog aan geen factuur hangen; er worden er nooit nieuwe geboekt.
+  const { data: booked = [] } = useQuery({ queryKey: ["fin", "payment-difference-candidates", c], queryFn: async () => { const { data, error } = await supabase.rpc("fin_payment_difference_candidates", { _company: c }); if (error) throw new Error(error.message); return (data ?? []).map((r): BookedEntry => ({ ...r, amount: Number(r.amount) })); } });
+  const { data: allInv = [] } = useQuery({ queryKey: ["fin", "inv-all", c], queryFn: async () => (await fetchAll((a, b) => db.from("fin_invoices").select("*, fin_invoice_lines(ex_vat, vat)").eq("company_id", c).order("id").range(a, b))) as any[] });
+  const { data: linkStatus } = useQuery({ queryKey: ["fin", "bank-link-status", c], queryFn: async () => new Map<string, BankLinkStatus>((await fetchAll<any>((a, b) => db.rpc("fin_bank_link_status", { _company: c }).order("invoice_id").range(a, b))).map((r) => { const st = toBankLinkStatus(r); return [st.invoice_id, st] as const; })) });
+  const { data: paidAll = [] } = useQuery({ queryKey: ["fin", "paid-unlinked", c], queryFn: async () => (await fetchAll((a, b) => db.from("fin_invoices").select("*, fin_invoice_lines(ex_vat, vat)").eq("company_id", c).eq("status", "betaald").eq("doc_type", "factuur").order("id").range(a, b))) as any[] });
+  // Betaald door de klant, maar (een deel van) de bankontvangst hangt er nog niet aan.
+  const paidNoTx = useMemo(() => !linkStatus ? [] : paidAll.flatMap((i: any) => { const st = linkStatus.get(i.id); return st && bankLinkState(st) === "bank_open" ? [{ ...i, link: st, credited: st.credited }] : []; }), [paidAll, linkStatus]);
   const [bankAcc, setBankAcc] = useState("550200");
   const ctl = controlAccounts(accounts.map((a) => a.number));
   useEffect(() => { if (accounts.length) setBankAcc(ctl.bank); }, [accounts.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -687,11 +687,7 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
   const reconcile = async (t: any, inv: any | any[]) => {
     const list = Array.isArray(inv) ? inv : [inv];
     // Al betaald gemarkeerde facturen (afrekening op werkbon): enkel de bankkant boeken, kaartcommissie naar 653000.
-    if (list.length > 1 && list.every((i) => i.status === 'betaald')) {
-      const { data, error } = await db.rpc('fin_settle_paid_invoices' as any, { _transaction: t.id, _invoices: list.map((i) => i.id), _bank_account: t.bank_account ?? bankAcc, _counter_account: list[0].direction === 'aankoop' ? ctl.leveranciers : ctl.klanten, _gross: grossOf(t) ?? undefined } as any);
-      if (error) throw new Error(error.message);
-      return data;
-    }
+    if (list.length > 1 && list.every((i) => i.status === 'betaald')) return linkPaidMulti(t, list, list.map((i) => bankRestOf(i)));
     if (grossOf(t) == null && list.every((i) => i.status !== 'betaald')) {
       let available = Math.abs(Number(t.amount));
       const allocations = [...list].sort((a, b) => String(a.id).localeCompare(String(b.id))).map((i) => { const amount = r2(Math.min(available, Math.abs(remaining(i)))); available = r2(available - amount); return { type: 'finance', id: i.id, amount }; }).filter((a) => a.amount > 0);
@@ -700,6 +696,28 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
       return data;
     }
     const { data, error } = await db.rpc("fin_reconcile_bank_multi" as any, { _transaction: t.id, _invoices: list.map((i) => i.id), _bank_account: t.bank_account ?? bankAcc, _counter_account: list[0].direction === "aankoop" ? ctl.leveranciers : ctl.klanten, _gross: grossOf(t) ?? undefined } as any);
+    if (error) throw new Error(error.message);
+    return data;
+  };
+  // Bank-rest van een al betaalde factuur: wat de klant betaalde en nog niet aan een echte bankontvangst hangt.
+  const bankRestOf = (i: any) => !i.purchase_id && i.status === 'betaald' && i.doc_type === 'factuur' ? Number(linkStatus?.get(i.id)?.bank_rest ?? 0) : 0;
+  const bankLinkedOf = (i: any) => Number(linkStatus?.get(i.id)?.bank_linked ?? 0);
+  // Eén bestaande ontvangst voor meerdere al betaalde facturen: alleen de bankkant, nooit het betaalde bedrag.
+  const linkPaidMulti = async (t: any, list: any[], amounts: number[]) => {
+    const gross = grossOf(t);
+    const sum = r2(amounts.reduce((a, n) => a + n, 0));
+    const fresh = list.every((i) => bankLinkedOf(i) === 0);
+    if (gross != null && Math.abs(sum - gross) < 0.005 && list[0]?.direction !== 'aankoop') {
+      const { data, error } = await db.rpc('fin_settle_paid_gross', { _transaction: t.id, _allocations: list.map((i, k) => ({ id: i.id, amount: amounts[k] })), _gross: gross });
+      if (error) throw new Error(error.message);
+      return data;
+    }
+    if (gross != null || (fresh && !t.allocated_amount && Math.abs(sum - Math.abs(Number(t.amount))) < 0.005)) {
+      const { data, error } = await db.rpc('fin_settle_paid_invoices' as any, { _transaction: t.id, _invoices: list.map((i) => i.id), _bank_account: t.bank_account ?? bankAcc, _counter_account: list[0].direction === 'aankoop' ? ctl.leveranciers : ctl.klanten, _gross: gross ?? undefined } as any);
+      if (error) throw new Error(error.message);
+      return data;
+    }
+    const { data, error } = await db.rpc('fin_split_bank_payment', { _transaction: t.id, _allocations: list.map((i, k) => ({ type: 'paid', id: i.id, amount: amounts[k] })).filter((a) => (a.amount ?? 0) > 0) });
     if (error) throw new Error(error.message);
     return data;
   };
@@ -724,25 +742,38 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
   // Kaartuitbetalingen (Europabank): koppelen op het bruto bedrag uit de mededeling; commissie gaat naar 653000.
   const grossOf = (t: any) => cardGross(t.description, Number(t.amount));
   const effAmt = (t: any) => grossOf(t) ?? Math.abs(Number(t.amount));
-  const paidCands = (t: any) => { const amt = Number(t.amount); return paidNoTx.filter((i: any) => !paymentAllocations.some((a) => a.invoice_id === i.id) && (amt < 0) === (i.direction === "aankoop") && Math.abs(total(i) - effAmt(t)) < 0.025); };
-  const settleClick = async (t: any, inv: any) => { try { await settle(t, inv); toast.success("Afgeletterd met betaalde factuur"); refresh(); } catch (e: any) { toast.error(e.message); } };
-  // Betaald gemarkeerde factuur afletteren met (een deel van) een willekeurige openstaande betaling.
-  const paidBankDone = (i: any) => r2(paymentAllocations.filter((a) => a.invoice_id === i.id).reduce((s, a) => s + Number(a.amount), 0));
-  const paidRest = (i: any) => r2(Math.max(0, total(i) - Number(i.credited ?? 0) - paidBankDone(i)));
-  const settlePaidWith = async (t: any, inv: any) => {
-    const rest = paidRest(inv);
-    if (!t.allocated_amount && !paidBankDone(inv) && Math.abs(effAmt(t) - rest) < 0.025) return settleClick(t, inv);
-    const deel = r2(Math.min(Math.abs(Number(t.amount)), rest));
-    if (deel <= 0) return void toast.error("Niets meer af te letteren");
-    if (!confirm(`${inv.number} afletteren met ${eur(deel)} van de betaling van ${t.tx_date} (${t.counterparty ?? ""}, nog open ${eur(Math.abs(Number(t.amount)))})?${Math.abs(Number(t.amount)) > deel + 0.005 ? `\nDe rest van de betaling (${eur(r2(Math.abs(Number(t.amount)) - deel))}) blijft open voor andere facturen.` : ""}${rest > deel + 0.005 ? `\nVan de factuur blijft ${eur(r2(rest - deel))} nog af te letteren.` : ""}`)) return;
-    const { error } = await db.rpc("fin_split_bank_payment", { _transaction: t.id, _allocations: [{ type: "paid", id: inv.id, amount: deel }] });
-    if (error) return void toast.error(error.message);
-    toast.success("Afgeletterd met betaalde factuur"); refresh();
+  const paidBankDone = (i: any) => Number(i.link?.bank_linked ?? 0);
+  const paidRest = (i: any) => Number(i.link?.bank_rest ?? 0);
+  const paidInfo = (i: any) => `Klant betaald ${eur(Number(i.link?.customer_paid ?? 0))} · bank gekoppeld ${eur(paidBankDone(i))} · nog bank afletteren ${eur(paidRest(i))}`;
+  // Al betaalde factuur koppelen aan (een deel van) een bestaande bankverrichting: altijd via het keuzevenster.
+  // Een verschil wordt daar nooit vanzelf weggewerkt, ook geen cent; het betaalde bedrag wijzigt niet.
+  const [paidLink, setPaidLink] = useState<{ t: any; inv: any } | null>(null);
+  const [diffTarget, setDiffTarget] = useState<DifferenceTarget | null>(null);
+  const settlePaidWith = (t: any, inv: any) => { if (paidRest(inv) <= 0.005) return void toast.error("Niets meer af te letteren"); setPaidLink({ t, inv }); };
+  const settlePaidMulti = async (t: any, list: any[], amounts: number[]) => {
+    if (!confirm(`Bestaande verrichting ${t.tx_date} · ${t.counterparty ?? ""} · ${eur(Number(t.amount))}${grossOf(t) != null ? ` (bruto ${eur(grossOf(t) ?? 0)}, commissie ${eur(r2((grossOf(t) ?? 0) - Math.abs(Number(t.amount))))} naar 653000)` : ""} koppelen aan ${list.length} al betaalde facturen?\n${list.map((i, k) => `${i.counterparty ?? ""} ${i.number}: ${eur(amounts[k] ?? 0)}`).join("\n")}\nAlleen de bankkant wordt geboekt; de betaalde bedragen wijzigen niet.`)) return;
+    try { await linkPaidMulti(t, list, amounts); toast.success(`Bank gekoppeld aan ${list.length} betaalde facturen`); refresh(); } catch (e: any) { toast.error(e.message); }
   };
   // Creditnota's hebben een negatief totaal: hun open saldo blijft negatief (anders verdween de afpuntknop).
   const remaining = (i: any) => i.doc_type === "creditnota" ? r2(Math.min(0, total(i) + Number(i.paid_amount ?? 0))) : r2(Math.max(0, total(i) - Number(i.paid_amount ?? 0)));
   // Deelbetaling: betaling kleiner dan het openstaande bedrag, enkel voorstellen bij overeenkomende naam of nummer.
   const partialCands = (t: any) => grossOf(t) == null ? partialInvoiceCandidates(t, open, remaining, effAmt(t)).slice(0, 3) : [];
+  // Waar hoort elke nog te verwerken verrichting bij? Verwijzing eerst, kaart alleen via terminaldag en werkbon, nooit op bedrag alleen.
+  const matches = useMemo(() => {
+    const out = new Map<string, Match<MatchDoc & { row: any }>>();
+    if (!linkStatus || !allInv.length) return out;
+    const docs = toMatchDocs(allInv, linkStatus);
+    const todo = tx.filter((t) => !t.entry_id && !t.matched_purchase_invoice_id && !held.has(t.id) && !ownTransfer(t)).map((t) => ({ ...t, amount: Number(t.amount), gross: t.allocated_amount ? null : grossOf(t) }));
+    for (const t of todo) out.set(t.id, matchBankTx(t, docs, todo, booked));
+    return out;
+  }, [tx, allInv, linkStatus, held, booked, accounts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const linkMatch = (t: any, m: Match<MatchDoc & { row: any }>) => {
+    const list = m.docs.map((d) => d.row); const first = m.docs[0];
+    if (!first) return;
+    if (list.length > 1) return m.docs.every((d) => d.paid) ? settlePaidMulti(t, list, m.amounts) : afpunten([t], list);
+    if (first.paid) return settlePaidWith(t, first.row);
+    return effAmt(t) < first.rest - 0.005 ? partialMatch(t, first.row) : match(t, first.row);
+  };
   const partialMatch = async (t: any, inv: any) => {
     const rest = Math.abs(remaining(inv));
     const deel = r2(Math.min(Math.abs(Number(t.amount)), rest));
@@ -788,8 +819,10 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
   const [zoek, setZoek] = useState("");
   const [selInv, setSelInv] = useState<Set<string>>(new Set());
   const zq = zoek.trim().toLowerCase();
-  const vis = tx.filter((t) => !t.entry_id && !t.matched_purchase_invoice_id && (!zq || `${t.counterparty ?? ""} ${t.description ?? ""} ${t.amount}`.toLowerCase().includes(zq))).slice(0, zq ? 1000 : 200);
+  const vis = tx.filter((t) => !t.entry_id && !t.matched_purchase_invoice_id && (!zq || `${t.counterparty ?? ""} ${t.description ?? ""} ${t.amount} ${t.tx_date} ${Math.abs(Number(t.amount)).toFixed(2).replace(".", ",")}`.toLowerCase().includes(zq))).slice(0, zq ? 1000 : 200);
   const invHits = zq.length >= 2 ? open.filter((i: any) => `${i.counterparty ?? ""} ${i.number ?? ""}`.toLowerCase().includes(zq)) : [];
+  const paidHay = (i: any) => `${i.counterparty ?? ""} ${i.number ?? ""} ${i.invoice_date ?? ""} ${total(i).toFixed(2)} ${total(i).toFixed(2).replace(".", ",")} ${paidRest(i).toFixed(2)} ${paidRest(i).toFixed(2).replace(".", ",")}`.toLowerCase();
+  const paidHits = zq.length >= 2 ? paidNoTx.filter((i: any) => paidHay(i).includes(zq)) : [];
   const afpunten = async (lijst: any[], facturen: any[]) => {
     if (lijst.length !== 1 || !facturen.length) return void toast.error("Kies één betaling en één of meer facturen.");
     try { await reconcile(lijst[0], facturen); toast.success(facturen.length > 1 ? `${facturen.length} facturen afgeletterd met één betaling` : "Afgeletterd en geboekt"); refresh(); }
@@ -811,10 +844,10 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
     return booked.map((t): BankHistory => ({ counterparty: t.counterparty, counterparty_account: t.counterparty_account, amount: Number(t.amount), accounts: byEntry.get(t.entry_id) ?? [] }));
   }, enabled: tx.length > 0 });
   useEffect(() => {
-    if (autoBusy.current || !accounts.length || !tx.length || !undoneTx || !bankHistory) return;
+    if (autoBusy.current || !accounts.length || !tx.length || !undoneTx || !bankHistory || !linkStatus || !allInv.length) return;
     undoneTx.forEach((id) => autoTried.current.add(id));
     // Overboekingen tussen eigen rekeningen (bv. 550200 → 550700) altijd meteen intern verrekenen.
-    const transfers = tx.filter((t) => !t.entry_id && !t.matched_purchase_invoice_id && !t.allocated_amount && !autoTried.current.has(t.id) && ownTransfer(t));
+    const transfers = tx.filter((t) => !t.entry_id && !t.review_only && !t.matched_purchase_invoice_id && !t.allocated_amount && !autoTried.current.has(t.id) && ownTransfer(t));
     if (transfers.length) {
       transfers.forEach((t) => autoTried.current.add(t.id));
       autoBusy.current = true;
@@ -830,47 +863,24 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
       return;
     }
     if (!open.length && !paidNoTx.length) return;
-    const todo = tx.filter((t) => !t.entry_id && !t.matched_purchase_invoice_id && !t.allocated_amount && !ownTransfer(t));
+    const todo = tx.filter((t) => !t.entry_id && !t.review_only && !held.has(t.id) && !t.matched_purchase_invoice_id && !t.allocated_amount && !ownTransfer(t));
     const fresh = (t: any) => !autoTried.current.has(t.id);
-    const candOf = (t: any) => { const amt = Number(t.amount); return open.filter((i: any) => (amt < 0) === docExpectsOutgoing(i) && Math.abs(Math.abs(remaining(i)) - effAmt(t)) < 0.025); };
-    const pairs = todo.map((t) => [t, candOf(t)] as const).filter(([, cs]) => cs.length === 1);
-    const usage = new Map<string, number>();
-    for (const t of todo) for (const i of candOf(t)) usage.set(i.id, (usage.get(i.id) ?? 0) + 1);
-    // Automatisch enkel als ook de naam (of het factuurnummer) overeenkomt — een gelijk bedrag alleen is niet genoeg.
-    const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]/g, "");
-    const sameParty = (t: any, i: any) => {
-      if (grossOf(t) != null) return true; // bruto bedrag op de cent, eenduidig gecontroleerd via usage
-      const hay = norm(`${t.counterparty ?? ""} ${t.description ?? ""}`);
-      const nr = String(i.number ?? "").replace(/\D/g, "");
-      if (nr.length >= 4 && hay.replace(/\s/g, "").includes(nr)) return true;
-      return norm(i.counterparty ?? "").split(/\s+/).some((w) => w.length >= 4 && hay.includes(w));
-    };
-    const sure = pairs.filter(([t, cs]) => fresh(t) && usage.get(cs[0].id) === 1 && sameParty(t, cs[0]));
-    // Handmatig betaald gemarkeerde facturen: enkel bij één eenduidige verrichting met dezelfde naam of hetzelfde nummer.
-    const pUse = new Map<string, number>();
-    const pc = new Map<string, any[]>();
-    for (const t of todo) { if (candOf(t).length) continue; const cs = paidCands(t).filter((i: any) => sameParty(t, i)); pc.set(t.id, cs); for (const i of cs) pUse.set(i.id, (pUse.get(i.id) ?? 0) + 1); }
-    const surePaid = todo.filter((t) => fresh(t) && pc.get(t.id)?.length === 1 && pUse.get(pc.get(t.id)![0].id) === 1).map((t) => [t, pc.get(t.id)!] as const);
+    const used = new Set<string>();
+    const sure = todo.flatMap((t) => { const m = fresh(t) ? matches.get(t.id) : undefined; const d = m?.verdict === "auto" && m.docs.length === 1 ? m.docs[0] : undefined; if (!d || used.has(d.id)) return []; used.add(d.id); return [[t, d] as const]; });
     // Vaste kosten: geen passende factuur, geen open factuur op naam van deze partij, en eerdere boekingen altijd op dezelfde rekening.
-    const taken = new Set([...sure.map(([t]) => t.id), ...surePaid.map(([t]) => t.id)]);
-    const hasOpenFor = (t: any) => open.some((i: any) => (Number(t.amount) < 0) === docExpectsOutgoing(i) && sameParty({ ...t, description: t.counterparty }, i));
-    const sureFixed = todo.filter((t) => fresh(t) && !taken.has(t.id) && !candOf(t).length && !paidCands(t).length && grossOf(t) == null && !hasOpenFor(t))
+    const taken = new Set(sure.map(([t]) => t.id));
+    const evidence = (t: any) => !!matches.get(t.id)?.docs.length || (Number(t.amount) > 0 && structuredReferences(t.description).length > 0);
+    const sameAmount = (t: any) => [...open, ...paidNoTx].some((i: any) => (Number(t.amount) < 0) === docExpectsOutgoing(i) && Math.abs((i.status === "betaald" ? paidRest(i) : Math.abs(remaining(i))) - effAmt(t)) < 0.005);
+    const hasOpenFor = (t: any) => open.some((i: any) => (Number(t.amount) < 0) === docExpectsOutgoing(i) && partyMatches(t.counterparty ?? "", i.counterparty ?? "", i.number));
+    const sureFixed = todo.filter((t) => fresh(t) && !taken.has(t.id) && !isCardTx(t) && !evidence(t) && !sameAmount(t) && !hasOpenFor(t))
       .map((t) => [t, learnedAccount(bankHistory, t)] as const).filter((x): x is readonly [any, string] => !!x[1]);
     sure.forEach(([t]) => autoTried.current.add(t.id));
-    surePaid.forEach(([t]) => autoTried.current.add(t.id));
     sureFixed.forEach(([t]) => autoTried.current.add(t.id));
-    if (!sure.length && !surePaid.length && !sureFixed.length) return;
+    if (!sure.length && !sureFixed.length) return;
     autoBusy.current = true;
     (async () => {
       let n = 0;
-      for (const [t, cs] of sure) {
-        const inv = cs[0]; const counter = inv.direction === "aankoop" ? ctl.leveranciers : ctl.klanten;
-        try {
-          await reconcile(t, inv);
-          n++;
-        } catch { /* blijft manueel te verwerken */ }
-      }
-      for (const [t, cs] of surePaid) { try { await settle(t, cs[0]); n++; } catch { /* manueel */ } }
+      for (const [t, d] of sure) { try { if (d.paid) await settle(t, d.row); else await reconcile(t, d.row); n++; } catch { /* blijft manueel te verwerken */ } }
       for (const [t, account] of sureFixed) {
         try { const id = await post(c, "bank", t.tx_date, `Automatisch (vaste kost) · ${t.description || t.counterparty || "Bankverrichting"}`, null, "bank", t.id, paymentEntry(Number(t.amount), t.bank_account ?? bankAcc, account)); await linkEntry(t.id, id); n++; }
         catch { /* blijft manueel */ }
@@ -879,10 +889,9 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
       await refresh();
       autoBusy.current = false;
     })();
-  }, [tx, open, paidNoTx, accounts.length, undoneTx, bankHistory]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tx, open, paidNoTx, accounts.length, undoneTx, bankHistory, matches]); // eslint-disable-line react-hooks/exhaustive-deps
   // Factuurinfo bij afgeletterde verrichtingen + wachtrekening (499000) voor verrichtingen zonder factuur.
   const WACHT = "499000";
-  const { data: allInv = [] } = useQuery({ queryKey: ["fin", "inv-all", c], queryFn: async () => (await fetchAll((a, b) => db.from("fin_invoices").select("*, fin_invoice_lines(ex_vat, vat)").eq("company_id", c).order("id").range(a, b))) as any[] });
   const { data: appPurchases = [] } = useQuery({ queryKey: ['fin', 'app-purchase-bank', c], queryFn: async () => {
     const { data: company, error } = await db.from('companies').select('name').eq('id', c).single();
     if (error) throw error;
@@ -905,26 +914,29 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
   const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>({});
   const splitInvoices = invoiceChoices.filter((i) => splitAmounts[i.id] !== undefined);
   const splitSummary = bankSplitSummary(Number(manualTx?.amount ?? 0), splitInvoices.map((i) => parseAmount(splitAmounts[i.id]) ?? NaN));
-  const splitError = splitInvoices.some((i) => (Number(manualTx?.amount) < 0) !== docExpectsOutgoing(i) || (i.purchase_id && !['goedgekeurd','betaling_klaargezet'].includes(i.status)) || (parseAmount(splitAmounts[i.id]) ?? 0) > docOpenAmount(i, total(i)) + 0.005);
+  // Al betaalde factuur met bank-rest: te koppelen voor die rest (alleen bankkant); anders het openstaande saldo.
+  const paidOnly = (i: any) => !i.purchase_id && i.status === 'betaald' && i.doc_type === 'factuur';
+  const linkable = (i: any) => paidOnly(i) ? bankRestOf(i) : docOpenAmount(i, total(i));
+  const splitError = splitInvoices.some((i) => (Number(manualTx?.amount) < 0) !== docExpectsOutgoing(i) || (i.purchase_id && !['goedgekeurd','betaling_klaargezet'].includes(i.status)) || (parseAmount(splitAmounts[i.id]) ?? 0) > linkable(i) + 0.005);
   const cardGrossManual = manualTx ? grossOf(manualTx) : null;
-  const cardSplitOk = cardGrossManual != null && splitInvoices.length > 1 && Math.abs(splitInvoices.reduce((s2, i) => s2 + (i.status === 'betaald' ? total(i) : total(i) - Number(i.paid_amount ?? 0)), 0) - cardGrossManual) < 0.025;
+  const cardSplitOk = cardGrossManual != null && splitInvoices.length >= 1 && (splitInvoices.length > 1 || splitInvoices.every((i) => paidOnly(i))) && Math.abs(splitInvoices.reduce((s2, i) => s2 + (paidOnly(i) ? bankRestOf(i) : total(i) - Number(i.paid_amount ?? 0)), 0) - cardGrossManual) < 0.005;
   const linkSplit = async () => {
     if (!manualTx || manualBusy) return;
     // Kaartuitbetaling (Europabank): facturen volledig op het bruto bedrag uit de mededeling, rest naar bankkosten.
     const gross = grossOf(manualTx);
-    if (gross != null && splitInvoices.length > 1 && Math.abs(splitInvoices.reduce((s2, i) => s2 + (i.status === 'betaald' ? total(i) : total(i) - Number(i.paid_amount ?? 0)), 0) - gross) < 0.025) {
+    if (gross != null && splitInvoices.length >= 1 && (splitInvoices.length > 1 || splitInvoices.every((i) => paidOnly(i))) && Math.abs(splitInvoices.reduce((s2, i) => s2 + (paidOnly(i) ? bankRestOf(i) : total(i) - Number(i.paid_amount ?? 0)), 0) - gross) < 0.005) {
       if (!confirm(`${splitInvoices.length} facturen volledig afletteren op bruto ${eur(gross)}; ${eur(r2(gross - Math.abs(Number(manualTx.amount))))} commissie naar 653000 Bankkosten.`)) return;
       setManualBusy(true);
-      try { await reconcile(manualTx, splitInvoices); toast.success(`${splitInvoices.length} facturen afgeletterd op bruto ${eur(gross)}`); setManualTx(null); setSplitAmounts({}); await refresh(); }
+      try { if (splitInvoices.every((i) => paidOnly(i))) await linkPaidMulti(manualTx, splitInvoices, splitInvoices.map((i) => bankRestOf(i))); else await reconcile(manualTx, splitInvoices); toast.success(`${splitInvoices.length} facturen afgeletterd op bruto ${eur(gross)}`); setManualTx(null); setSplitAmounts({}); await refresh(); }
       catch (error) { toast.error(error instanceof Error ? error.message : 'Afletteren mislukt'); }
       finally { setManualBusy(false); }
       return;
     }
     if (!splitSummary.valid || splitError) return;
-    if (!confirm(`${eur(splitSummary.sum)} afletteren over ${splitInvoices.length} facturen; ${eur(splitSummary.difference)} blijft open.\n${splitInvoices.map((i) => `${i.counterparty} ${i.number}: ${eur(parseAmount(splitAmounts[i.id]) ?? 0)}`).join('\n')}`)) return;
+    if (!confirm(`${eur(splitSummary.sum)} afletteren over ${splitInvoices.length} facturen; ${eur(splitSummary.difference)} blijft open.\n${splitInvoices.map((i) => `${i.counterparty} ${i.number}: ${eur(parseAmount(splitAmounts[i.id]) ?? 0)}${paidOnly(i) ? ' (klant betaalde al — alleen bankkant, betaald bedrag wijzigt niet)' : ''}`).join('\n')}`)) return;
     setManualBusy(true);
     try {
-      const { error } = await db.rpc(manualTx.waiting ? 'fin_allocate_waiting_bank' : 'fin_split_bank_payment', { _transaction: manualTx.id, _allocations: splitInvoices.map((i) => ({ type: i.purchase_id ? 'purchase' : 'finance', id: i.purchase_id ?? i.id, amount: parseAmount(splitAmounts[i.id]) })) });
+      const { error } = await db.rpc(manualTx.waiting ? 'fin_allocate_waiting_bank' : 'fin_split_bank_payment', { _transaction: manualTx.id, _allocations: splitInvoices.map((i) => ({ type: i.purchase_id ? 'purchase' : paidOnly(i) ? 'paid' : 'finance', id: i.purchase_id ?? i.id, amount: parseAmount(splitAmounts[i.id]) })) });
       if (error) throw new Error(error.message);
       toast.success(`${eur(splitSummary.sum)} afgeletterd; ${eur(splitSummary.difference)} blijft open`);
       setManualTx(null); setSplitAmounts({}); await refresh();
@@ -945,6 +957,9 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
       } else if (manualPreview.mode !== 'payment') {
         const { error } = await db.rpc('fin_link_manual_bank', { _transaction: manualTx.id, _invoice: manualInvoice.id, _mode: manualPreview.mode });
         if (error) throw new Error(error.message);
+      } else if (manualInvoice.status === 'betaald' && manualInvoice.direction === 'verkoop' && linkStatus?.get(manualInvoice.id)) {
+        // Al betaalde verkoopfactuur: via het keuzevenster, zodat een verschil nooit stil verdwijnt.
+        setPaidLink({ t: manualTx, inv: { ...manualInvoice, link: linkStatus.get(manualInvoice.id) } }); setManualTx(null); return;
       } else if (manualInvoice.status === 'betaald') await settle(manualTx, manualInvoice);
       else await reconcile(manualTx, manualInvoice);
       toast.success(manualPreview.mode === 'refund' ? 'Terugstorting gekoppeld; factuur blijft betaald' : 'Betaling gekoppeld en geboekt');
@@ -971,6 +986,24 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
   const [betaalOpen, setBetaalOpen] = useState<string | null>(null);
   const [betaalZoek, setBetaalZoek] = useState<Record<string, string>>({});
   const paidOpen = paidNoTx.filter((i: any) => paidRest(i) > 0.005);
+  // Rest die exact gelijk is aan een al geboekt, nog niet gekoppeld verschil: alleen de koppeling ontbreekt.
+  const smallDiffs = useMemo(() => !linkStatus ? [] : paidAll.flatMap((i: any) => { const st = linkStatus.get(i.id); const amount = st && i.direction === "verkoop" ? bookedRest(st, booked.map((b) => b.amount)) : 0; return st && amount ? [{ i, st, amount }] : []; }), [paidAll, linkStatus, booked]);
+  // Cash van de werkbon: apart, geen bankrest.
+  const cashOpen = useMemo(() => !linkStatus ? [] : paidAll.flatMap((i: any) => { const st = linkStatus.get(i.id); return st && !st.historic && !st.uncertain && st.cash_rest > 0.005 ? [{ i, st }] : []; }), [paidAll, linkStatus]);
+  const { data: diffs = [] } = useQuery({ queryKey: ["fin", "payment-differences", c], queryFn: async () => (await db.from("fin_payment_differences").select("*, fin_invoices(number, counterparty)").eq("company_id", c).order("created_at", { ascending: false }).limit(200)).data ?? [] });
+  const releaseDiff = async (d: any) => {
+    if (!confirm(`Koppeling van betalingsverschil ${eur(Number(d.amount))} met ${d.fin_invoices?.number ?? "de factuur"} losmaken?\nDe bestaande boeking blijft staan; het bedrag staat weer als nog af te letteren.`)) return;
+    const { error } = await db.rpc("fin_release_payment_difference", { _difference: d.id });
+    if (error) return void toast.error(error.message);
+    toast.success("Betalingsverschil losgekoppeld"); refresh();
+  };
+  const linkCashDeposit = async (t: any, i: any, st: BankLinkStatus) => {
+    const deel = r2(Math.min(Math.abs(Number(t.amount)), st.cash_rest));
+    if (!confirm(`Storting ${t.tx_date} · ${t.counterparty ?? ""} · ${eur(Number(t.amount))} koppelen aan de cash van ${i.counterparty ?? ""} ${i.number} voor ${eur(deel)}?\nAlleen de bestaande bankverrichting wordt geboekt; het betaalde bedrag wijzigt niet.`)) return;
+    const { error } = await db.rpc("fin_split_bank_payment", { _transaction: t.id, _allocations: [{ type: "paid_cash", id: i.id, amount: deel }] });
+    if (error) return void toast.error(error.message);
+    toast.success("Cashstorting gekoppeld"); refresh();
+  };
   const [zoekVerwerkt, setZoekVerwerkt] = useState("");
   const zo = zoekOpen.trim().toLowerCase();
   const openVis = open.filter((i: any) => !zo || `${i.counterparty ?? ""} ${i.number ?? ""}`.toLowerCase().includes(zo)).slice(0, 300);
@@ -985,14 +1018,15 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
           if (i.doc_type !== 'factuur' && i.doc_type !== 'creditnota') return false;
           const q = invoiceSearch.trim().toLowerCase();
           if (!q) return true;
-          const openAmt = docOpenAmount(i, total(i));
-          return `${i.number ?? ''} ${i.counterparty ?? ''} ${i.doc_type === 'creditnota' ? 'creditnota cn' : ''} ${openAmt.toFixed(2)} ${openAmt.toFixed(2).replace('.', ',')}`.toLowerCase().includes(q);
+          const openAmt = linkable(i);
+          const tot = Math.abs(total(i));
+          return `${i.number ?? ''} ${i.counterparty ?? ''} ${i.invoice_date ?? ''} ${i.doc_type === 'creditnota' ? 'creditnota cn' : ''} ${openAmt.toFixed(2)} ${openAmt.toFixed(2).replace('.', ',')} ${tot.toFixed(2)} ${tot.toFixed(2).replace('.', ',')}`.toLowerCase().includes(q);
         }).sort((a, b) => {
           const txAmt = Number(manualTx?.amount ?? 0);
           const rank = (i: any) => {
-            const openAmt = docOpenAmount(i, total(i));
+            const openAmt = linkable(i);
             const dirOk = (txAmt < 0) === docExpectsOutgoing(i);
-            if (dirOk && openAmt > 0.005 && Math.abs(openAmt - Math.abs(txAmt)) < 0.025) return 0;
+            if (dirOk && openAmt > 0.005 && Math.abs(openAmt - Math.abs(txAmt)) < 0.005) return 0;
             if (dirOk && openAmt > 0.005) return 1;
             if (openAmt > 0.005) return 2;
             return 3;
@@ -1000,9 +1034,9 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
           const diff = rank(a) - rank(b);
           return diff !== 0 ? diff : String(b.invoice_date).localeCompare(String(a.invoice_date));
         }).map((i) => <label key={i.id} className="flex cursor-pointer items-start gap-2 border-b border-border py-2 text-sm">
-          <input type="checkbox" name="manual-invoice" value={i.id} checked={splitAmounts[i.id] !== undefined} onChange={(e) => { const checked = e.target.checked; setSplitAmounts((current) => { const next = { ...current }; if (checked) { const available = Math.max(0, r2(Math.abs(Number(manualTx?.amount ?? 0)) - Object.values(current).reduce((sum, value) => sum + (parseAmount(value) ?? 0), 0))); next[i.id] = String(Math.min(available, docOpenAmount(i, total(i)))); } else delete next[i.id]; const ids = Object.keys(next); setManualInvoiceId(ids.length === 1 ? ids[0] ?? '' : ''); return next; }); }} className="mt-1" />
-          <span className="min-w-0 flex-1 break-words">{i.number} · {i.counterparty}<span className="block text-xs text-muted-foreground">{i.invoice_date} · {i.purchase_id ? 'aankoop uit deze app' : i.direction}{i.doc_type === 'creditnota' ? ' · creditnota' : ''} · {i.status}</span><Badge variant="outline" className={reconciled(i) ? 'mt-1 border-success/30 bg-success/10 text-success' : 'mt-1 border-warning/30 bg-warning/10 text-foreground'}>{reconciled(i) ? 'Afgeletterd' : 'Niet afgeletterd'}</Badge></span>
-          <span className="shrink-0 text-right">{eur(total(i))}<span className="block text-xs text-muted-foreground">Betaald {eur(Number(i.paid_amount ?? 0))} · nog open {eur(docOpenAmount(i, total(i)))}</span></span>
+          <input type="checkbox" name="manual-invoice" value={i.id} checked={splitAmounts[i.id] !== undefined} onChange={(e) => { const checked = e.target.checked; setSplitAmounts((current) => { const next = { ...current }; if (checked) { const available = Math.max(0, r2(Math.abs(Number(manualTx?.amount ?? 0)) - Object.values(current).reduce((sum, value) => sum + (parseAmount(value) ?? 0), 0))); next[i.id] = String(Math.min(available, linkable(i))); } else delete next[i.id]; const ids = Object.keys(next); setManualInvoiceId(ids.length === 1 ? ids[0] ?? '' : ''); return next; }); }} className="mt-1" />
+          <span className="min-w-0 flex-1 break-words">{i.number} · {i.counterparty}<span className="block text-xs text-muted-foreground">{i.invoice_date} · {i.purchase_id ? 'aankoop uit deze app' : i.direction}{i.doc_type === 'creditnota' ? ' · creditnota' : ''} · {i.status}</span>{(() => { const st = !i.purchase_id && i.doc_type === 'factuur' ? linkStatus?.get(i.id) : undefined; const shown = st && st.customer_paid > 0.005; const ok = shown ? bankLinkState(st) === 'bank_afgeletterd' : reconciled(i); return <>{shown && <Badge variant="outline" className="mr-1 mt-1 border-success/30 bg-success/10 text-success">{i.status === 'betaald' ? 'Betaald door klant' : 'Deels betaald door klant'}</Badge>}<Badge variant="outline" className={ok ? 'mt-1 border-success/30 bg-success/10 text-success' : 'mt-1 border-warning/30 bg-warning/10 text-foreground'}>{shown ? bankLinkLabel(st) : ok ? 'Afgeletterd' : 'Niet afgeletterd'}</Badge></>; })()}</span>
+          <span className="shrink-0 text-right">{eur(total(i))}{(() => { const st = !i.purchase_id && i.doc_type === 'factuur' ? linkStatus?.get(i.id) : undefined; return st && st.customer_paid > 0.005 ? <span className="block text-xs text-muted-foreground">Klant betaald {eur(st.customer_paid)}<br />Bank gekoppeld {eur(st.bank_linked)}{i.status !== 'betaald' ? <><br />Nog open {eur(docOpenAmount(i, total(i)))}</> : null}</span> : <span className="block text-xs text-muted-foreground">Betaald {eur(Number(i.paid_amount ?? 0))} · nog open {eur(docOpenAmount(i, total(i)))}</span>; })()}</span>
         </label>)}</>}
         selection={splitInvoices.length >= 1 && manualPreview?.mode !== 'refund' ? <div className="max-h-[28dvh] shrink-0 space-y-2 overflow-y-auto overscroll-contain border-t border-border pt-3 sm:max-h-none sm:overflow-visible">
           {splitInvoices.map((i) => <div key={i.id} className="flex items-center justify-between gap-2 text-sm"><span className="min-w-0 break-words">{i.counterparty} · {i.number}</span><Input className="w-28 shrink-0" aria-label={`Bedrag voor ${i.counterparty} ${i.number}`} inputMode="decimal" value={splitAmounts[i.id]} onChange={(e) => setSplitAmounts((current) => ({ ...current, [i.id]: e.target.value }))} /></div>)}
@@ -1026,6 +1060,7 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
           <input ref={codaInput} type="file" accept=".cod,.coda,.txt" aria-label="CODA-bankuittreksel" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) void onCodaFile(file).catch(() => toast.error("CODA-bestand kon niet worden ingelezen")); e.target.value = ""; }} />
         </div>
       </Card>}
+      {(!standalone || source === "ponto") && <PontoReceiptImport companyId={c} docs={allInv} linkStatus={linkStatus} booked={booked} onDone={refresh} />}
       <CardFeeReport companyId={c} />
       <Card title={`Spaarrekening inladen (${SAVINGS_ACCOUNT})`}>
         <SavingsDropZone onFile={onSavingsFile} />
@@ -1063,6 +1098,15 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
                   ))}
                 </div>
               )}
+              {paidHits.length > 0 && <div className="mt-2 border-t border-border pt-2">
+                <div className="mb-1 font-medium">Betaald door klant, bank nog af te letteren ({paidHits.length})</div>
+                <div className="max-h-48 space-y-1 overflow-y-auto">
+                  {paidHits.map((i: any) => <div key={i.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="min-w-0 break-words">{i.invoice_date} · {i.counterparty} {i.number}<span className="block text-xs text-muted-foreground">{paidInfo(i)}</span></span>
+                    <Button size="sm" variant="outline" disabled={s.length !== 1} title={s.length !== 1 ? "Vink eerst precies één betaling aan" : undefined} onClick={() => { const t = s[0]; if (t) void settlePaidWith(t, i); }}>Bank koppelen met gekozen betaling</Button>
+                  </div>)}
+                </div>
+              </div>}
               {(s.length > 0 || gekozen.length > 0) && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border pt-2">
                   <span>Betalingen {eur(somTx)} · facturen {eur(somInv)}</span>
@@ -1098,18 +1142,26 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
         <div className="max-h-[60dvh] space-y-2 overflow-y-auto">
           {vis.map((t) => {
             const amt = Number(t.amount);
-            const cands = ownTransfer(t) ? [] : open.filter((i: any) => (amt < 0) === docExpectsOutgoing(i) && Math.abs(Math.abs(remaining(i)) - effAmt(t)) < 0.025);
+            const hold = held.get(t.id);
+            const m = hold || ownTransfer(t) ? undefined : matches.get(t.id);
+            const found = !!m?.docs.length;
+            // Uitgaand zonder enige verwijzing: een open document met exact dit bedrag mag je kiezen, maar staat er als onbewezen bij.
+            const sameAmount = amt < 0 && m?.noEvidence ? open.filter((i: any) => docExpectsOutgoing(i) && Math.abs(Math.abs(remaining(i)) - effAmt(t)) < 0.005).slice(0, 3) : [];
             return (
-              <div key={t.id} className="rounded border border-border p-2 text-sm">
-                <div className="flex justify-between gap-2"><label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={sel.has(t.id)} onChange={() => setSel((s) => { const n = new Set(s); n.has(t.id) ? n.delete(t.id) : n.add(t.id); return n; })} /><span>{t.tx_date} · {t.counterparty}{t.counterparty_account ? <span className="text-xs text-muted-foreground"> · {t.counterparty_account}</span> : null} {t.bank_account ? <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{t.bank_account}</span> : null} <span className="text-xs text-muted-foreground">{t.description}</span></span></label><span className={amt < 0 ? "text-destructive" : ""}>{eur(amt)}</span></div>
+              <div key={t.id} data-testid={`bank-tx-${t.id}`} className="rounded border border-border p-2 text-sm">
+                <div className="flex justify-between gap-2"><label className="flex items-start gap-2"><input type="checkbox" className="mt-1" disabled={!!hold} checked={sel.has(t.id)} onChange={() => setSel((s) => { const n = new Set(s); n.has(t.id) ? n.delete(t.id) : n.add(t.id); return n; })} /><span>{t.tx_date} · {t.counterparty}{t.counterparty_account ? <span className="text-xs text-muted-foreground"> · {t.counterparty_account}</span> : null} {t.bank_account ? <span className="rounded bg-muted px-1.5 py-0.5 text-xs">{t.bank_account}</span> : null} <span className="text-xs text-muted-foreground">{t.description}</span></span></label><span className={amt < 0 ? "text-destructive" : ""}>{eur(amt)}</span></div>
                 <div className="mt-1 flex flex-wrap gap-1">
-                  {cands.map((i: any) => <Button key={i.id} size="sm" variant="outline" onClick={() => match(t, i)}>Afletteren: {i.counterparty} {i.number}</Button>)}
-                  {!cands.length && partialCands(t).map((i: any) => <Button key={i.id} size="sm" variant="outline" onClick={() => partialMatch(t, i)}>Deelbetaling: {i.counterparty} {i.number} · nog open {eur(remaining(i))}</Button>)}
+                  {t.review_only && <Badge variant="outline" className="border-warning/30 bg-warning/10 text-foreground">Ter controle klaargezet · wordt nooit vanzelf geboekt</Badge>}
                   {!!t.allocated_amount && <span className="w-full text-xs text-muted-foreground">Oorspronkelijk {eur(t.original_amount)} · afgeletterd {eur(t.allocated_amount)} · nog open {eur(Math.abs(amt))}</span>}
-                  {!t.allocated_amount && !cands.length && paidCands(t).slice(0, 3).map((i: any) => <Button key={i.id} size="sm" variant="outline" onClick={() => settleClick(t, i)}>Afletteren (al betaald): {i.counterparty} {i.number}</Button>)}
+                  {hold && <p className="w-full rounded border border-warning/30 bg-warning/10 p-2 text-xs"><strong>In betwisting: {eur(Number(hold.disputed))}</strong> (bruto {eur(Number(hold.gross))}, factuur {eur(Number(hold.linked))}{Number(hold.fee) > 0 ? `, commissie ${eur(Number(hold.fee))} nog niet geboekt` : ""}). Dit bedrag staat op geen enkele rekening en kan niet geboekt worden tot je de betwisting opheft.</p>}
+                  {m && found && <Button size="sm" variant="outline" className="h-auto whitespace-normal text-left" onClick={() => linkMatch(t, m)}>{m.docs[0]?.paid ? "Bank koppelen" : "Afletteren"}: {m.docs.map((d) => `${d.counterparty ?? ""} ${d.number ?? ""}`).join(" + ")} · {m.label}</Button>}
+                  {m && !found && <p className="w-full text-xs text-muted-foreground">{m.label}</p>}
+                  {m?.noEvidence && partialCands(t).map((i: any) => <Button key={i.id} size="sm" variant="outline" onClick={() => partialMatch(t, i)}>Deelbetaling: {i.counterparty} {i.number} · nog open {eur(remaining(i))}</Button>)}
+                  {sameAmount.map((i: any) => <Button key={i.id} size="sm" variant="outline" className="h-auto whitespace-normal text-left" onClick={() => match(t, i)}>Alleen het bedrag is gelijk, controleer eerst: {i.counterparty} {i.number}</Button>)}
+                  {!hold && <>
                   <Button size="sm" variant="outline" onClick={() => { setManualTx(t); setInvoiceSearch(''); setManualInvoiceId(''); setSplitAmounts({}); }}>Factuur kiezen</Button>
                   <AccountPicker accounts={accounts} onPick={(nr) => book(t, nr)} />
-                  {!cands.length && <Button size="sm" variant="ghost" onClick={() => book(t, WACHT)}>Naar wachtrekening</Button>}
+                  {!found && <Button size="sm" variant="ghost" onClick={() => book(t, WACHT)}>Naar wachtrekening</Button>}</>}
                 </div>
               </div>
             );
@@ -1132,19 +1184,80 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
           </div>
         )}
       </Card>
-      {paidOpen.length > 0 && <Card title={`Betaald gemarkeerd, nog niet afgeletterd (${paidOpen.length})`}>
-        <Input className="mb-2 max-w-sm" aria-label="Zoek betaald gemarkeerde factuur" placeholder="Zoek factuur (naam, nummer of bedrag)…" value={zoekPaid} onChange={(e) => setZoekPaid(e.target.value)} />
+      <PaidBankLinkDialog booked={booked} tx={paidLink?.t ?? null} invoice={paidLink?.inv ?? null} status={paidLink?.inv?.link ?? null} gross={paidLink ? grossOf(paidLink.t) ?? null : null} companyId={c} accounts={accounts}
+        bankAccount={paidLink?.t?.bank_account ?? bankAcc} counterAccount={paidLink?.inv?.direction === 'aankoop' ? ctl.leveranciers : ctl.klanten} onClose={() => setPaidLink(null)} onDone={refresh} />
+      <ClaimDifferenceDialog target={diffTarget} booked={booked} onClose={() => setDiffTarget(null)} onDone={refresh} />
+      {reviews.length > 0 && <Card title={`Betwiste kaartontvangsten (${held.size} open)`}>
+        <p className="mb-2 text-xs text-muted-foreground">Alleen het zekere factuurdeel is gekoppeld. Het betwiste deel is niet geboekt: geen verschil, opbrengst, klanttegoed of terugbetaling. Opheffen noteert je beslissing en boekt niets.</p>
+        <ReceiptReviewList items={reviews} onDone={refresh} />
+      </Card>}
+      {smallDiffs.length > 0 && <Card title={`Verschil al geboekt, nog niet gekoppeld (${smallDiffs.length})`}>
+        <p className="mb-2 text-xs text-muted-foreground">Van deze facturen blijft exact een bedrag over dat al als betalingsverschil in Boekhouding staat. Koppelen boekt niets nieuws.</p>
+        <div className="max-h-[40dvh] space-y-1 overflow-y-auto text-sm">
+          {smallDiffs.slice(0, 200).map(({ i, st, amount }: any) => <div key={i.id} className="rounded border border-border p-2">
+            <div className="flex flex-wrap items-start justify-between gap-2"><span className="min-w-0 break-words">{i.invoice_date} · {i.counterparty} <span className="font-mono">{i.number}</span></span><span className="shrink-0">{eur(total(i))}</span></div>
+            <Button size="sm" variant="outline" className="mt-1" onClick={() => setDiffTarget({ invoice: { id: i.id, number: i.number, counterparty: i.counterparty, direction: i.direction }, status: st, amount })}>Bestaand verschil {eur(amount)} koppelen…</Button>
+          </div>)}
+        </div>
+      </Card>}
+      {cashOpen.length > 0 && <Card title={`Cash ontvangen op de werkbon (${cashOpen.length} · ${eur(r2(cashOpen.reduce((a: number, x: any) => a + x.st.cash_rest, 0)))})`}>
+        <details>
+          <summary className="cursor-pointer text-xs text-muted-foreground">Cash verwacht geen bankontvangst en staat daarom niet bij de bank nog af te letteren. Stort je de cash op de bank, koppel dan hier die echte storting. Toon de lijst.</summary>
+          <div className="mt-2 max-h-[40dvh] space-y-1 overflow-y-auto text-sm">
+            {cashOpen.slice(0, 200).map(({ i, st }: any) => {
+              const key = `cash:${i.id}`;
+              const stortingen = tx.filter((t) => !t.entry_id && Number(t.amount) > 0 && grossOf(t) == null);
+              const q = (betaalZoek[key] ?? "").trim().toLowerCase();
+              const lijst = q ? stortingen.filter((t) => `${t.tx_date} ${t.counterparty ?? ""} ${t.description ?? ""} ${Math.abs(Number(t.amount)).toFixed(2)}`.toLowerCase().includes(q)) : stortingen;
+              return <div key={i.id} className="rounded border border-border p-2">
+                <div className="flex flex-wrap items-start justify-between gap-2"><span className="min-w-0 break-words">{i.invoice_date} · {i.counterparty} <span className="font-mono">{i.number}</span></span><span className="shrink-0">Cash {eur(st.cash_rest)}</span></div>
+                <Button size="sm" variant="outline" className="mt-1" onClick={() => setBetaalOpen((o) => o === key ? null : key)}>{betaalOpen === key ? "Sluiten" : "Echte storting koppelen"}</Button>
+                {betaalOpen === key && <div className="mt-2 rounded border border-border p-2">
+                  <Input className="mb-2" aria-label={`Zoek storting voor ${i.number}`} placeholder="Zoek storting (naam, mededeling, bedrag, datum)…" value={betaalZoek[key] ?? ""} onChange={(e) => setBetaalZoek((z) => ({ ...z, [key]: e.target.value }))} />
+                  {lijst.length === 0 ? <p className="text-xs text-muted-foreground">Geen openstaande ontvangst gevonden.</p> : <div className="max-h-64 space-y-1 overflow-y-auto">
+                    {lijst.slice(0, 100).map((t) => <button key={t.id} type="button" className="flex w-full items-center justify-between gap-2 rounded border border-border px-2 py-1.5 text-left text-xs hover:bg-muted" onClick={() => linkCashDeposit(t, i, st)}>
+                      <span>{t.tx_date} · {t.counterparty ?? ""} <span className="text-muted-foreground">{t.description}</span></span><span className="shrink-0">{eur(Number(t.amount))}</span>
+                    </button>)}
+                  </div>}
+                </div>}
+              </div>;
+            })}
+          </div>
+        </details>
+      </Card>}
+      {overpayments.length > 0 && <Card title={`Te veel ontvangen van klanten (${overpayments.filter((o) => !o.reviewed_at).length} na te kijken)`}>
+        <p className="mb-2 text-xs text-muted-foreground">Deze bedragen staan als schuld aan de klant in de boekhouding. Nakijken noteert alleen je beslissing; er wordt niets terugbetaald of afgeboekt. Ongedaan maken gaat via Verwerkt.</p>
+        <OverpaymentList items={overpayments} onDone={refresh} />
+      </Card>}
+      {diffs.length > 0 && <Card title={`Gekoppelde betalingsverschillen (${diffs.length})`}>
+        <div className="max-h-[40dvh] space-y-1 overflow-y-auto text-sm">
+          {diffs.map((d: any) => <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2">
+            <span className="min-w-0 flex-1 break-words">{String(d.created_at).slice(0, 10)} · {d.fin_invoices?.counterparty} <span className="font-mono">{d.fin_invoices?.number}</span><span className="block text-xs text-muted-foreground">Bestaande boeking op rekening {d.account}</span></span>
+            <span className="flex shrink-0 items-center gap-2"><span className="font-mono">{eur(Number(d.amount))}</span><Button size="sm" variant="outline" onClick={() => releaseDiff(d)}>Losmaken</Button></span>
+          </div>)}
+        </div>
+      </Card>}
+      {paidOpen.length > 0 && <Card title={`Betaald door klant, bank nog af te letteren (${paidOpen.length})`}>
+        <p className="mb-2 text-xs text-muted-foreground">Deze facturen zijn betaald (bijvoorbeeld op de werkbon), maar de echte bankontvangst hangt er nog niet of maar deels aan. Koppel hier de bestaande bankverrichting: alleen de bankkant wordt geboekt, het betaalde bedrag wijzigt niet.</p>
+        <Input className="mb-2 max-w-sm" aria-label="Zoek betaald gemarkeerde factuur" placeholder="Zoek factuur (naam, nummer, datum of bedrag)…" value={zoekPaid} onChange={(e) => setZoekPaid(e.target.value)} />
         <div className="max-h-[50dvh] space-y-1 overflow-y-auto text-sm">
-          {paidOpen.filter((i: any) => !zoekPaid.trim() || `${i.counterparty ?? ""} ${i.number ?? ""} ${total(i)}`.toLowerCase().includes(zoekPaid.trim().toLowerCase())).slice(0, 300).map((i: any) => {
+          {paidOpen.filter((i: any) => !zoekPaid.trim() || paidHay(i).includes(zoekPaid.trim().toLowerCase())).slice(0, 300).map((i: any) => {
             const rest = paidRest(i);
-            const kandidaten = tx.filter((t) => !t.entry_id && (Number(t.amount) < 0) === (i.direction === "aankoop"));
-            const exact = kandidaten.filter((t) => Math.abs(effAmt(t) - rest) < 0.025);
+            const kandidaten = tx.filter((t) => !t.entry_id && !held.has(t.id) && (Number(t.amount) < 0) === (i.direction === "aankoop"));
+            const exact = kandidaten.filter((t) => matches.get(t.id)?.docs.some((d) => d.id === i.id));
             const q = (betaalZoek[i.id] ?? "").trim().toLowerCase();
             const gefilterd = q ? kandidaten.filter((t) => `${t.tx_date} ${t.counterparty ?? ""} ${t.description ?? ""} ${Math.abs(Number(t.amount)).toFixed(2)} ${eur(Number(t.amount))}`.toLowerCase().includes(q)) : kandidaten;
             return <div key={i.id} className="rounded border border-border p-2">
-              <div className="flex items-center justify-between gap-2"><span>{i.invoice_date} · {i.counterparty} <span className="font-mono">{i.number}</span></span><span>{eur(total(i))}{rest < total(i) - 0.005 ? <span className="text-xs text-muted-foreground"> · nog {eur(rest)}</span> : null}</span></div>
+              <div className="flex flex-wrap items-start justify-between gap-2"><span className="min-w-0 break-words">{i.invoice_date} · {i.counterparty} <span className="font-mono">{i.number}</span></span><span className="shrink-0">{eur(total(i))}</span></div>
+              <div className="mt-1 flex flex-wrap gap-1 text-xs">
+                <Badge variant="outline" className="border-success/30 bg-success/10 text-success">Betaald door klant {eur(Number(i.link.customer_paid))}</Badge>
+                <Badge variant="outline">Bank gekoppeld {eur(paidBankDone(i))}</Badge>
+                <Badge variant="outline" className="border-warning/30 bg-warning/10 text-foreground">Bank nog af te letteren {eur(rest)}</Badge>
+                {Number(i.credited) > 0.005 && <Badge variant="outline">Verrekend met creditnota {eur(Number(i.credited))}</Badge>}
+              </div>
+              {i.link.wb_paid != null && <p className="mt-1 text-xs text-muted-foreground">Betaling op werkbon: {eur(Number(i.link.wb_paid))} · {i.link.wb_method ?? "betaalwijze onbekend"}{i.link.wb_paid_at ? ` · ${new Date(i.link.wb_paid_at).toLocaleDateString("nl-BE")}` : ""}{Number(i.link.wb_paid) > total(i) + 0.005 ? " · hoger dan de factuur: het meerdere wordt apart nagekeken" : ""}</p>}
               <div className="mt-1 flex flex-wrap items-center gap-1">
-                {exact.slice(0, 3).map((t) => <Button key={t.id} size="sm" variant="outline" onClick={() => settlePaidWith(t, i)}>Afletteren met {t.tx_date} · {t.counterparty ?? ""} {eur(Number(t.amount))}</Button>)}
+                {exact.slice(0, 3).map((t) => { const m = matches.get(t.id); return m ? <Button key={t.id} size="sm" variant="outline" className="h-auto whitespace-normal text-left" onClick={() => linkMatch(t, m)}>Bank koppelen met {t.tx_date} · {t.counterparty ?? ""} {eur(Number(t.amount))} · {m.label}{m.docs.length > 1 ? ` (samen met ${m.docs.filter((d) => d.id !== i.id).map((d) => d.number).join(", ")})` : ""}</Button> : null; })}
                 <Button size="sm" variant="outline" onClick={() => setBetaalOpen((o) => o === i.id ? null : i.id)}>{betaalOpen === i.id ? "Sluiten" : `Andere betaling kiezen (${kandidaten.length})`}</Button>
               </div>
               {betaalOpen === i.id && <div className="mt-2 rounded border border-border p-2">
@@ -1161,7 +1274,7 @@ export function Bank({ c, standalone = false }: { c: string; standalone?: boolea
             </div>;
           })}
         </div>
-        <p className="mt-1 text-xs text-muted-foreground">Zodra de bijhorende bankverrichting binnen is, lettert de app ze automatisch af bij gelijk bedrag en naam of nummer; anders via de knop "Afletteren (al betaald)" bij de verrichting.</p>
+        <p className="mt-1 text-xs text-muted-foreground">Alleen bij volledig bewijs (juiste betalingsreferentie, of één kaartbetaling op dezelfde dag met exact hetzelfde bedrag op de werkbon) lettert de app zelf af. In alle andere gevallen bevestig je zelf. Staat de ontvangst nog niet in de lijst, synchroniseer of lees de bank dan eerst in.</p>
       </Card>}
       <Card title={`Facturen zonder gekoppelde betaling (${open.length})`}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

@@ -232,3 +232,7 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 - [x] Status verzonden met alleen boekhoudkopie nakijkbaar; contractcron en bedrijfswissel gecontroleerd.
 - [ ] Yordi: jaarreeks 2027 aanzetten of laten doorlopen; akkoord voor overname en publicatie.
 - [ ] Eindcontrole en uitdrukkelijke goedkeuring door de eigenaar vóór overname en publicatie.
+
+# Bancontact/CCV veilig afletteren (voorstel, niet gepubliceerd)
+- [x] Hard bewijs boven bedrag, kaart via terminaldag en werkbon, bestaand verschil hergebruiken, betwist bedrag ongeboekt houden, gekozen Ponto-ontvangsten klaarzetten.
+- [ ] Na publicatie door de eigenaar zelf te bevestigen op Bank: de open kaartontvangsten; er is geen echte boeking aangepast.

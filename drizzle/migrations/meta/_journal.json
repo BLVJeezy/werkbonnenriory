@@ -1793,6 +1793,34 @@
       "when": 1798882077301,
       "tag": "0285_time_corrections_and_forgotten_clock",
       "breakpoints": true
+    },
+    {
+      "idx": 286,
+      "version": "7",
+      "when": 1798892443779,
+      "tag": "0286_bank_link_status_and_booked_differences",
+      "breakpoints": true
+    },
+    {
+      "idx": 287,
+      "version": "7",
+      "when": 1798892447447,
+      "tag": "0287_bank_reconcile_exact_and_company_scoped",
+      "breakpoints": true
+    },
+    {
+      "idx": 288,
+      "version": "7",
+      "when": 1798892449942,
+      "tag": "0288_card_receipt_review_and_ponto_selection",
+      "breakpoints": true
+    },
+    {
+      "idx": 289,
+      "version": "7",
+      "when": 1798892452048,
+      "tag": "0289_terminal_reference_and_crew_payment_guard",
+      "breakpoints": true
     }
   ]
 }

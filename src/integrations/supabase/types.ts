@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.18"
+    PostgrestVersion: "16.7"
   }
   public: {
     Tables: {
@@ -2323,6 +2323,7 @@ export type Database = {
           id: string
           matched_invoice_id: string | null
           matched_purchase_invoice_id: string | null
+          review_only: boolean
           tenant_id: string | null
           tx_date: string
           user_id: string
@@ -2341,6 +2342,7 @@ export type Database = {
           id?: string
           matched_invoice_id?: string | null
           matched_purchase_invoice_id?: string | null
+          review_only?: boolean
           tenant_id?: string | null
           tx_date: string
           user_id?: string
@@ -2358,6 +2360,7 @@ export type Database = {
           id?: string
           matched_invoice_id?: string | null
           matched_purchase_invoice_id?: string | null
+          review_only?: boolean
           tenant_id?: string | null
           tx_date?: string
           user_id?: string
@@ -2551,6 +2554,97 @@ export type Database = {
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fin_customer_overpayments: {
+        Row: {
+          account: string
+          amount: number
+          company_id: string
+          created_at: string
+          entry_id: string
+          fee: number
+          gross: number
+          id: string
+          invoice_id: string
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          tenant_id: string
+          transaction_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          account: string
+          amount: number
+          company_id: string
+          created_at?: string
+          entry_id: string
+          fee: number
+          gross: number
+          id?: string
+          invoice_id: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          tenant_id: string
+          transaction_id: string
+          user_id: string
+        }
+        Update: {
+          account?: string
+          amount?: number
+          company_id?: string
+          created_at?: string
+          entry_id?: string
+          fee?: number
+          gross?: number
+          id?: string
+          invoice_id?: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          tenant_id?: string
+          transaction_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fin_customer_overpayments_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_customer_overpayments_entry_id_fkey"
+            columns: ["entry_id"]
+            isOneToOne: true
+            referencedRelation: "fin_journal_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_customer_overpayments_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "fin_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_customer_overpayments_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_customer_overpayments_transaction_id_fkey"
+            columns: ["transaction_id"]
+            isOneToOne: true
+            referencedRelation: "fin_bank_tx"
             referencedColumns: ["id"]
           },
         ]
@@ -3242,6 +3336,169 @@ export type Database = {
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fin_payment_differences: {
+        Row: {
+          account: string
+          amount: number
+          company_id: string
+          created_at: string
+          entry_id: string
+          id: string
+          invoice_id: string
+          tenant_id: string
+          transaction_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          account: string
+          amount: number
+          company_id: string
+          created_at?: string
+          entry_id: string
+          id?: string
+          invoice_id: string
+          tenant_id: string
+          transaction_id?: string | null
+          user_id: string
+        }
+        Update: {
+          account?: string
+          amount?: number
+          company_id?: string
+          created_at?: string
+          entry_id?: string
+          id?: string
+          invoice_id?: string
+          tenant_id?: string
+          transaction_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fin_payment_differences_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_payment_differences_entry_id_fkey"
+            columns: ["entry_id"]
+            isOneToOne: true
+            referencedRelation: "fin_journal_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_payment_differences_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "fin_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_payment_differences_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_payment_differences_transaction_id_fkey"
+            columns: ["transaction_id"]
+            isOneToOne: false
+            referencedRelation: "fin_bank_tx"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fin_receipt_reviews: {
+        Row: {
+          bank_open: number
+          company_id: string
+          created_at: string
+          disputed: number
+          fee: number
+          gross: number
+          id: string
+          invoice_id: string
+          linked: number
+          note: string
+          release_note: string | null
+          released_at: string | null
+          released_by: string | null
+          tenant_id: string
+          transaction_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          bank_open: number
+          company_id: string
+          created_at?: string
+          disputed: number
+          fee: number
+          gross: number
+          id?: string
+          invoice_id: string
+          linked: number
+          note: string
+          release_note?: string | null
+          released_at?: string | null
+          released_by?: string | null
+          tenant_id: string
+          transaction_id: string
+          user_id: string
+        }
+        Update: {
+          bank_open?: number
+          company_id?: string
+          created_at?: string
+          disputed?: number
+          fee?: number
+          gross?: number
+          id?: string
+          invoice_id?: string
+          linked?: number
+          note?: string
+          release_note?: string | null
+          released_at?: string | null
+          released_by?: string | null
+          tenant_id?: string
+          transaction_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fin_receipt_reviews_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_receipt_reviews_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "fin_invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_receipt_reviews_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fin_receipt_reviews_transaction_id_fkey"
+            columns: ["transaction_id"]
+            isOneToOne: false
+            referencedRelation: "fin_bank_tx"
             referencedColumns: ["id"]
           },
         ]
@@ -8229,6 +8486,7 @@ export type Database = {
           paid_amount: number | null
           paid_at: string | null
           paid_method: string | null
+          paid_terminal_ref: string | null
           phone: string | null
           postal_code: string | null
           project_id: string | null
@@ -8297,6 +8555,7 @@ export type Database = {
           paid_amount?: number | null
           paid_at?: string | null
           paid_method?: string | null
+          paid_terminal_ref?: string | null
           phone?: string | null
           postal_code?: string | null
           project_id?: string | null
@@ -8364,6 +8623,7 @@ export type Database = {
           paid_amount?: number | null
           paid_at?: string | null
           paid_method?: string | null
+          paid_terminal_ref?: string | null
           phone?: string | null
           postal_code?: string | null
           project_id?: string | null
@@ -9013,6 +9273,7 @@ export type Database = {
           paid_amount: number | null
           paid_at: string | null
           paid_method: string | null
+          paid_terminal_ref: string | null
           phone: string | null
           postal_code: string | null
           project_id: string | null
@@ -9120,6 +9381,31 @@ export type Database = {
         Args: { _allocations: Json; _transaction: string }
         Returns: Json
       }
+      fin_bank_link_status: {
+        Args: { _company: string; _invoice?: string }
+        Returns: {
+          bank_linked: number
+          bank_over: number
+          bank_rest: number
+          card_dates: string[]
+          card_paid: number
+          cash_paid: number
+          cash_rest: number
+          cent_diff: number
+          credited: number
+          customer_paid: number
+          historic: boolean
+          invoice_id: string
+          local_invoice_id: string
+          payment_diff: number
+          total: number
+          uncertain: boolean
+          wb_method: string
+          wb_numbers: string
+          wb_paid: number
+          wb_paid_at: string
+        }[]
+      }
       fin_bank_part_reference: {
         Args: { _allocated: number; _parts: number; _transaction: string }
         Returns: string
@@ -9152,6 +9438,44 @@ export type Database = {
         }
         Returns: string
       }
+      fin_claim_difference_entry: {
+        Args: {
+          _amount: number
+          _entry: string
+          _invoice: string
+          _transaction: string
+        }
+        Returns: string
+      }
+      fin_claim_payment_difference: {
+        Args: { _entry: string; _invoice: string }
+        Returns: string
+      }
+      fin_gross_in_description: {
+        Args: { _description: string; _gross: number }
+        Returns: boolean
+      }
+      fin_hold_disputed_receipt: {
+        Args: {
+          _gross: number
+          _invoice: string
+          _note: string
+          _transaction: string
+        }
+        Returns: Json
+      }
+      fin_import_ponto_receipts: {
+        Args: { _company: string; _keys: string[] }
+        Returns: Json
+      }
+      fin_is_card_receipt: {
+        Args: { _counterparty: string; _description: string }
+        Returns: boolean
+      }
+      fin_is_difference_account: {
+        Args: { _account: string; _company: string }
+        Returns: boolean
+      }
       fin_journal_summary: {
         Args: { _company: string; _until: string }
         Returns: {
@@ -9169,6 +9493,15 @@ export type Database = {
       fin_link_purchase_bank: {
         Args: { _mode?: string; _purchase: string; _transaction: string }
         Returns: Json
+      }
+      fin_local_invoice_id: {
+        Args: {
+          _normalize?: boolean
+          _number: string
+          _source_ref: string
+          _tenant: string
+        }
+        Returns: string
       }
       fin_manual_bank_amounts: {
         Args: {
@@ -9188,6 +9521,28 @@ export type Database = {
           _invoice: string
         }
         Returns: Json
+      }
+      fin_payment_difference_candidates: {
+        Args: { _company: string }
+        Returns: {
+          account: string
+          amount: number
+          description: string
+          entry_date: string
+          entry_id: string
+        }[]
+      }
+      fin_ponto_receipts_pending: {
+        Args: { _company: string }
+        Returns: {
+          amount: number
+          bank_account: string
+          counterpart_name: string
+          execution_date: string
+          remittance: string
+          state: string
+          transaction_key: string
+        }[]
       }
       fin_post_entry: {
         Args: {
@@ -9222,7 +9577,23 @@ export type Database = {
         }
         Returns: Json
       }
+      fin_release_payment_difference: {
+        Args: { _difference: string }
+        Returns: Json
+      }
+      fin_release_receipt_review: {
+        Args: { _id: string; _note: string }
+        Returns: undefined
+      }
       fin_restore_archive: { Args: { _data: Json }; Returns: Json }
+      fin_review_overpayment: {
+        Args: { _id: string; _note: string }
+        Returns: undefined
+      }
+      fin_settle_paid_gross: {
+        Args: { _allocations: Json; _gross: number; _transaction: string }
+        Returns: Json
+      }
       fin_settle_paid_invoice: {
         Args: {
           _bank_account: string
@@ -9242,6 +9613,25 @@ export type Database = {
           _transaction: string
         }
         Returns: string
+      }
+      fin_settle_paid_with_booked_difference: {
+        Args: {
+          _existing_entry: string
+          _invoice: string
+          _transaction: string
+        }
+        Returns: Json
+      }
+      fin_settle_paid_with_overpayment: {
+        Args: {
+          _account: string
+          _excess: number
+          _fee_confirmed?: boolean
+          _gross: number
+          _invoice: string
+          _transaction: string
+        }
+        Returns: Json
       }
       fin_split_bank_payment: {
         Args: { _allocations: Json; _transaction: string }

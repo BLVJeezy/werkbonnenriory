@@ -28,6 +28,8 @@ import { WorkOrderPreview } from '@/components/WorkOrderPreview';
 import { sendWerkbonEmail } from '@/lib/werkbon-mail.functions';
 import { InvoicePaymentDetails } from '@/components/InvoicePaymentDetails';
 import { invoicePaymentReference } from '@/lib/invoice-payment-reference';
+import { bankLinkLabel, bankLinkState } from '@/lib/bank-link-status';
+import { useBankLinkByInvoice } from '@/lib/use-bank-link';
 import { CreditNoteSettle } from '@/components/CreditNoteSettle';
 import { HistoricalRebill } from '@/components/HistoricalRebill';
 import { ownSettings } from "@/lib/tenant-settings";
@@ -109,6 +111,8 @@ function Facturen() {
   const [selWo, setSelWo] = useState<string[]>([]);
   const [selInv, setSelInv] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  // Betaald door de klant is niet hetzelfde als afgeletterd met de bank: de bankkant komt uit de boekhouding.
+  const { data: bankLinks } = useBankLinkByInvoice();
   const { data } = useQuery({
     queryKey: ["facturen"],
     refetchInterval: 10_000,
@@ -429,7 +433,11 @@ function Facturen() {
                       <td>
                         <div className="flex flex-wrap gap-1">
                           <span className={`rounded px-2 py-0.5 text-xs font-bold ${i.status === "verzonden" && customerIssued(i) ? "bg-accent text-accent-foreground" : i.status === "fout" ? "bg-destructive text-destructive-foreground" : "bg-muted"}`}>{i.status === "verzonden" && !customerIssued(i) ? "Niet bevestigd" : STATUS[i.status] ?? i.status}</span>
-                          {paid && <span className="rounded bg-accent px-2 py-0.5 text-xs font-bold text-accent-foreground">{i.kind === "creditnota" ? "Verrekend" : "Betaald"}</span>}
+                          {paid && <span className="rounded bg-accent px-2 py-0.5 text-xs font-bold text-accent-foreground">{i.kind === "creditnota" ? "Verrekend" : bankLinks?.get(i.id) ? "Betaald door klant" : "Betaald"}</span>}
+                          {(() => { const st = i.kind === "creditnota" ? undefined : bankLinks?.get(i.id); if (!st || st.customer_paid <= 0.005) return null; const state = bankLinkState(st); const ok = state === "bank_afgeletterd" && !st.overpaid; const cash = state === "cash_apart"; return <>
+                            {!paid && <span className="rounded bg-muted px-2 py-0.5 text-xs font-bold">Deels betaald door klant</span>}
+                            <span className={`rounded px-2 py-0.5 text-xs font-bold ${ok ? "bg-accent text-accent-foreground" : cash ? "bg-muted" : "border border-warning/30 bg-warning/10 text-foreground"}`} title={`Klant betaald ${euro(st.customer_paid)} · bank gekoppeld ${euro(st.bank_linked)}${st.payment_diff > 0.004 ? ` · betalingsverschil ${euro(st.payment_diff)}` : ""}${st.cash_paid > 0.004 ? ` · cash ${euro(st.cash_paid)}` : ""}`}>{bankLinkLabel(st)}</span>
+                          </>; })()}
                           {i.kind === "creditnota" && !paid && <span className="rounded bg-primary/15 px-2 py-0.5 text-xs font-bold text-foreground">Klanttegoed open</span>}
                           {state === "overdue" && <span className="rounded bg-overdue-foreground px-2 py-0.5 text-xs font-bold text-background">Vervallen</span>}
                         </div>

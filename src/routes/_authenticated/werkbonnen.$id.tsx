@@ -33,6 +33,7 @@ import { requestedOn } from "@/lib/requested-on";
 import { workOrderVatNumberPatch } from "@/lib/vat-number";
 import { AppointmentPanel } from '@/components/AppointmentPanel';
 import { removeWorkOrderPayment } from '@/lib/work-order-payment.functions';
+import { paymentDifferenceText, receivedPayment } from '@/lib/work-order-payment';
 import { ReassignCustomer } from '@/components/ReassignCustomer';
 import { DocumentReport } from '@/components/DocumentReport';
 import { isUrgentOpen, URGENT_RING } from '@/lib/urgent';
@@ -127,6 +128,9 @@ function Detail() {
   const [timeBusy, setTimeBusy] = useState(false);
   const [payAsk, setPayAsk] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
+  // Werkelijk ontvangen bedrag en optionele terminalbon: apart ingevuld, nooit gelijkgezet aan het werkbontotaal.
+  const [payAmount, setPayAmount] = useState("");
+  const [payRef, setPayRef] = useState("");
   const [kmTried, setKmTried] = useState<string | null>(null);
   const woAddr = data?.wo ? destinationAddress(data.wo) : null;
   // Een al afgerekende bon blijft zoals hij betaald is; de beheerder kan de kilometers daar zelf invullen.
@@ -682,9 +686,14 @@ function Detail() {
             {wo.paid_at && (
               <>
                 <Field
-                  label="Betaald bedrag (€)"
+                  label="Werkelijk ontvangen (€)"
                   value={String(wo.paid_amount ?? "")}
-                  onSave={(v) => update({ paid_amount: Number(v.replace(",", ".")) || 0 })}
+                  onSave={(v) => { const r = receivedPayment(v, totals.total); if (r.error) return void toast.error(r.error); update({ paid_amount: r.amount }); }}
+                />
+                <Field
+                  label="Referentie terminalbon (optioneel)"
+                  value={wo.paid_terminal_ref ?? ""}
+                  onSave={(v) => update({ paid_terminal_ref: v.trim() || null })}
                 />
                 <div className="space-y-1">
                   <Label>Betaalwijze</Label>
@@ -712,12 +721,12 @@ function Detail() {
           }}>{removingPayment?'Verwijderen…':'Betaling verwijderen'}</Button>}
           {!perms.canPayment ? null : wo.paid_at ? (
             <p className="rounded bg-accent p-3 font-bold text-accent-foreground">
-              Betaald: {euro(Number(wo.paid_amount))} via {wo.paid_method} op {new Date(wo.paid_at).toLocaleString("nl-BE")}
-              {isAdmin && Math.abs(Number(wo.paid_amount) - totals.total) > 0.005 && (
-                <Button size="sm" variant="outline" className="ml-3" onClick={() => update({ paid_amount: totals.total })}>
-                  Bedrag gelijkzetten aan totaal ({euro(totals.total)})
-                </Button>
+              Werkelijk ontvangen: {euro(Number(wo.paid_amount))} via {wo.paid_method} op {new Date(wo.paid_at).toLocaleString("nl-BE")}
+              {wo.paid_terminal_ref ? ` · terminalbon ${wo.paid_terminal_ref}` : ""}
+              {perms.showPrices && Math.abs(Number(wo.paid_amount) - totals.total) > 0.005 && (
+                <span className="mt-1 block text-sm font-semibold">Werkbontotaal {euro(totals.total)} · {paymentDifferenceText(Math.round((totals.total - Number(wo.paid_amount)) * 100) / 100, euro)}. Dit verschil blijft staan en wordt niet gelijkgezet.</span>
               )}
+              {isAdmin && wo.paid_method !== "cash" && <span className="mt-1 block text-xs font-normal">Betaald op de werkbon is nog niet afgeletterd: dat gebeurt op Bank met de echte ontvangst.</span>}
             </p>
           ) : !locked ? (
             <>
@@ -728,7 +737,7 @@ function Detail() {
                     key={m}
                     variant="outline"
                     disabled={!!running || kmBusy}
-                    onClick={() => setPayAsk(m)}
+                    onClick={() => { setPayAmount(totals.total.toFixed(2).replace(".", ",")); setPayRef(""); setPayAsk(m); }}
                   >
                     Betaald met {m}
                   </Button>
@@ -751,26 +760,42 @@ function Detail() {
               <AlertDialog open={!!payAsk} onOpenChange={(open) => { if (!open && !paying) setPayAsk(null); }}>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>{euro(totals.total)} ontvangen via {payAsk}?</AlertDialogTitle>
-                    <AlertDialogDescription>De taak wordt dan afgesloten als werkbon.</AlertDialogDescription>
+                    <AlertDialogTitle>Betaling via {payAsk} noteren</AlertDialogTitle>
+                    <AlertDialogDescription>Werkbontotaal {euro(totals.total)}. Vul in wat je werkelijk ontvangen hebt en bevestig. De taak wordt dan afgesloten als werkbon.</AlertDialogDescription>
                   </AlertDialogHeader>
+                  {(() => { const r = receivedPayment(payAmount, totals.total); const verschil = r.error ? "" : paymentDifferenceText(r.difference, euro); return (
+                    <div className="space-y-3">
+                      <div className="space-y-1">
+                        <Label htmlFor="pay-amount">{payAsk === "Bancontact" ? "Werkelijk op terminal ontvangen (€)" : "Werkelijk ontvangen (€)"}</Label>
+                        <Input id="pay-amount" inputMode="decimal" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} disabled={paying} />
+                        {r.error ? <p className="text-sm text-destructive">{r.error}</p> : verschil ? <p className="rounded border border-warning/30 bg-warning/10 p-2 text-sm font-semibold">Let op: {verschil}. Het verschil blijft zichtbaar en wordt niet weggewerkt.</p> : <p className="text-xs text-muted-foreground">Gelijk aan het werkbontotaal.</p>}
+                      </div>
+                      {payAsk === "Bancontact" && (
+                        <div className="space-y-1">
+                          <Label htmlFor="pay-ref">Referentie terminalbon (optioneel)</Label>
+                          <Input id="pay-ref" value={payRef} onChange={(e) => setPayRef(e.target.value)} disabled={paying} maxLength={60} />
+                        </div>
+                      )}
+                    </div>
+                  ); })()}
                   <AlertDialogFooter>
                     <AlertDialogCancel disabled={paying}>Annuleren</AlertDialogCancel>
                     <Button
-                      disabled={paying || !payAsk}
+                      disabled={paying || !payAsk || !!receivedPayment(payAmount, totals.total).error}
                       onClick={async () => {
-                        if (!payAsk) return;
+                        const r = receivedPayment(payAmount, totals.total);
+                        if (!payAsk || r.error) return;
                         const at = new Date().toISOString();
                         setPaying(true);
                         try {
-                          await finishTask({ paid_method: payAsk, paid_amount: totals.total, paid_at: at, status: "afgetekend", signed_at: at });
+                          await finishTask({ paid_method: payAsk, paid_amount: r.amount, paid_at: at, status: "afgetekend", signed_at: at, ...(payAsk === "Bancontact" && payRef.trim() ? { paid_terminal_ref: payRef.trim() } : {}) });
                         } finally {
                           setPaying(false);
                           setPayAsk(null);
                         }
                       }}
                     >
-                      {paying ? "Opslaan…" : "Ja, betaald"}
+                      {paying ? "Opslaan…" : receivedPayment(payAmount, totals.total).error ? "Ja, ontvangen" : `Ja, ${euro(receivedPayment(payAmount, totals.total).amount)} ontvangen`}
                     </Button>
                   </AlertDialogFooter>
                 </AlertDialogContent>

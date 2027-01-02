@@ -81,6 +81,10 @@ export async function syncPontoPayments(supabase: any) {
   const { data: used, error: usedError } = await supabase.from('ponto_reconciliations').select('transaction_key');
   if (usedError) throw new Error(usedError.message);
   const usedKeys = new Set((used ?? []).map((r: any) => r.transaction_key));
+  // Ter controle klaargezet of in betwisting: die ontvangsten verwerkt alleen de beheerder zelf.
+  const { data: manual, error: manualError } = await supabase.from('fin_bank_tx').select('dedupe_key').eq('review_only', true).is('entry_id', null).like('dedupe_key', 'ponto:%').order('id').limit(1000);
+  if (manualError) throw new Error(manualError.message);
+  for (const r of manual ?? []) usedKeys.add(String(r.dedupe_key).slice('ponto:'.length));
   const purchaseMatched: string[] = [];
 
   const matched: string[] = [];

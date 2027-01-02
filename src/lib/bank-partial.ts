@@ -4,14 +4,11 @@
 // zodat een gelijk bedrag alleen nooit tot een verkeerde koppeling leidt.
 
 import { docExpectsOutgoing } from "./bank-split";
+import { isCardText, referencedDocs, sameName } from "./payment-evidence";
 
-export const normParty = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]/g, "");
-
+/** Zelfde naam of een echte verwijzing naar dit nummer; cijfers die toevallig in een langere reeks zitten tellen niet. */
 export function partyMatches(txText: string, party: string, number: string | null | undefined): boolean {
-  const hay = normParty(txText);
-  const nr = String(number ?? "").replace(/\D/g, "");
-  if (nr.length >= 4 && hay.replace(/\s/g, "").includes(nr)) return true;
-  return normParty(party).split(/\s+/).some((w) => w.length >= 4 && hay.includes(w));
+  return referencedDocs(txText, [{ id: "x", number: number ?? null }]).kind === "document" || sameName(txText, party);
 }
 
 export function partialInvoiceCandidates<T extends { direction: string; doc_type?: string | null; counterparty?: string | null; number?: string | null }>(
@@ -20,6 +17,8 @@ export function partialInvoiceCandidates<T extends { direction: string; doc_type
   remaining: (i: T) => number,
   effAmt: number,
 ): T[] {
+  // Een kaartuitbetaling noemt nooit een klant; een deelbetaling daarvan is niet te bewijzen.
+  if (tx.amount > 0 && isCardText(tx.counterparty, tx.description)) return [];
   return open.filter((i) =>
     (tx.amount < 0) === docExpectsOutgoing(i) &&
     Math.abs(remaining(i)) > effAmt + 0.025 &&
