@@ -51,7 +51,11 @@ export const syncPontoNow = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     await assertAdmin(context);
     const { syncPontoPayments } = await import("@/lib/ponto-sync.server");
-    return syncPontoPayments(context.supabase);
+    const { adminDbForTenant, resolveTenantId } = await import("@/lib/tenant.server");
+    // Het bedrijf moet langs beide wegen hetzelfde zijn; anders start de bankcontrole niet.
+    const { data: tenantId, error } = await context.supabase.rpc("current_tenant_id");
+    if (error || !tenantId || tenantId !== (await resolveTenantId({ userId: context.userId }))) throw new Error("Bedrijf onbekend: de bankcontrole is niet gestart");
+    return syncPontoPayments(context.supabase, tenantId, await adminDbForTenant(tenantId));
   });
 
 export const bankLinkInvoices = createServerFn({ method: "GET" })

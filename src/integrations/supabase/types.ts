@@ -9532,6 +9532,7 @@ export type Database = {
           entry_id: string
         }[]
       }
+      fin_ponto_key_reserved: { Args: { _key: string }; Returns: boolean }
       fin_ponto_receipts_pending: {
         Args: { _company: string }
         Returns: {

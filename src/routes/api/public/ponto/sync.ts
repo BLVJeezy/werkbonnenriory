@@ -12,7 +12,7 @@ export const Route = createFileRoute("/api/public/ponto/sync")({
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const { syncPontoPayments } = await import("@/lib/ponto-sync.server");
           const { runPerTenant, mergeResults } = await import("@/lib/tenant.server");
-          const result = mergeResults(await runPerTenant(supabaseAdmin, (db) => syncPontoPayments(db)));
+          const result = mergeResults(await runPerTenant(supabaseAdmin, (db, tenantId) => syncPontoPayments(db, tenantId)));
           return Response.json(result);
         } catch (e) {
           console.error("ponto sync", e);

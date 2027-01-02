@@ -52,8 +52,11 @@ export type Reference<T> = { kind: "geen" | "onbekend" | "tegenstrijdig" } | { k
  * Waar de mededeling naar verwijst, over ALLE documenten (ook al betaalde), zodat een bedrag nooit boven de echte verwijzing gaat.
  * Een gestructureerde mededeling met meerdere eigenaars, of die een ander factuurnummer tegenspreekt, is geen bewijs.
  */
-export function referencedDocs<T extends { id: string; number?: string | null }>(text: string | null | undefined, docs: T[]): Reference<T> {
+export function referencedDocs<T extends { id: string; number?: string | null }>(text: string | null | undefined, all: T[]): Reference<T> {
   const refs = structuredReferences(text);
+  const present = digits(String(text ?? ""));
+  // Alleen nummers waarvan de cijfers in de mededeling voorkomen kunnen bedoeld zijn; zo blijft een grote lijst snel.
+  const docs = present ? all.filter((d) => { const n = digits(d.number ?? ""); return n !== "" && present.includes(n); }) : [];
   const byNumber = docs.filter((d) => mentionsNumber(text, d.number));
   if (refs.length) {
     const owners = docs.filter((d) => refs.some((r) => ownsReference(d.number ?? "", r)));

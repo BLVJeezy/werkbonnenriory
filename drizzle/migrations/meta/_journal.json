@@ -1821,6 +1821,20 @@
       "when": 1798892452048,
       "tag": "0289_terminal_reference_and_crew_payment_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 290,
+      "version": "7",
+      "when": 1798894428040,
+      "tag": "0290_ponto_sync_review_and_company_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 291,
+      "version": "7",
+      "when": 1798894523328,
+      "tag": "0291_ponto_sync_respects_undone_links",
+      "breakpoints": true
     }
   ]
 }

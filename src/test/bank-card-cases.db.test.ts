@@ -4,6 +4,9 @@ import base from './bank-link-base.sql?raw';
 import m286 from '../../drizzle/migrations/0286_bank_link_status_and_booked_differences.sql?raw';
 import m287 from '../../drizzle/migrations/0287_bank_reconcile_exact_and_company_scoped.sql?raw';
 import m288 from '../../drizzle/migrations/0288_card_receipt_review_and_ponto_selection.sql?raw';
+import m208 from '../../drizzle/migrations/0208_role_and_tenant_guards.sql?raw';
+import m290 from '../../drizzle/migrations/0290_ponto_sync_review_and_company_guard.sql?raw';
+import m291 from '../../drizzle/migrations/0291_ponto_sync_respects_undone_links.sql?raw';
 import { setupRebillDb, login, id, T, OTHER, ADMIN, CREW, COMPANY } from './historic-rebill-db';
 
 /** Drie verzonnen kaartbetalingen die niet te koppelen waren. Geen echte klanten, facturen of bankgegevens. */
@@ -37,7 +40,9 @@ const hold = (tx: number, n: number, gross: number, note = 'Klant betwist het be
 beforeAll(async () => {
  db = await setupRebillDb();
  await db.exec(`${base} ALTER TABLE invoices ADD COLUMN IF NOT EXISTS service_start date; ALTER TABLE invoices ADD COLUMN IF NOT EXISTS service_end date;`);
- for (const s of [m286, m287, m288]) await db.exec(s);
+ for (const s of [m286, m287, m288, m290, m291]) await db.exec(s);
+ const booking = m208.match(/CREATE OR REPLACE FUNCTION public\.fin_book_reconciled_sales_tx[\s\S]*?END \$(\w*)\$;?/); if (!booking) throw new Error('boekfunctie niet gevonden');
+ await db.exec(booking[0]);
  await db.exec(`GRANT SELECT,INSERT,UPDATE,DELETE ON companies TO authenticated; CREATE OR REPLACE FUNCTION public.owns_company(c uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT public.has_role(auth.uid(),'admin') AND EXISTS(SELECT 1 FROM public.companies WHERE id=c AND user_id=auth.uid()) $$;`);
 }, 60_000);
 afterAll(async () => { if (db) await db.close(); });
@@ -224,5 +229,36 @@ describe('gekozen Ponto-ontvangsten klaarzetten', () => {
   expect(Object.fromEntries((await pending() as { k: string; s: string }[]).map((x) => [x.k, x.s]))).toMatchObject({ 'acc:k1': 'klaar', 'acc:claim': 'al_gekoppeld', 'acc:leeg': 'datum_ontbreekt', 'nieuw:x': 'rekening_onbekend', 'acc:coda': 'mogelijk_dubbel' });
   await login(db, ADMIN, OTHER); await expect(load(['acc:k1'])).rejects.toThrow(/niet gevonden/); expect(await pending()).toEqual([]);
   await login(db, CREW); await expect(load(['acc:k1'])).rejects.toThrow(/beheerder/); await login(db);
+ });
+});
+
+describe('uurlijkse controle op de database: nooit iets dat de beheerder zelf verwerkt', () => {
+ const KEY = 'acc:k1';
+ const sync = (n = 60, amount = 100, key = KEY) => db.query<{ ok: boolean }>(`SELECT reconcile_sales_payment('${L(n)}','${key}',${amount},'ref','2026-12-23') ok`).then((r) => r.rows[0]!.ok);
+ const openInv = (n: number, o: { co?: string; t?: string } = {}) => `${inv(n, 100, 0, { paid: 0, ...o })} UPDATE fin_invoices SET status='open' WHERE id='${F(n)}';`;
+ const receipt = (extra = '') => `${bank(60, 100)} UPDATE fin_bank_tx SET dedupe_key='ponto:${KEY}'${extra} WHERE id='${B(60)}';`;
+ const untouched = async () => { expect(await one('SELECT count(*) FROM ponto_reconciliations')).toBe(0); expect(await one(`SELECT sum(paid_amount) FROM invoices`)).toBe(0); expect(await one(`SELECT count(*) FROM fin_bank_tx WHERE entry_id IS NOT NULL`)).toBe(0); };
+ it('een gewone ontvangst wordt verwerkt, één keer', async () => {
+  await reset(`${openInv(60)} ${receipt()}`); expect(await sync()).toBe(true); expect(await sync()).toBe(false);
+  expect(await rows(`SELECT paid_amount::float8 p FROM invoices`)).toEqual([{ p: 100 }]); expect(await lines(`e.source='bank'`)).toEqual([{ account: '400110', d: 0, c: 100 }, { account: '550200', d: 100, c: 0 }]); await balanced();
+ });
+ it('klaargezet nadat de controle haar lijst las: de database weigert alsnog', async () => {
+  await reset(`${openInv(60)} ${receipt(', review_only=true')}`); expect(await sync()).toBe(false); await untouched();
+ });
+ it('losgekoppeld door de beheerder: niet opnieuw koppelen', async () => {
+  await reset(`${openInv(60)} ${receipt()} INSERT INTO fin_audit(user_id,company_id,entity,entity_id,action) VALUES('${ADMIN}','${COMPANY}','bankverrichting','${B(60)}','koppeling_ongedaan');`);
+  expect(await sync()).toBe(false); await untouched();
+ });
+ it('in betwisting: ook zonder gebruikte sleutel geweigerd', async () => {
+  await reset(`${openInv(60)} ${receipt()} INSERT INTO fin_receipt_reviews(tenant_id,company_id,user_id,transaction_id,invoice_id,gross,fee,linked,disputed,bank_open,note) VALUES('${T}','${COMPANY}','${ADMIN}','${B(60)}','${F(60)}',100,0,40,60,60,'verzonnen');`);
+  expect(await sync()).toBe(false); await untouched();
+ });
+ it('een factuur of ontvangst van een ander bedrijf wordt nooit geraakt', async () => {
+  await reset(`${company(CO2, OTHER)} ${openInv(61, { co: CO2, t: OTHER })} ${bank(61, 100, { co: CO2, t: OTHER })} UPDATE fin_bank_tx SET dedupe_key='ponto:${KEY}' WHERE id='${B(61)}';`);
+  expect(await sync(61)).toBe(false); await untouched();
+  await root(openInv(60)); expect(await sync(60)).toBe(true);
+  expect(await rows(`SELECT entry_id FROM fin_bank_tx WHERE id='${B(61)}'`)).toEqual([{ entry_id: null }]);
+  await root(`INSERT INTO ponto_transactions(transaction_key,account_id,amount,tenant_id) VALUES('acc:vreemd','acc',50,'${OTHER}'); ${openInv(62)}`);
+  await expect(db.query(`SELECT link_bank_transaction('acc:vreemd','${L(62)}')`)).rejects.toThrow(/niet gevonden/);
  });
 });

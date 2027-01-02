@@ -1,5 +1,5 @@
 import { decryptConnectionKey } from "./connectionKeyCrypto.server";
-import { matchInvoice, type PontoTransaction } from "./ponto-match";
+import { matchInvoice, referencesSales, type PontoTransaction, type SalesDoc } from "./ponto-match";
 import { matchPurchasePayment } from './purchase-payment';
 import { storePontoTransactions } from './ponto-store';
 import { ownSettings } from "@/lib/tenant-settings";
@@ -8,9 +8,11 @@ const API = "https://api.myponto.com";
 
 type PontoCredentials = { clientId: string; clientSecret: string };
 
-async function getCredentials(supabase: any): Promise<PontoCredentials | null> {
-  const { data: s } = await ownSettings(supabase.from("settings").select("ponto_client_ciphertext")).single();
-  if (!s?.ponto_client_ciphertext) return null;
+async function getCredentials(reader: any, tenantId: string): Promise<PontoCredentials | null> {
+  const { data: s, error } = await ownSettings(reader.from("settings").select("tenant_id, ponto_client_ciphertext"), tenantId).single();
+  // De sleutel én alle gegevens horen bij hetzelfde bedrijf; is dat niet zeker, dan gebeurt er niets.
+  if (error || s?.tenant_id !== tenantId) throw new Error("Bedrijf onbekend: de bankcontrole is niet gestart");
+  if (!s.ponto_client_ciphertext) return null;
   const raw = decryptConnectionKey(s.ponto_client_ciphertext);
   const [clientId, clientSecret] = raw.split("\n");
   if (!clientId || !clientSecret) return null;
@@ -62,29 +64,62 @@ async function recentTransactions(token: string, accountId: string): Promise<(Po
 
 const consumedByRebill = (message: string) => message.includes('volledig gebruikt voor een historische herfacturatie');
 
-/** Fetches recent bank transactions via Ponto and marks matching open invoices as paid. */
-export async function syncPontoPayments(supabase: any) {
-  const creds = await getCredentials(supabase);
+const PAGE = 1000;
+/**
+ * Leest alle rijen van één bedrijf, in blokken vanaf de laatst gelezen sleutel. Stopt pas bij een leeg blok, zodat een lagere
+ * serverlimiet nooit stil rijen weglaat; een leesfout of een rij van een ander bedrijf breekt de controle af.
+ */
+async function allRows(db: any, tenantId: string, table: string, key: string, columns: string, filter: (q: any) => any = (q) => q): Promise<any[]> {
+  const out: any[] = [];
+  for (let last: string | null = null; ;) {
+    let q = filter(db.from(table).select(`${key}, tenant_id, ${columns}`).eq("tenant_id", tenantId));
+    if (last != null) q = q.gt(key, last);
+    const { data, error } = await q.order(key).limit(PAGE);
+    if (error) throw new Error(error.message);
+    if (!data?.length) return out;
+    if (data.some((r: any) => r.tenant_id !== tenantId)) throw new Error("Gegevens van een ander bedrijf: de bankcontrole is gestopt");
+    out.push(...data);
+    const next: string = String(data[data.length - 1][key]);
+    if (next === last) throw new Error("De gegevens konden niet volledig gelezen worden");
+    last = next;
+  }
+}
+
+const nr = (v: unknown) => String(v ?? "").toUpperCase().replace(/\s/g, "");
+
+/**
+ * Alle verkoopfacturen van het bedrijf waar een mededeling naar kan verwijzen, ook betaalde en overgenomen facturen.
+ * Alleen facturen uit deze app kunnen hier een ontvangst krijgen; de andere tellen enkel mee om een verwijzing te herkennen.
+ */
+async function salesDocuments(db: any, tenantId: string): Promise<SalesDoc[]> {
+  const own = await allRows(db, tenantId, "invoices", "id", "number, total, paid_amount", (q) => q.neq("kind", "creditnota"));
+  const docs: SalesDoc[] = own.map((i) => ({ id: i.id, number: i.number, total: Number(i.total), paidAmount: Number(i.paid_amount ?? 0), local: true }));
+  const refs = new Set(docs.map((d) => `wb-${d.id}`)), numbers = new Set(docs.map((d) => nr(d.number)));
+  const books = await allRows(db, tenantId, "fin_invoices", "id", "number, source_ref", (q) => q.eq("direction", "verkoop").eq("doc_type", "factuur"));
+  for (const f of books) if (f.number && !refs.has(f.source_ref) && !numbers.has(nr(f.number))) docs.push({ id: f.id, number: f.number, total: 0, paidAmount: 0, local: false });
+  return docs;
+}
+
+/**
+ * Haalt recente verrichtingen op via Ponto en zet passende open facturen van precies één bedrijf op betaald.
+ * `reader` leest met volledig zicht op dat ene bedrijf; `supabase` schrijft met de rechten van wie de controle start.
+ */
+export async function syncPontoPayments(supabase: any, tenantId: string, reader: any = supabase) {
+  if (!tenantId) throw new Error("Bedrijf onbekend: de bankcontrole is niet gestart");
+  const creds = await getCredentials(reader, tenantId);
   if (!creds) throw new Error("Koppel eerst Ponto met je client ID en client secret");
   const token = await accessToken(creds);
   const accounts = await pontoGet(token, "/accounts");
   const accountIds = (accounts.data ?? []).map((a: any) => a.id as string);
   if (!accountIds.length) throw new Error("Geen bankrekeningen gekoppeld in Ponto");
 
-  const { data: invoices } = await supabase.from("invoices").select("id, number, total, paid_amount").neq("kind", "creditnota");
-  const open = (invoices ?? [])
-    .map((i: any) => ({ id: i.id as string, number: i.number as string, total: Number(i.total), paidAmount: Number(i.paid_amount) }))
-    .filter((i: { total: number; paidAmount: number }) => i.total > 0 && i.paidAmount + 0.005 < i.total);
-  const { data: purchases, error: purchaseError } = await supabase.from('purchase_invoices').select('id,invoice_number,payment_ref,total,kind,status,bank_paid_base').in('status', ['goedgekeurd','betaling_klaargezet']);
-  if (purchaseError) throw new Error(purchaseError.message);
-  const payable = (purchases ?? []).map((r: any) => ({ ...r, total: Number(r.total), open: Math.round((Math.abs(Number(r.total)) - Number(r.bank_paid_base ?? 0)) * 100) / 100 }));
-  const { data: used, error: usedError } = await supabase.from('ponto_reconciliations').select('transaction_key');
-  if (usedError) throw new Error(usedError.message);
-  const usedKeys = new Set((used ?? []).map((r: any) => r.transaction_key));
-  // Ter controle klaargezet of in betwisting: die ontvangsten verwerkt alleen de beheerder zelf.
-  const { data: manual, error: manualError } = await supabase.from('fin_bank_tx').select('dedupe_key').eq('review_only', true).is('entry_id', null).like('dedupe_key', 'ponto:%').order('id').limit(1000);
-  if (manualError) throw new Error(manualError.message);
-  for (const r of manual ?? []) usedKeys.add(String(r.dedupe_key).slice('ponto:'.length));
+  const sales = await salesDocuments(reader, tenantId);
+  const open = sales.filter((i) => i.local && i.total > 0 && i.paidAmount + 0.005 < i.total).length;
+  const payable = (await allRows(reader, tenantId, "purchase_invoices", "id", "invoice_number,payment_ref,total,kind,status,bank_paid_base", (q) => q.in("status", ["goedgekeurd", "betaling_klaargezet"])))
+    .map((r) => ({ ...r, total: Number(r.total), open: Math.round((Math.abs(Number(r.total)) - Number(r.bank_paid_base ?? 0)) * 100) / 100 }));
+  // Ter controle klaargezet: die ontvangsten verwerkt alleen de beheerder zelf. Een betwiste ontvangst staat al bij de gebruikte sleutels.
+  const reviewKeys = (await allRows(reader, tenantId, "fin_bank_tx", "id", "dedupe_key", (q) => q.eq("review_only", true).like("dedupe_key", "ponto:%"))).map((r) => String(r.dedupe_key).slice("ponto:".length));
+  const usedKeys = new Set<string>([...(await allRows(reader, tenantId, "ponto_reconciliations", "transaction_key", "amount")).map((r) => String(r.transaction_key)), ...reviewKeys]);
   const purchaseMatched: string[] = [];
 
   const matched: string[] = [];
@@ -98,9 +133,9 @@ export async function syncPontoPayments(supabase: any) {
     for (const tx of txs) {
       if (usedKeys.has(tx.key)) continue;
       const purchase = matchPurchasePayment(tx, payable);
-      const inv = matchInvoice(tx, open.filter((o: { number: string }) => !matched.includes(o.number)));
-      // Ambiguity across customer receipts and supplier refunds must not reconcile either.
-      if (purchase && inv) continue;
+      const inv = matchInvoice(tx, sales);
+      // Ambiguity across customer receipts and supplier refunds must not reconcile either, also when the sales invoice is already paid.
+      if (purchase && tx.amount > 0 && referencesSales(tx, sales)) continue;
       if (purchase) {
         const { data: applied, error } = await supabase.rpc('reconcile_purchase_payment', { p_id: purchase.id, p_key: tx.key, p_amount: tx.amount, p_ref: tx.remittanceInformation, p_date: tx.executionDate ?? new Date().toISOString() });
         if (error && consumedByRebill(error.message)) { usedKeys.add(tx.key); continue; }
@@ -113,9 +148,9 @@ export async function syncPontoPayments(supabase: any) {
       // Een ontvangst die al volledig herverdeeld is, wordt door de database geweigerd: overslaan, niet de hele synchronisatie stoppen.
       if (error && consumedByRebill(error.message)) { usedKeys.add(tx.key); continue; }
       if (error) throw new Error(error.message);
-      if (applied) { matched.push(inv.number); usedKeys.add(tx.key); }
+      if (applied) { matched.push(inv.number); inv.paidAmount = inv.total; usedKeys.add(tx.key); }
     }
   }
-  await ownSettings(supabase.from("settings").update({ ponto_last_sync: new Date().toISOString() }));
-  return { checked: open.length + payable.length, matched, purchaseMatched };
+  await ownSettings(supabase.from("settings").update({ ponto_last_sync: new Date().toISOString() }), tenantId);
+  return { checked: open + payable.length, matched, purchaseMatched };
 }

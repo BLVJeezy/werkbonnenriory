@@ -220,7 +220,7 @@ describe('opnames', () => {
   const access = async (id: string, actor: string) => { await server(); return one<{ allowed: boolean; reason: string | null; recording_ref: string | null; line: string | null; source_id: string | null }>('SELECT * FROM public.communication_recording_access($1::uuid,$2::uuid)', [id, actor]); };
   const denied = (reason: string) => ({ allowed: false, reason, recording_ref: null, line: null, source_id: null });
   const eventId = async (provider: string) => { await root(); return (await one<{ id: string }>(`SELECT id FROM public.customer_communication_events WHERE provider_id=$1 AND tenant_id='${T}'`, [provider])).id; };
-  const audit = async () => { await root(); return (await db.query<{ action: string; detail: string | null; actor_user_id: string; tenant_id: string; event_id: string | null }>('SELECT * FROM public.communication_event_audit ORDER BY created_at, id')).rows; };
+  const audit = async () => { await root(); return (await db.query<{ action: string; detail: string | null; actor_user_id: string; tenant_id: string; event_id: string | null }>('SELECT * FROM public.communication_event_audit ORDER BY created_at, ctid')).rows; };
   it('houdt Telavox dicht zolang de aanbieder de lijn niet zelf bewezen heeft', async () => {
     await server();
     await expect(db.exec(`SELECT public.communication_source_verify('${T}','telavox','+3289123456','calls','${ADMIN}')`)).rejects.toThrow(/telavox_identity_unproven/);

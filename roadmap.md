@@ -235,4 +235,6 @@ Controle: 52 gerichte tests geslaagd; Instellingen → Mailboxen en handleiding 
 
 # Bancontact/CCV veilig afletteren (voorstel, niet gepubliceerd)
 - [x] Hard bewijs boven bedrag, kaart via terminaldag en werkbon, bestaand verschil hergebruiken, betwist bedrag ongeboekt houden, gekozen Ponto-ontvangsten klaarzetten.
+- [x] Uurlijkse Ponto-controle: verwijzing over alle facturen van het eigen bedrijf, volledig gelezen, en nooit een klaargezette, betwiste of losgekoppelde ontvangst.
+- [ ] Yordi: beslissen over het betwiste deel van €233,20 bij Bart; tot dan niets boeken.
 - [ ] Na publicatie door de eigenaar zelf te bevestigen op Bank: de open kaartontvangsten; er is geen echte boeking aangepast.
