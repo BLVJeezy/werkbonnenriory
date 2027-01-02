@@ -76,6 +76,8 @@ export type ReportWeek = {
   recoveredMinutes: number;
   paidMinutes: number;
   explained: boolean;
+  /** Weekuren van het ondertekende contract, als die de hele week dezelfde zijn; null = niet bekend of wisselend. */
+  contractMinutes: number | null;
   /** Bevat dagen onder een eerder contract: deze cijfers zitten niet in het openstaande saldo. */
   historical: boolean;
   notes: string[];
@@ -94,6 +96,8 @@ export type MonthReport = {
   historicalNote: string | null;
   /** True zolang er in deze maand nog iets na te kijken is. */
   provisional: boolean;
+  /** Waar de te werken uren van deze maand vandaan komen, per contract. */
+  sources: string[];
   warnings: ReportWarning[];
   entries: ClockEntry[];
 };
@@ -130,7 +134,7 @@ export const monthTitle = (month: string) =>
 
 export function buildMonthReport(input: MonthReportInput): MonthReport {
   const { first, last, gridStart, gridEnd } = monthGrid(input.month);
-  const facts = hourFacts(input, { gridStart, gridEnd, first, last, earlierContracts: true });
+  const facts = hourFacts(input, { gridStart, gridEnd, first, last, contracts: "calendar" });
   const { today, mode, startDate, current, clock, warnings, warn, employed, worked, basis, scheduledOn, holiday, spotsOn, pending, unknownDays, expectedOn, coverOn } = facts;
   const gridDays = daysBetween(gridStart, gridEnd);
   const holidayName = (day: string) => {
@@ -158,8 +162,10 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
     const mine = spotsOn(date);
     const sick = mine.some((s) => s.kind === "sick"), off = holiday(date) && employed(date);
     let covered = 0, rest = 0, kind: AbsenceKind | null = null;
-    if (facts.issueOn(date)) labels.push({ text: "Dienstperiode na te kijken", tone: "pending" });
-    else if (!employed(date)) labels.push({ text: !startDate || date >= startDate ? "Niet meer in dienst" : facts.earlier.periods.some((p) => p.to < date) ? "Niet in dienst" : "Nog niet in dienst", tone: "muted" });
+    const contractLabel = facts.findingsOn(date).find((f) => f.label && !(plan === 0 && !minutes))?.label;
+    // Een voorlopig rooster blijft gewoon beoordeeld; een onbekende dag niet.
+    if (contractLabel) labels.push({ text: contractLabel, tone: plan == null ? "pending" : "muted" });
+    else if (!employed(date)) labels.push({ text: !startDate || date >= startDate ? "Niet meer in dienst" : facts.periods.some((p) => p.to < date) ? "Niet in dienst" : "Nog niet in dienst", tone: "muted" });
     if (sick) { kind = "sick"; covered = plan ?? 0; }
     else if (off) { kind = "holiday"; covered = plan ?? 0; }
     else if (mine[0] && plan != null) {
@@ -205,14 +211,14 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
     const full = sum(days);
     const checks = warnings.filter((w) => w.level === "check" && w.days.some((d) => d >= weekStart && d <= weekEnd && d <= today));
     const over = undetermined || weekStart > today ? null : judged.surplus;
-    const status: WeekStatus = dates.every((d) => !employed(d) && !facts.issueOn(d)) ? "none"
+    const status: WeekStatus = dates.every((d) => !employed(d) && !facts.findingsOn(d).length) ? "none"
       : weekStart > today ? "upcoming"
       : checks.length ? "check"
       : undetermined && weekEnd < today ? (dates.some((d) => facts.workingOn(d)) ? "running" : "check")
       : weekEnd >= today ? (!undetermined && expected > 0 && basisMinutes + cover >= expected ? "ok" : "running")
       : (short ?? 0) > 0 ? "short" : "ok";
     const notes: string[] = [];
-    const historical = dates.some(facts.earlier.employed);
+    const historical = dates.some(facts.earlier);
     const changes = input.history.map((h) => String(h.effective_from)).filter((d) => d > weekStart && d <= weekEnd && employed(addDays(d, -1)));
     if (changes.length && !judged.unknownTarget) notes.push(`Nieuw rooster vanaf ${[...new Set(changes)].sort().map(dayShort).join(" en ")}; per dag gerekend.`);
     const carried = clock.counted.flatMap((e) => e.slices.filter((s) => s.day >= weekStart && s.day <= weekEnd && weekStartOf(e.day) !== weekStart)).reduce((n, s) => n + s.minutes, 0);
@@ -225,7 +231,10 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
     if (over) overtimeWeeks.push({ historical, surplusMinutes: over, slices: judged.slices });
     const iso = isoWeekOf(weekStart);
     if (undetermined && weekStart <= today && status !== "none") excludedWeeks.push(iso.week);
-    if (short != null && status !== "none") {
+    if (judged.weekOnly && short) {
+      // Zonder dagverdeling is een tekort alleen aan een maand toe te wijzen als de hele week erin valt.
+      if (weekStart >= first && weekEnd <= last) { settled = true; shortInMonth += short; if (historical) historicalShort += short; } else excludedWeeks.push(iso.week);
+    } else if (short != null && status !== "none") {
       settled = true;
       // Zelfde toewijzing als overuren: van de laatste dag terug, telkens tot wat die dag tekort was.
       let left = short;
@@ -238,7 +247,7 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
     weeks.push({
       weekStart, isoWeek: iso.week, isoYear: iso.year, partial: days.some((d) => !d.inMonth), days, full, inMonth: sum(days.filter((d) => d.inMonth)),
       overMinutes: over, shortMinutes: short, status, extraMinutes: adjusted("extra"), recoveredMinutes: adjusted("recovered"), paidMinutes: adjusted("paid"),
-      explained: input.explainedWeeks.includes(weekStart), historical, notes,
+      explained: input.explainedWeeks.includes(weekStart), historical, contractMinutes: facts.contractWeek(weekStart), notes,
     });
   }
   if (nothing.length) warn("note", "nothing", input.month, nothing, `Geen registratie en geen afwezigheid op ${nothing.length === 1 ? "deze werkdag" : `${nothing.length} werkdagen`}: ${nothing.map((d) => dayShort(d).slice(0, 5)).join(", ")}.`, "staff");
@@ -251,7 +260,7 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
   const byDay = new Map<string, string[]>();
   for (const w of warnings) for (const day of w.days) byDay.set(day, [...(byDay.get(day) ?? []), w.id]);
   for (const week of weeks) for (const day of week.days) day.warningIds = byDay.get(day.date) ?? [];
-  const periods = facts.earlier.periods.filter((p) => p.from <= gridEnd && p.to >= gridStart);
+  const periods = facts.periods.filter((p) => p.from <= gridEnd && p.to >= gridStart);
   const historicalOver = monthlyOvertimeMinutes(overtimeWeeks.filter((w) => w.historical), input.month);
   const historicalNote = !periods.length || !startDate ? null
     : `Historische berekening voor ${periods.map((p) => `${dayShort(p.from)} t/m ${dayShort(p.to)}`).join(" en ")}, volgens het eerdere ondertekende contract en het rooster van toen. In deze maand: ${hoursMinutes(historicalOver)} overuren en ${hoursMinutes(historicalShort)} te weinig uit die weken. Dit staat los van het openstaande saldo van vandaag en wordt er niet bij opgeteld of van afgetrokken: dat saldo telt vanaf ${dayShort(startDate)}, samen met de geboekte correcties.`;
@@ -270,6 +279,7 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
     balance: input.balance,
     historicalNote,
     provisional: warnings.some((w) => w.level === "check" && (!w.days.length || w.days.some((d) => d <= today))),
+    sources: [...new Map(gridDays.filter((d) => d >= first && d <= last).flatMap((d) => { const source = facts.contractOn(d)?.source; return source ? [[source.key, source.text] as const] : []; })).values()],
     warnings,
     entries: input.entries,
   };
@@ -289,6 +299,7 @@ export function reportLegend(report: MonthReport): string[] {
     report.mode === "weekly"
       ? "Variabel rooster: alleen het weektotaal bepaalt overuren of een tekort; een dagverschil is ter informatie."
       : "Overuren worden per week berekend. Een dag met meer uren en een dag met minder uren in dezelfde week heffen elkaar op.",
+    ...(report.sources.length ? ["Te werken: volgens het contract dat beide partijen ondertekenden. Een dag zonder bekende uren krijgt een streepje, geen schatting."] : []),
     "Gedekt: uren van goedgekeurde afwezigheid of een feestdag. Dit is geen gewerkte tijd. De maandtotalen bevatten alleen dagen van deze maand.",
     `Te weinig in de maandtotalen: alleen van afgelopen weken, en alleen het deel op dagen van ${monthTitle(report.month)}. Overuren en tekort worden per week bepaald en van de laatste dag terug aan dagen toegewezen.`,
     "Overlappende registraties tellen één keer, ook in het saldo. Een registratie over middernacht staat per kalenderdag in het rooster. Voor het weektotaal telt ze volgens de bestaande regel in de week waarin ze begint.",

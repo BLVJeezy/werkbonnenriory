@@ -76,10 +76,14 @@ describe("maandrooster over een vorig ondertekend contract", () => {
     expect(JSON.stringify(all)).toBe(JSON.stringify(none));
     expect(all).toMatchObject({ balanceMinutes: 680, extraMinutes: 680, totalWorkedMinutes: 0, suspect: [] });
   });
-  it("past een gedateerde roosterwijziging binnen het oude contract toe", async () => {
-    const less = { mon: 4, tue: 4, wed: 4, thu: 4, fri: 4, sat: 0, sun: 0 };
+  it("past een gedateerde dagverdeling met dezelfde weekuren toe; andere weekuren zijn geen contractwijziging", async () => {
+    const other = { mon: 6.25, tue: 6.25, wed: 8, thu: 8, fri: 8, sat: 0, sun: 0 }, less = { mon: 4, tue: 4, wed: 4, thu: 4, fri: 4, sat: 0, sun: 0 };
+    const moved = await load(world({ history: [...history, { weekly_hours: 36.5, daily_schedule: other, effective_from: "2026-12-09", created_at: "3" }, { weekly_hours: 36.5, daily_schedule: SCHEDULE, effective_from: START, created_at: "4" }] }), "2026-12");
+    expect(["2026-12-07", "2026-12-08", "2026-12-10", "2026-12-31", "2027-01-01"].map((d) => day(moved, d).scheduledMinutes)).toEqual([480, 480, 480, 480, 375]);
+    expect(codes(moved).filter((c) => c.startsWith("contract"))).toEqual([]);
     const r = await load(world({ history: [...history, { weekly_hours: 20, daily_schedule: less, effective_from: "2026-12-09", created_at: "3" }, { weekly_hours: 36.5, daily_schedule: SCHEDULE, effective_from: START, created_at: "4" }] }), "2026-12");
-    expect(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-31", "2027-01-01"].map((d) => day(r, d).scheduledMinutes)).toEqual([480, 480, 240, 240, 375]);
+    expect(["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-31", "2027-01-01"].map((d) => day(r, d).scheduledMinutes)).toEqual([480, 480, null, null, 375]);
+    expect(codes(r)).toContain("contract-hours");
   });
   it("een nachtregistratie over de jaargrens telt per dag in de juiste maand en één keer in de week", async () => {
     const night = { clock_in: "2026-12-31T21:00:00Z", clock_out: "2027-01-01T01:00:00Z" };
@@ -129,9 +133,14 @@ describe("geen bewijs of tegenstrijdig bewijs", () => {
     expect(two.month_totals).toEqual(one.month_totals);
   });
   it("gebruikt het huidige rooster niet als gok voor een contract met andere uren", async () => {
-    expect(codes(await load(world({ history: [], contracts: [contract("2026-10-19", "2026-12-31", { weekly_hours: 20 }), NEXT] }), "2026-12"))).toContain("contract-hours");
-    expect(codes(await load(world({ history: [{ ...history[1]!, effective_from: "2026-12-14" }] }), "2026-12"))).toContain("schedule-unknown");
-    expect(day(await load(world({ history: [] }), "2026-12"), "2026-12-28").scheduledMinutes).toBe(480);
+    // Zonder historiek is het huidige rooster pas aantoonbaar vanaf de startdatum van het dossier.
+    for (const hours of [20, 36.5]) {
+      const r = await load(world({ history: [], contracts: [contract("2026-10-19", "2026-12-31", { weekly_hours: hours }), NEXT] }), "2026-12");
+      expect(codes(r)).toContain("contract-days");
+      expect(day(r, "2026-12-22").scheduledMinutes).toBeNull();
+      expect(day(r, "2027-01-01").scheduledMinutes).toBe(375);
+    }
+    expect(codes(await load(world({ history: [{ ...history[1]!, effective_from: "2026-12-14" }] }), "2026-12"))).toContain("contract-days");
   });
   it("een onderaannemer houdt zijn eigen uittreksel", async () => {
     expect(await loadMonthReport(world({}, { is_contractor: true }), ID, "2026-12")).toEqual({ kind: "contractor" });

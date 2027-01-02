@@ -435,9 +435,11 @@ function GenerateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
             <Label>Uurregeling</Label>
             <Input
               value={form.schedule}
-              placeholder="bv. ma–vr van 8u tot 16u30"
+              placeholder="bv. ma-wo 8u-16u. do-vr 8u-14u15"
+              aria-describedby="contract-uurregeling-uitleg"
               onChange={(e) => set("schedule")(e.target.value)}
             />
+            <p id="contract-uurregeling-uitleg" className="mt-1 text-xs text-muted-foreground">Het maandrooster leest deze uren per dag als het totaal gelijk is aan de weekuren. Vermeld een pauze zo: ma-vr 8u-16u30, 30 min pauze.</p>
           </div>
           {form.contract_type === "student" && (
             <div>

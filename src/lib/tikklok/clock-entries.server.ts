@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { fetchAll } from "@/lib/fetch-all";
 import type { ClockEntry } from "./clock-checks";
+import { toContractTerm } from "./employment-periods";
 import type { HourRecords } from "./hour-facts";
 import { loadHolidayParameters } from "./pending-schema.server";
 
@@ -17,15 +18,17 @@ export function loadClockEntries(db: any, employeeId: string, from: string, befo
 export async function loadHourRecords(db: any, employeeId: string): Promise<HourRecords> {
   const rows = (table: string, columns: string) => fetchAll<any>((a, b) => db.from(table).select(columns).eq("employee_id", employeeId).order("id").range(a, b))
     .catch(() => { throw new Error("Uren- en afwezigheidsgegevens konden niet worden geladen"); });
-  const [history, absences, leaveRequests, timeRequests, incidents, adjustments, contracts, holidayParameters] = await Promise.all([
+  const [history, absences, leaveRequests, timeRequests, incidents, adjustments, contracts, holidayParameters, paid] = await Promise.all([
     rows("tk_employee_hours_history", "weekly_hours, daily_schedule, effective_from, created_at"),
     rows("tk_employee_absences", "id, absence_type, starts_on, ends_on, status"),
     rows("tk_leave_requests", "id, request_type, starts_on, ends_on, hours, status, absence_id"),
     rows("tk_time_entry_requests", "id, clock_in, clock_out, status, approved_entry_id"),
     rows("tk_employee_incidents", "id, incident_type, occurred_on, ends_on"),
     rows("tk_overtime_adjustments", "source_week, adjustment_type, minutes, leave_request_id"),
-    rows("tk_employment_contracts", "id, status, starts_on, ends_on, weekly_hours, employer_signed_at, employee_signed_at"),
+    rows("tk_employment_contracts", "id, status, starts_on, ends_on, weekly_hours, schedule, body, employer_signed_at, employee_signed_at"),
     loadHolidayParameters(db, employeeId),
+    rows("tk_payroll_runs", "period_month, paid_at"),
   ]);
-  return { history, absences, leaveRequests, timeRequests, incidents, adjustments, contracts: contracts.filter((c) => c.status === "signed"), terms: contracts, holidayParameters };
+  return { history, absences, leaveRequests, timeRequests, incidents, adjustments, contracts: contracts.filter((c) => c.status === "signed"), terms: contracts.map(({ id, status, starts_on, ends_on, weekly_hours, schedule, body, employer_signed_at, employee_signed_at }) => toContractTerm({ id, status, starts_on, ends_on, weekly_hours, schedule, body, employer_signed_at, employee_signed_at })), holidayParameters,
+    paidMonths: paid.filter((r) => r.paid_at != null).map((r) => String(r.period_month)) };
 }

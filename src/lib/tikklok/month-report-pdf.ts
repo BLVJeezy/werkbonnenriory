@@ -51,7 +51,7 @@ function weekCell(week: ReportWeek): Cell {
   const color = TEXT[week.status];
   const rows: Cell = [{ text: `Week ${week.isoWeek} (${week.isoYear})`, bold: true }, { text: WEEK_STATUS_LABEL[week.status], bold: true, color }];
   if (week.partial) rows.push({ text: "Volledige week ma-zo:", color: muted });
-  rows.push(pair("Te werken", week.full.scheduledMinutes), pair("Gewerkt", week.full.workedMinutes));
+  rows.push(week.full.scheduledMinutes == null && week.contractMinutes != null ? pair("Contract per week", week.contractMinutes) : pair("Te werken", week.full.scheduledMinutes), pair("Gewerkt", week.full.workedMinutes));
   if (week.full.coveredMinutes) rows.push(pair("Gedekt", week.full.coveredMinutes));
   rows.push(pair(week.historical ? "Historische overuren" : "Overuren", week.overMinutes), pair(week.historical ? "Historisch te weinig" : "Te weinig", week.shortMinutes));
   if (week.partial) rows.push({ text: `Deze maand: ${hoursBoth(week.inMonth.workedMinutes)} gewerkt`, color: muted });
@@ -78,7 +78,7 @@ export function addMonthPages(pdf: PDFDocument, fonts: Fonts, report: MonthRepor
     const who = clean(bold, report.employee.name);
     put(who, A4[0] - M - bold.widthOfTextAtSize(who, 12), y, 12, bold);
     y -= 14;
-    put(`${weekly ? "Variabel rooster: overuren en tekort tellen per week" : report.personalSchedule ? "Persoonlijk dagrooster, overuren tellen per week" : "Weekuren gelijk verdeeld over maandag tot vrijdag"} | opgemaakt op ${dayShort(report.today)} om ${clockTime(report.generatedAt)}`, M, y, 7.5, regular, muted);
+    put(`${weekly ? "Variabel rooster: overuren en tekort tellen per week" : report.sources.length ? "Uren volgens het ondertekende contract, overuren tellen per week" : report.personalSchedule ? "Persoonlijk dagrooster, overuren tellen per week" : "Weekuren gelijk verdeeld over maandag tot vrijdag"} | opgemaakt op ${dayShort(report.today)} om ${clockTime(report.generatedAt)}`, M, y, 7.5, regular, muted);
     y -= 7;
     page.drawLine({ start: { x: M, y }, end: { x: A4[0] - M, y }, thickness: 1, color: orange });
     y -= 12;
@@ -103,6 +103,7 @@ export function addMonthPages(pdf: PDFDocument, fonts: Fonts, report: MonthRepor
   y -= 24;
   if (t.coveredByKind.length) { put(`Waarvan ${t.coveredByKind.map((k) => `${ABSENCE_LABEL[k.kind].toLowerCase()} ${hoursBoth(k.minutes)}`).join(", ")}`, M, y, 7, regular, muted); y -= 10; }
   if (t.excludedWeeks.length) { put(`Nog niet meegeteld in overuren en tekort: week ${t.excludedWeeks.join(", ")}, omdat daar nog iets open staat.`, M, y, 7, regular, muted); y -= 10; }
+  for (const source of report.sources) for (const text of wrapPdf(regular, source, 7.5, width)) { put(text, M, y, 7.5); y -= 9.5; }
   if (report.historicalNote) { for (const text of wrapPdf(bold, report.historicalNote, 7.5, width)) { put(text, M, y, 7.5, bold); y -= 9.5; } y -= 2; }
   const checks = report.warnings.filter((w) => w.level === "check").length;
   if (checks) { put(`Let op: ${checks} ${checks === 1 ? "melding" : "meldingen"} na te kijken, zie onderaan. Totalen en saldo zijn voorlopig.`, M, y, 8, bold, TEXT.short); y -= 12; }

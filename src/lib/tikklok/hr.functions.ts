@@ -277,7 +277,7 @@ export async function buildOvertime(
   const facts = contractor ? null : hourFacts({
     ...records, now: now.toISOString(), entries, employee: { active: true },
     profile: { weekly_hours: weeklyHours, daily_schedule: dailySchedule, employment_start_date: startDate, overtime_calculation_mode: calculationMode, employment_status: person?.employment_status ?? null },
-  }, { gridStart, gridEnd, first: gridStart, last: gridEnd });
+  }, { gridStart, gridEnd, first: gridStart, last: gridEnd, contracts: "balance" });
 
   // Bestaande weekregel voor onderaannemers: het laatste rooster van de week geldt voor de hele week.
   const holidayDays = paidHolidayDates(records.holidayParameters);
@@ -369,7 +369,7 @@ export async function buildOvertime(
   const suspect: ReportWarning[] = facts ? facts.warnings.flatMap((w) => {
     if (SUSPECT_CODES.has(w.code)) return [w];
     // Een onbekend rooster maakt het saldo alleen onzeker in weken met registraties.
-    const days = w.code === "schedule-unknown" || w.code === "schedule-split" ? w.days.filter((d) => perWeek.has(weekStartOf(d))) : [];
+    const days = w.code === "schedule-unknown" || w.code === "schedule-split" || w.code === "contract-balance" ? w.days.filter((d) => perWeek.has(weekStartOf(d))) : [];
     return days.length ? [{ ...w, days }] : [];
   }) : [];
   let balanceMinutes = Math.max(0, overtimeMinutes - recoveredMinutes - paidMinutes), missing: { weekStart: string; minutes: number }[] = [], missingMinutes = 0, olderMinutes = 0;

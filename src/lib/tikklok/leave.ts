@@ -66,6 +66,7 @@ const REASON: Record<string, string> = {
   long: "Een registratie is langer dan 24 uur", future: "Een registratie ligt in de toekomst", correction: "Een urenaanvraag wacht op beoordeling",
   pending: "Een afwezigheid wacht op beoordeling", "sick-report": "Een ziekmelding wacht op verwerking", "opening-balance": "Een vroegere afboeking wordt nog nagekeken",
   "no-schedule": "Je uurrooster is nog niet volledig ingevuld", "schedule-unknown": "Je uurrooster is nog niet volledig ingevuld", "schedule-split": "Je uurrooster is nog niet volledig ingevuld",
+  "contract-balance": "Je contract en je uurrooster worden nog op elkaar afgestemd",
 };
 export function provisionalReasons(warnings: Pick<ReportWarning, "code" | "days">[]): { text: string; days: string[] }[] {
   const byText = new Map<string, Set<string>>();

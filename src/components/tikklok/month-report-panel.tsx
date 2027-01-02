@@ -55,7 +55,7 @@ function WeekFigures({ week }: { week: ReportWeek }) {
       <p className="my-1 flex items-center gap-1 font-bold"><Icon className="size-3.5 shrink-0" aria-hidden />{WEEK_STATUS_LABEL[week.status]}</p>
       {week.partial && <p>Volledige week, ma–zo:</p>}
       <dl className="space-y-0.5">
-        <Row label="Te werken" minutes={week.full.scheduledMinutes} />
+        {week.full.scheduledMinutes == null && week.contractMinutes != null ? <Row label="Contract per week" minutes={week.contractMinutes} /> : <Row label="Te werken" minutes={week.full.scheduledMinutes} />}
         <Row label="Gewerkt" minutes={week.full.workedMinutes} />
         {week.full.coveredMinutes > 0 && <Row label="Gedekt" minutes={week.full.coveredMinutes} />}
         <Row label={week.historical ? "Historische overuren" : "Overuren"} minutes={week.overMinutes} />
@@ -147,6 +147,7 @@ function MonthTotals({ report }: { report: MonthReport }) {
         ))}
       </dl>
       {t.coveredByKind.length > 0 && <p className="mt-2 text-sm text-muted-foreground">Gedekt: {t.coveredByKind.map((k) => `${ABSENCE_LABEL[k.kind].toLowerCase()} ${hoursBoth(k.minutes)}`).join(", ")}.</p>}
+      {report.sources.length > 0 && <ul className="mt-2 text-sm" aria-label="Bron van de te werken uren" data-testid="contractbron">{report.sources.map((s) => <li key={s}>{s}</li>)}</ul>}
       {report.historicalNote && <p className="mt-2 rounded-md border p-2 text-sm" data-testid="historische-berekening">{report.historicalNote}</p>}
       {t.excludedWeeks.length > 0 && <p className="mt-2 text-sm">Nog niet meegeteld in overuren en tekort: week {t.excludedWeeks.join(", ")}, omdat daar nog iets open staat.</p>}
       {report.provisional && <p className="mt-2 text-sm font-semibold">Voorlopig: er is nog iets na te kijken. Totalen en saldo passen zich aan zodra je het verbetert.</p>}
